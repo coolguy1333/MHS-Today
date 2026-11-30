@@ -46,6 +46,29 @@ function parseMonth(body) {
   return out;
 }
 
+// The body as text, but never more than `max` bytes: a huge or endless answer is cut off and refused
+// instead of being read into memory first.
+async function readCapped(res, max) {
+  const declared = Number(res.headers && res.headers.get && res.headers.get('content-length'));
+  if (declared > max) { if (res.body) res.body.cancel().catch(() => {}); throw new Error('menu response too large'); }
+  if (!res.body || !res.body.getReader) {
+    const text = await res.text();
+    if (Buffer.byteLength(text) > max) throw new Error('menu response too large');
+    return text;
+  }
+  const reader = res.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) { reader.cancel().catch(() => {}); throw new Error('menu response too large'); }
+    parts.push(Buffer.from(value));
+  }
+  return Buffer.concat(parts).toString('utf8');
+}
+
 function createMenu({ district, menuId, site, fetchFn = fetch, log = () => {}, now = Date.now }) {
   const months = new Map(); // 'YYYY-MM' -> { days, fetched, failedAt, pending }
   const enabled = !!(district && menuId);
@@ -60,9 +83,7 @@ function createMenu({ district, menuId, site, fetchFn = fetch, log = () => {}, n
     const res = await fetchFn(url, { signal: AbortSignal.timeout(10000), redirect: 'error', headers: { accept: 'application/json' } });
     if (res.status === 404) return {};
     if (!res.ok) throw new Error(`menu service answered ${res.status}`);
-    const text = await res.text();
-    if (text.length > MAX_BYTES) throw new Error('menu response too large');
-    return parseMonth(JSON.parse(text));
+    return parseMonth(JSON.parse(await readCapped(res, MAX_BYTES)));
   }
 
   async function month(ym) {
@@ -93,4 +114,4 @@ function createMenu({ district, menuId, site, fetchFn = fetch, log = () => {}, n
   return { day, enabled, pageUrl };
 }
 
-module.exports = { createMenu, parseMonth };
+module.exports = { createMenu, parseMonth, readCapped };
