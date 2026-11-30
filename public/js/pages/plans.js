@@ -7,6 +7,12 @@
   renderNav('plans');
   const me = await requireLogin();
   if (!isTeacher(me)) { location.replace('index.html'); return; }
+  if (me.teacherPending) { // a new teacher account, not approved by an admin yet
+    fill($('plans'), h('p', { class: 'notice' }, 'Your teacher account is waiting for an MHS Today admin to approve it. You can write lesson plans once it is.'));
+    for (const id of ['plan-tabs-wrap', 'range-prev', 'range-next', 'range-today']) if ($(id)) $(id).hidden = true;
+    document.querySelector('.plan-tabs').hidden = true;
+    return;
+  }
   const { addDays, dayInfo } = MHSCalendar;
   const { BLOCKS, ROTATION, blockInfo } = MHSBell;
   const VIEW_KEY = 'mhs-plan-view';

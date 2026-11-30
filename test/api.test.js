@@ -210,10 +210,27 @@ test('writes are rate limited per person', async () => {
   const ctx = await startApp({ mock });
   const c = await as(ctx, 1);
   let limited = 0;
-  for (let i = 0; i < 129; i++) if ((await c.put('/api/classes', {})).status === 429) limited++; // + agreeing to the terms = 130
+  for (let i = 0; i < 129; i++) if ((await c.put('/api/me', {})).status === 429) limited++; // + agreeing to the terms = 130
   assert.equal(limited, 10);
   const other = await as(ctx, 2);
-  assert.equal((await other.put('/api/classes', {})).status, 200);
+  assert.equal((await other.put('/api/me', {})).status, 200);
+});
+
+test('schedule edits are limited to 30 an hour per person (a real schedule changes a few times a term)', async () => {
+  const ctx = await startApp({ mock });
+  const c = await as(ctx, 1);
+  const codes = [];
+  for (let i = 0; i < 32; i++) codes.push((await c.put('/api/classes', { yellow: { name: `Class ${i}` } })).status);
+  assert.deepEqual(codes.slice(0, 30), Array(30).fill(200));
+  assert.deepEqual(codes.slice(30), [429, 429]);
+  assert.equal((await c.get('/api/classes')).data.yellow.name, 'Class 29', 'the refused ones changed nothing');
+  assert.match((await c.put('/api/classes', {})).data.error, /a lot in the last hour/);
+  const other = await as(ctx, 2);
+  assert.equal((await other.put('/api/classes', {})).status, 200, 'per person');
+  const realNow = Date.now;
+  const later = realNow() + 3601e3;
+  Date.now = () => later;
+  try { assert.equal((await c.put('/api/classes', {})).status, 200, 'an hour later it works again'); } finally { Date.now = realNow; }
 });
 
 // ---------------------------------------------------------------- classes & profile

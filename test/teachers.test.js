@@ -20,7 +20,13 @@ async function as(ctx, n, extra, opts) {
   return c;
 }
 const owner = (ctx) => as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
-const teacher = (ctx, n, extra) => as(ctx, n, { given_name: 'Jason', family_name: 'Wienke', ...extra }, { role: 'teacher' });
+// A teacher sign-up, approved by an owner (new teacher accounts wait for that; see the test below).
+async function teacher(ctx, n, extra) {
+  const t = await as(ctx, n, { given_name: 'Jason', family_name: 'Wienke', ...extra }, { role: 'teacher' });
+  const boss = await owner(ctx);
+  assert.equal((await boss.put(`/api/admin/users/${(await t.me()).id}`, { teacherApproved: true })).status, 200);
+  return t;
+}
 
 test('teachers: classes without rooms or teachers; none of the student parts; never found by students', async () => {
   const ctx = await startApp({ mock });
@@ -217,4 +223,57 @@ test('lesson plans: students see them by block and teacher (the name only matter
   assert.deepEqual((await kim.get('/api/plans')).data.map((x) => [x.className, x.text]), [['Engineering 1', 'Bridge build']]);
   assert.equal((await t.get('/api/plans/reach')).data.classes.pink.students, 2);
   assert.equal((await t2.get('/api/plans/reach')).data.classes.pink.students, 0, "the other Wienke's Art class isn't theirs");
+});
+
+test('new teacher accounts wait for an admin: no lesson plans or advising until approved; existing teachers stay approved', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const fake = await as(ctx, 7, { given_name: 'Pat', family_name: 'Wienke' }, { role: 'teacher' }); // anyone can pick "teacher"
+  const me = await fake.me();
+  assert.deepEqual([me.role, me.teacherPending], ['teacher', true]);
+  assert.equal((await fake.get('/api/friends')).status, 403, 'still no student features');
+  await fake.put('/api/classes', { red: { name: 'Machine Tool I' } });
+  await kim.put('/api/classes', { red: { name: 'Machine Tool I', teacher: 'Wienke' } });
+  const day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  for (const [m, p, b] of [['PUT', '/api/plans', { block: 'red', date: day, text: 'Fake plan' }], ['GET', '/api/plans/reach'], ['PUT', '/api/plans/class-name', { block: 'red', name: 'X' }]]) {
+    const r = await fake.call(m, p, b);
+    assert.equal(r.status, 403, `${m} ${p}`);
+    assert.match(r.data.error, /waiting for an admin/);
+  }
+  // group leaders can't find or invite them, and an old invitation can't be accepted
+  const ann = await as(ctx, 2, { given_name: 'Ann' });
+  const g = (await ann.post('/api/groups', { name: 'Robotics', kind: 'club', joinPolicy: 'open' })).data;
+  await boss.put(`/api/admin/groups/${g.id}`, { approved: true });
+  assert.deepEqual((await ann.get(`/api/groups/${g.id}/teachers?q=wienke`)).data, []);
+  assert.equal((await ann.post(`/api/groups/${g.id}/advisor-invites`, { id: me.id })).status, 404);
+  ctx.app.state.groups.find((x) => x.id === g.id).advisorInvites.push(me.id); // as if invited before
+  assert.equal((await fake.post(`/api/groups/${g.id}/advisor-invites/accept`)).status, 403);
+  // admins see who's waiting, and approve (only teacher accounts)
+  assert.equal((await boss.get('/api/admin/status')).data.teachersPending, 1);
+  assert.equal((await boss.get('/api/admin/users')).data.find((u) => u.id === me.id).teacherPending, true);
+  assert.equal((await kim.put(`/api/admin/users/${me.id}`, { teacherApproved: true })).status, 403);
+  assert.equal((await boss.put(`/api/admin/users/${(await kim.me()).id}`, { teacherApproved: true })).status, 400, 'students need no approval');
+  assert.equal((await boss.put(`/api/admin/users/${me.id}`, { teacherApproved: 'yes' })).status, 400);
+  assert.deepEqual((await boss.put(`/api/admin/users/${me.id}`, { teacherApproved: true })).data, { ok: true, teacherApproved: true });
+  assert.equal((await fake.me()).teacherPending, false);
+  assert.equal((await fake.put('/api/plans', { block: 'red', date: day, text: 'Lathe safety' })).status, 200);
+  assert.deepEqual((await kim.get('/api/plans')).data.map((x) => x.text), ['Lathe safety']);
+  assert.equal((await boss.get('/api/admin/status')).data.teachersPending, 0);
+  // an admin making someone a teacher approves them; back to student clears it
+  const lee = await as(ctx, 3, { given_name: 'Lee' });
+  const leeId = (await lee.me()).id;
+  await boss.put(`/api/admin/users/${leeId}`, { role: 'teacher' });
+  assert.equal((await lee.me()).teacherPending, false);
+  await boss.put(`/api/admin/users/${leeId}`, { role: 'student' });
+  assert.equal(ctx.app.state.users[leeId].teacherApproved, undefined);
+  assert.equal((await lee.me()).suggest.viaClasses, false, 'back to student: class suggestions are opt-in again');
+  // a teacher saved before approvals existed (no flag) counts as approved, on start and in a restore
+  const waiting = await as(ctx, 8, { given_name: 'New' }, { role: 'teacher' });
+  const backup = (await boss.get('/api/admin/backup')).data;
+  const old = backup.users.find((u) => u.id === me.id);
+  delete old.teacherApproved;
+  assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
+  assert.equal((await fake.me()).teacherPending, false);
+  assert.equal((await waiting.me()).teacherPending, true, 'still waiting after a restore');
 });
