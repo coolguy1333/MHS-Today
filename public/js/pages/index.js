@@ -36,6 +36,9 @@
     if (!m.todayInfo.schoolDay && m.viewDate !== m.now.date) {
       notes.push(h('p', { class: 'notice' }, `${noSchoolText(m.todayInfo)} today. Showing the next school day.`));
     }
+    if (S.me && S.me.teacherPending) {
+      notes.push(h('p', { class: 'notice' }, 'Your teacher account is waiting for an MHS Today admin to approve it. Until then you can see the schedule and your classes; lesson plans and advising groups open once you\'re approved.'));
+    }
     if (S.me && S.me.unreadFeedback) {
       notes.push(h('p', { class: 'notice' }, 'We answered your feedback. ', h('a', { href: 'feedback.html' }, 'See the reply')));
     }

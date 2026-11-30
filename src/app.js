@@ -232,6 +232,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (!SHARE_LEVELS.includes(u.shareDefault)) u.shareDefault = 'full';
     // 'student' or 'teacher', picked at sign-up (null until then); accounts from before roles are students
     if (!(ROLES.includes(u.role) || u.role === null)) u.role = 'student';
+    // a teacher sign-up waits for an admin to approve it; teachers from before this are approved
+    if (u.role === 'teacher' && typeof u.teacherApproved !== 'boolean') u.teacherApproved = true;
+    if (u.role !== 'teacher') delete u.teacherApproved;
     // People you may know: whether you see suggestions, and how others may be shown you
     // (before these settings, only people in name search were suggested)
     if (!isPlainObject(u.suggest)) u.suggest = { show: true, viaFriends: u.searchable, viaClasses: u.searchable };
@@ -259,7 +262,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       if (userCount() >= config.maxUsers) throw new AuthError('user limit reached', 'full');
       user = fillUserDefaults({
         id: randomId(), sub: claims.sub, email, name: nameFrom(names.givenName, names.familyName), created: Date.now(), lastLogin: 0,
-        classes: {}, friends: [], friendCode: uniqueFriendCode(), shareSchedule: true, verified: false, role: null
+        classes: {}, friends: [], friendCode: uniqueFriendCode(), shareSchedule: true, verified: false, role: null,
+        // being suggested to classmates is something you turn on (Profile → Privacy); accounts from
+        // before this keep the setting they had
+        suggest: { show: true, viaFriends: true, viaClasses: false }
       });
       state.users[user.id] = user;
     }
@@ -286,7 +292,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     friendCode: u.friendCode, shareSchedule: u.shareSchedule, searchable: u.searchable, role: u.role,
     shareDefault: u.shareDefault, suggest: { ...u.suggest }, hiddenSuggestions: u.hiddenSuggestions.length,
     grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, pronouns: u.pronouns, interests: u.interests, avatar: u.avatar,
-    mustAgree: !agreedNow(u), termsVersion: TERMS_VERSION,
+    mustAgree: !agreedNow(u), termsVersion: TERMS_VERSION, teacherPending: u.role === 'teacher' && u.teacherApproved === false,
     photo: photoUrl(u), pendingPhoto: isPlainObject(u.photo) && u.photo.pending ? `/photos/${u.photo.pending}.jpg` : null,
     unreadFeedback: feedbackFeature ? feedbackFeature.unreadFor(u) : 0
   });
@@ -401,7 +407,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         givenName: u.givenName, familyName: u.familyName, searchable: u.searchable, shareLevels: u.shareLevels, shareDefault: u.shareDefault, suggest: u.suggest,
         grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, adminGranted: u.adminGranted,
         pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, hiddenSuggestions: u.hiddenSuggestions,
-        calendarToken: u.calendarToken, agreed: u.agreed, photo: u.photo, archived: u.archived, role: u.role
+        calendarToken: u.calendarToken, agreed: u.agreed, photo: u.photo, archived: u.archived, role: u.role, teacherApproved: u.teacherApproved
       })),
       events: state.events,
       calendar: state.calendar,
@@ -433,6 +439,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         verified: u.verified === true, givenName: cleanText(u.givenName, 30), familyName: cleanText(u.familyName, 40),
         searchable: u.searchable !== false, grade: GRADES.includes(u.grade) ? u.grade : null, bio: cleanText(u.bio, 160),
         role: ROLES.includes(u.role) ? u.role : u.role === null ? null : 'student',
+        ...(u.role === 'teacher' && u.teacherApproved === false ? { teacherApproved: false } : {}), // a backup from before approvals: approved
         shareDefault: u.shareDefault, suggest: isPlainObject(u.suggest) ? Object.fromEntries(SUGGEST_KEYS.map((k) => [k, u.suggest[k] !== false])) : undefined,
         profileLocked: u.profileLocked === true, adminGranted: u.adminGranted === true, avatar: avatars.clean(u.avatar),
         photo: isPlainObject(u.photo) ? u.photo : null // checked against the files by src/photos.js
@@ -460,11 +467,22 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         if (!codes.has(c)) { codes.add(c); u.friendCode = c; }
       }
     }
-    // Google Tasks connections aren't in backups; keep the ones this server already has
+    // Someone who already has an account here (the same Google account) keeps what this server knows
+    // better than the file: their current email (it can't be changed by editing a backup), their
+    // Google Tasks connection (never in backups) and, when the file leaves it out, their calendar link.
     const bySub = new Map(Object.values(state.users).map((u) => [u.sub, u]));
     for (const u of Object.values(users)) {
       const old = bySub.get(u.sub);
-      if (old && old.googleTasks) u.googleTasks = old.googleTasks;
+      if (!old) continue;
+      u.email = old.email;
+      if (old.googleTasks) u.googleTasks = old.googleTasks;
+      if (!u.calendarToken && old.calendarToken) u.calendarToken = old.calendarToken;
+    }
+    // two accounts must not end up with the same calendar link
+    const tokens = new Set();
+    for (const u of Object.values(users)) {
+      if (!u.calendarToken) continue;
+      if (tokens.has(u.calendarToken)) delete u.calendarToken; else tokens.add(u.calendarToken);
     }
     db.snapshot('before-restore'); // the previous data stays recoverable
     state.users = users;
@@ -500,7 +518,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // Feature modules add their own routes and say how to back up, restore and tidy their data, and
   // what to remove when someone deletes their account.
   const shared = {
-    route, state, db, log, config, HttpError, bad, isAdmin, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter, isTeacher: (u) => !!u && u.role === 'teacher',
+    route, state, db, log, config, HttpError, bad, isAdmin, isOwner, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter, clientIp, isTeacher: (u) => !!u && u.role === 'teacher',
+    // a teacher whose account an admin has approved (new teacher sign-ups wait for that)
+    approvedTeacher: (u) => !!u && u.role === 'teacher' && u.teacherApproved !== false,
     today, cal, bell, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets,
     // notify(userIds, kind, { title, body, url }): push notifications (set up by src/push.js below)
     notify: (...a) => (push ? push.notify(...a) : undefined)
@@ -569,7 +589,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (user.role === null) { // a new account says whether it's a student or a teacher
       if (!ROLES.includes(body.role)) throw bad('Pick student or teacher');
       user.role = body.role;
-      if (user.role === 'teacher') { user.searchable = false; user.suggest = { show: false, viaFriends: false, viaClasses: false }; }
+      if (user.role === 'teacher') {
+        user.searchable = false; user.suggest = { show: false, viaFriends: false, viaClasses: false };
+        user.teacherApproved = false; // until an admin approves it (Admin → People): no lesson plans or advising yet
+        log(`New teacher account waiting for approval: ${user.id}`);
+      }
     }
     user.agreed = { version: TERMS_VERSION, at: Date.now() };
     db.save();
@@ -617,6 +641,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   route('GET', '/api/classes', { auth: 'user' }, ({ user }) => user.classes);
   route('PUT', '/api/classes', { auth: 'user' }, ({ user, body }) => {
+    // a real schedule changes a few times a term; dozens of saves an hour would be someone trying
+    // class names to see who turns up in suggestions
+    if (!limiter.hit(`classes:${user.id}`, 30, 3600e3)) throw new HttpError(429, 'You\'ve changed your schedule a lot in the last hour. Try again later.');
     user.classes = cleanClasses(body);
     if (user.role === 'teacher') for (const c of Object.values(user.classes)) { c.teacher = ''; c.room = ''; } // a teacher's own classes: just the names
     db.save();
@@ -707,13 +734,16 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return { ok: true };
   });
   // People you may know: friends of your friends, and people in your classes. Each person chooses
-  // (Profile → Privacy) whether they're suggested through mutual friends and through classes; classes
-  // count only when that person shares their schedule, and the reason never says which class.
+  // (Profile → Privacy) whether they're suggested through mutual friends and through classes (new
+  // accounts start with classes off); classes count only when that person shares their schedule, and
+  // the reason never says which class. One shared class alone isn't enough (it would let anyone list
+  // a class by typing it in): it takes a mutual friend, or two or more classes in common.
+  const MIN_SHARED_CLASSES = 2;
   function suggestReason(user, o, myFriends = new Set(confirmedFriends(user))) {
     if (o.id === user.id || o.archived || o.role === 'teacher') return null;
     const mutual = o.suggest.viaFriends ? confirmedFriends(o).filter((id) => myFriends.has(id)).length : 0;
     const shared = o.suggest.viaClasses && o.shareSchedule ? bell.BLOCK_KEYS.filter((k) => sameClass(user.classes[k], o.classes[k])).length : 0;
-    return mutual || shared ? { mutual, sharedClasses: shared } : null;
+    return mutual || shared >= MIN_SHARED_CLASSES ? { mutual, sharedClasses: shared } : null;
   }
   route('GET', '/api/friends/suggestions', { auth: 'user' }, ({ user }) => {
     if (!user.suggest.show) return { suggestions: [], off: true };
@@ -776,6 +806,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     graduation: isPlainObject(state.school) ? state.school.graduation : null,
     seniors: Object.values(state.users).filter((u) => u.grade === 12 && !u.archived && !isAdmin(u)).length,
     archived: Object.values(state.users).filter((u) => u.archived).length,
+    teachersPending: Object.values(state.users).filter((u) => u.role === 'teacher' && u.teacherApproved === false && !u.archived).length,
     tz: config.tz,
     today: today(),
     secureCookies: config.secure
@@ -783,6 +814,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   route('GET', '/api/admin/users', { auth: 'admin' }, () => Object.values(state.users)
     .map((u) => ({
       id: u.id, name: u.name, email: u.email, created: u.created, lastLogin: u.lastLogin, lastSeen: Math.max(u.lastSeen || 0, u.lastLogin || 0), admin: isAdmin(u),
+      teacherPending: u.role === 'teacher' && u.teacherApproved === false,
       verified: u.verified === true, friends: u.friends.length, fullName: `${u.givenName} ${u.familyName}`.trim(),
       grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, searchable: u.searchable, role: u.role || 'student',
       owner: isOwner(u), pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, photo: photoUrl(u),
@@ -794,7 +826,14 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   route('PUT', '/api/admin/users/:id', { auth: 'admin' }, ({ user, params, body }) => {
     const target = getUser(params.id);
     if (!target) throw new HttpError(404, 'No such user');
-    for (const k of ['verified', 'profileLocked', 'admin']) if (body[k] !== undefined && typeof body[k] !== 'boolean') throw bad('Invalid setting');
+    for (const k of ['verified', 'profileLocked', 'admin', 'teacherApproved']) if (body[k] !== undefined && typeof body[k] !== 'boolean') throw bad('Invalid setting');
+    if (body.teacherApproved !== undefined) { // a teacher sign-up waiting for approval (or approved by mistake)
+      if (target.role !== 'teacher') throw bad('Only teacher accounts need approval');
+      target.teacherApproved = body.teacherApproved;
+      log(`Teacher ${target.id} ${body.teacherApproved ? 'approved' : 'set back to waiting'} by admin ${user.id}`);
+      db.save();
+      return { ok: true, teacherApproved: target.teacherApproved };
+    }
     if (body.archived !== undefined) { // only un-archiving: someone archived at graduation by mistake
       if (body.archived !== false) throw bad('Invalid setting');
       delete target.archived;
@@ -806,12 +845,13 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (body.role !== undefined) { // someone who picked the wrong one at sign-up
       if (!ROLES.includes(body.role)) throw bad('Invalid setting');
       target.role = body.role;
+      if (body.role === 'teacher') target.teacherApproved = true; else delete target.teacherApproved; // an admin made them one
       if (body.role === 'teacher') { // as if they'd signed up as one: no friends, not findable, class names only
         Object.assign(target, { searchable: false, suggest: { show: false, viaFriends: false, viaClasses: false }, grade: null, shareLevels: {} });
         for (const o of Object.values(state.users)) { o.friends = o.friends.filter((f) => f !== target.id); delete o.shareLevels[target.id]; }
         target.friends = [];
         for (const c of Object.values(target.classes)) { c.teacher = ''; c.room = ''; }
-      } else Object.assign(target, { searchable: true, suggest: { show: true, viaFriends: true, viaClasses: true } });
+      } else Object.assign(target, { searchable: true, suggest: { show: true, viaFriends: true, viaClasses: false } }); // like a new student: classes opt-in
       log(`User ${target.id} is now a ${body.role} (admin ${user.id})`);
       db.save();
       return { ok: true, role: target.role };
@@ -860,9 +900,21 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     db.save();
     return state.calendar;
   });
-  route('GET', '/api/admin/backup', { auth: 'admin' }, ({ req, res, user }) => {
-    audit('backup downloaded', req, user);
-    const body = JSON.stringify(exportData());
+  // Backups hold everyone's email and schedule, and a restore replaces everything: owners only
+  // (ADMIN_EMAILS), like the audit log. Private calendar links (which work without signing in) are
+  // left out unless the owner asks for them (?calendarLinks=1).
+  function ownerOnly(req, user, what) {
+    if (isOwner(user)) return;
+    audit('refused (not an owner)', req, user, { target: what });
+    throw new HttpError(403, 'Only the site owners (ADMIN_EMAILS) can do that');
+  }
+  route('GET', '/api/admin/backup', { auth: 'admin' }, ({ req, res, user, url }) => {
+    ownerOnly(req, user, 'GET /api/admin/backup');
+    const withLinks = url.searchParams.get('calendarLinks') === '1';
+    audit('backup downloaded', req, user, { detail: withLinks ? { calendarLinks: true } : null });
+    const data = exportData();
+    if (!withLinks) for (const u of data.users) delete u.calendarToken;
+    const body = JSON.stringify(data);
     res.writeHead(200, {
       'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store',
       'Content-Disposition': `attachment; filename="mhs-today-backup-${new Date().toISOString().slice(0, 10)}.json"`
@@ -900,7 +952,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     audit('audit log downloaded', req, user);
     return auditLog.download(res, url.searchParams.get('format') === 'csv' ? 'csv' : 'jsonl');
   });
-  route('POST', '/api/admin/restore', { auth: 'admin', maxBody: 12 * MB, auditBody: false }, ({ user, body }) => {
+  route('POST', '/api/admin/restore', { auth: 'admin', maxBody: 12 * MB, auditBody: false }, ({ req, user, body }) => {
+    ownerOnly(req, user, 'POST /api/admin/restore');
     const result = importData(body);
     log(`Data restored from a backup file by admin ${user.id}: ${result.users} users, ${result.events} events`);
     return result;
@@ -1196,8 +1249,22 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return state.school;
   });
 
+  // Audit entries about deleted accounts go once they're older than AUDIT_KEEP_DELETED_DAYS (once a day).
+  // "About" an account: something it did, or an admin's action on that person.
+  const USER_TARGETED = /^(PUT|DELETE) \/api\/admin\/users\/:id(\/photo)?$|^archived account deleted$/;
+  let auditPrunedOn = null;
+  function pruneAudit() {
+    if (!config.auditKeepDeletedDays) return Promise.resolve(0);
+    auditPrunedOn = today();
+    return auditLog.prune({
+      before: Date.now() - config.auditKeepDeletedDays * 86400e3,
+      gone: (id) => !hasOwn(state.users, id),
+      about: (e) => (USER_TARGETED.test(e.action) && e.target && typeof e.target.id === 'string' ? e.target.id : null)
+    }).then((n) => { if (n) log(`Audit log: removed ${n} entries about deleted accounts older than ${config.auditKeepDeletedDays} days`); return n; });
+  }
   function maintain() {
     const now = Date.now();
+    if (auditPrunedOn !== today()) pruneAudit().catch((e) => log(`Audit log tidy-up failed: ${e.message}`));
     for (const [h, s] of Object.entries(state.sessions)) if (s.expires < now) delete state.sessions[h];
     graduate(now);
     for (const f of features) f.maintain();
@@ -1242,7 +1309,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     });
   }
 
-  return { server, listen, close, config, state, db, google: !!google, runReminders: () => push.runReminders(), runMaintenance: maintain, flush: () => db.flush() };
+  return { server, listen, close, config, state, db, google: !!google, runReminders: () => push.runReminders(), runMaintenance: maintain, pruneAudit, flush: () => db.flush() };
 }
 
 module.exports = { createApp };
