@@ -56,8 +56,30 @@
     return !hasOwn(cal.noSchool, formatDate(ms));
   }
 
+  // Day letters are counted from the anchor one school day at a time, so each answer is remembered
+  // per calendar (and per date). A calendar that is changed in place (anchor, letter or days off)
+  // starts a fresh cache; the server and pages swap in a new calendar object when it changes anyway.
+  const letterCache = new WeakMap(); // calendar -> { sig, noSchool, byMs: Map }
+  const MAX_CACHED_DATES = 4000;
+  function cachedLetters(cal) {
+    const sig = `${cal.anchorDate}|${cal.anchorLetter}|${cal.noSchool ? Object.keys(cal.noSchool).length : 0}`;
+    let c = letterCache.get(cal);
+    if (!c || c.sig !== sig || c.noSchool !== cal.noSchool) {
+      c = { sig, noSchool: cal.noSchool, byMs: new Map() };
+      letterCache.set(cal, c);
+    }
+    if (c.byMs.size > MAX_CACHED_DATES) c.byMs.clear();
+    return c.byMs;
+  }
   // Day letter for a school day (given as UTC ms), or null if unknown.
   function letterFor(cal, ms) {
+    const cache = cal && typeof cal === 'object' ? cachedLetters(cal) : null;
+    if (cache && cache.has(ms)) return cache.get(ms);
+    const letter = countLetter(cal, ms);
+    if (cache) cache.set(ms, letter);
+    return letter;
+  }
+  function countLetter(cal, ms) {
     const anchor = parseDate(cal.anchorDate);
     const base = LETTERS.indexOf(cal.anchorLetter);
     if (anchor === null || base < 0) return null;
