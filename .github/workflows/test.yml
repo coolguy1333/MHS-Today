@@ -1,6 +1,8 @@
 name: Tests
+# on every pull request, and on main after a merge (branch pushes are covered by their PR)
 on:
   push:
+    branches: [main]
   pull_request:
 jobs:
   test:
