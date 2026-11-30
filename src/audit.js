@@ -1,12 +1,15 @@
 'use strict';
 // The audit log: who did what, and when, so the owners can let the school or district look into
-// something if they need to (MHS Today is independent, not run by the school). Kept forever (never pruned or
-// rotated) in $DATA_DIR/audit.log, one JSON object per line, in the order things happened:
+// something if they need to (MHS Today is independent, not run by the school). Kept (never rotated)
+// in $DATA_DIR/audit.log, one JSON object per line, in the order things happened; the only entries
+// ever removed are ones about an account that has since been deleted, once they are old enough
+// (prune(), AUDIT_KEEP_DELETED_DAYS, a year by default):
 //   { at, action, actor: { id, name, email } | null, target, detail, ip }
 // It lives next to db.json, so WebManager's backups of /data include it; it is not part of the
 // in-app backup download. Only owners (ADMIN_EMAILS) can read or download it.
 const fs = require('node:fs');
 const path = require('node:path');
+const readline = require('node:readline');
 
 const CHUNK = 64 * 1024;
 
@@ -14,9 +17,11 @@ function openAudit(dataDir, log = () => {}) {
   fs.mkdirSync(dataDir, { recursive: true });
   const file = path.join(dataDir, 'audit.log');
   let fd = fs.openSync(file, 'a', 0o600);
+  let held = null; // while prune() rewrites the file, new entries wait here (then go at the end)
 
   function record(action, { actor = null, target = null, detail = null, ip = null } = {}) {
     const entry = { at: new Date(Date.now()).toISOString(), action, actor, target, detail, ip };
+    if (held) { held.push(JSON.stringify(entry) + '\n'); return; }
     try {
       if (fd === null) fd = fs.openSync(file, 'a', 0o600); // something happened after close(): still keep it
       fs.writeSync(fd, JSON.stringify(entry) + '\n');
@@ -106,10 +111,56 @@ function openAudit(dataDir, log = () => {}) {
     return done;
   }
 
+  // Removes entries older than `before` (ms) that are about a deleted account: one it did (`actor`),
+  // or an admin's action on that person (`about(entry)` gives the person's id, or null). `gone(id)`
+  // says whether an account no longer exists. Everything else stays, in order. Resolves to the number
+  // of entries removed.
+  async function prune({ before, gone, about = () => null }) {
+    if (held) return 0; // already pruning
+    held = [];
+    const tmp = `${file}.prune`;
+    let removed = 0;
+    try {
+      const out = fs.createWriteStream(tmp, { mode: 0o600 });
+      const lines = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
+      for await (const line of lines) {
+        if (!line.trim()) continue;
+        let drop = false;
+        try {
+          const e = JSON.parse(line);
+          if (Date.parse(e.at) < before) {
+            const actorId = e.actor && typeof e.actor.id === 'string' ? e.actor.id : null;
+            const subject = about(e);
+            drop = (!!actorId && gone(actorId)) || (typeof subject === 'string' && gone(subject));
+          }
+        } catch { /* a damaged line stays as it is */ }
+        if (drop) { removed++; continue; }
+        if (!out.write(line + '\n')) await new Promise((ok) => out.once('drain', ok));
+      }
+      await new Promise((ok, no) => out.end((e) => (e ? no(e) : ok())));
+      if (removed) {
+        if (fd !== null) { fs.closeSync(fd); fd = null; }
+        fs.renameSync(tmp, file);
+        fd = fs.openSync(file, 'a', 0o600);
+      } else fs.rmSync(tmp, { force: true });
+    } catch (e) {
+      fs.rmSync(tmp, { force: true });
+      log(`Audit log tidy-up failed: ${e.message}`);
+      removed = 0;
+    } finally {
+      const waiting = held;
+      held = null;
+      for (const line of waiting) {
+        try { if (fd === null) fd = fs.openSync(file, 'a', 0o600); fs.writeSync(fd, line); } catch (e) { log(`Audit log write failed: ${e.message}`); }
+      }
+    }
+    return removed;
+  }
+
   function close() {
     if (fd !== null) { fs.closeSync(fd); fd = null; }
   }
-  return { record, page, download, file, close };
+  return { record, page, download, prune, file, close };
 }
 
 module.exports = { openAudit };

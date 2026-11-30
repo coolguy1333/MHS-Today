@@ -465,6 +465,11 @@ const step = (m) => console.log('•', m);
   await download.saveAs(backupPath);
   const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
   assert.equal(backup.users.length, 3);
+  assert.equal(await ap.locator('#backup-tab').isVisible(), true, 'owners see the Backup tab');
+  assert.ok(backup.users.every((u) => !('calendarToken' in u)), 'private calendar links left out by default');
+  await ap.check('#backup-links');
+  assert.equal(await ap.getAttribute('#backup-link', 'href'), '/api/admin/backup?calendarLinks=1');
+  await ap.uncheck('#backup-links');
   // a student leaves; the admin then restores the backup and gets them back
   const carl = await newUser('carl', { sub: 's3', email: 'carl@school.test', given_name: 'Carl', family_name: 'Fox' });
   await signIn(carl);
@@ -522,6 +527,14 @@ const step = (m) => console.log('•', m);
   const tea = await newUser('teacher', { sub: 'teach-1', email: 'wienke@school.test', given_name: 'Jason', family_name: 'Wienke' });
   await signIn(tea, null, 'teacher');
   assert.deepEqual(await tea.page.locator('.nav-wide a').allInnerTexts(), ['Today', 'Lesson plans', 'Groups']);
+  // a new teacher account waits for an admin before it can write lesson plans
+  await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#day-head .notice:has-text("waiting for an MHS Today admin")');
+  await tea.page.goto(base + '/plans.html'); await tea.page.waitForSelector('#plans .notice:has-text("waiting for an MHS Today admin")');
+  assert.equal(await tea.page.locator('.plan-day textarea, .plan-row textarea').count(), 0);
+  await ap.goto(base + '/admin.html?fresh=1#overview'); await ap.waitForSelector('#queue .list-row:has-text("New teacher")'); // a real load (a new #hash alone wouldn't reload)
+  await ap.click('#queue .list-row:has-text("New teacher") button:has-text("Approve")');
+  await ap.waitForSelector('.toast:has-text("approved as a teacher")');
+  step('teacher sign-up waits for approval; approved from Admin → Overview');
   await tea.page.goto(base + '/friends.html'); await tea.page.waitForURL(/index\.html/);
   await tea.page.goto(base + '/schedule.html'); await tea.page.waitForSelector('[data-block="red"][data-field="name"]');
   assert.equal(await tea.page.locator('[data-field="teacher"], [data-field="room"], #import-card').count(), 0, 'class names only');

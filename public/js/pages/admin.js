@@ -1,5 +1,5 @@
 // Admin, in tabs: Overview (what needs fixing or doing), Calendar (a month you click on), People,
-// Announcements, Blocked words, Links & tools, Feedback, Audit log (owners) and Backup.
+// Announcements, Blocked words, Links & tools, Feedback, Audit log (owners) and Backup (owners).
 (async function () {
   renderNav('admin');
   const me = await requireLogin();
@@ -142,7 +142,16 @@
     const [groups, ideas] = await Promise.all([api('GET', '/api/groups'), api('GET', '/api/admin/tool-suggestions')]);
     const pending = groups.filter((g) => !g.approved);
     const act = (fn, message) => (e) => busy(e.currentTarget, async () => { await fn(); toast(message); await renderQueue(); });
+    // teacher sign-ups wait here until an admin says they really are a teacher
+    const teachers = users.filter((u) => u.teacherPending && !u.archived);
+    const reloadUsers = async () => { users = await api('GET', '/api/admin/users'); renderUsers(); };
     const rows = [
+      ...teachers.map((u) => h('div', { class: 'list-row' },
+        h('div', null, h('span', { class: 'badge vis' }, 'New teacher'), ' ', h('strong', null, u.fullName || u.name),
+          h('div', { class: 'small muted' }, `${u.email} · approve only if this is really a Mukwonago teacher`)),
+        h('div', { class: 'row nowrap' },
+          h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await api('PUT', `/api/admin/users/${u.id}`, { teacherApproved: true }); await reloadUsers(); }, `${u.name} approved as a teacher`) }, 'Approve'),
+          h('button', { class: 'linklike', type: 'button', onclick: (e) => { if (confirm(`Make ${u.name} a student account instead?`)) act(async () => { await api('PUT', `/api/admin/users/${u.id}`, { role: 'student' }); await reloadUsers(); }, `${u.name} is now a student account`)(e); } }, 'Make student')))),
       ...pending.map((g) => h('div', { class: 'list-row' },
         h('div', null, h('span', { class: 'badge vis' }, 'New group'), ' ', h('a', { href: `group.html?id=${encodeURIComponent(g.id)}` }, h('strong', null, g.name)),
           h('div', { class: 'small muted' }, `${GROUP_KINDS[g.kind]}${g.description ? ` · ${g.description.slice(0, 120)}` : ''}`)),
@@ -162,7 +171,7 @@
       status.feedbackNew ? h('div', { class: 'list-row' }, h('div', null, h('span', { class: 'badge vis' }, 'Feedback'), ` ${plural(status.feedbackNew, 'new message')}`),
         h('button', { class: 'btn small', type: 'button', onclick: () => openTab('feedback') }, 'Read')) : null
     ].filter(Boolean);
-    setCount('count-overview', pending.length + ideas.length);
+    setCount('count-overview', pending.length + ideas.length + teachers.length);
     fill($('queue'), rows.length ? rows : h('p', { class: 'muted small' }, 'Nothing waiting. 🎉'));
   }
   async function reloadStatus() { status = await api('GET', '/api/admin/status'); renderSetup(); }
@@ -566,7 +575,7 @@
     fill($('users'), shown.length ? shown.map((u) => h('button', { class: 'person-card', type: 'button', dataset: { id: u.id }, 'aria-label': `${u.name}, ${u.email}`, onclick: () => personDialog(u) },
       avatarEl(u, 40),
       h('span', { class: 'pc-main' }, h('strong', null, u.name), h('span', { class: 'small muted pc-email' }, u.email),
-        h('span', { class: 'pc-badges' }, badge(u.role === 'teacher', 'teacher', 'vis'), badge(u.owner, 'owner'), badge(u.admin && !u.owner, 'admin'), badge(u.verified, 'verified', 'vis'), badge(u.profileLocked, 'locked', 'vis'),
+        h('span', { class: 'pc-badges' }, badge(u.role === 'teacher', u.teacherPending ? 'teacher (waiting)' : 'teacher', 'vis'), badge(u.owner, 'owner'), badge(u.admin && !u.owner, 'admin'), badge(u.verified, 'verified', 'vis'), badge(u.profileLocked, 'locked', 'vis'),
           badge(!!u.archived, 'archived', 'urgent'), badge(!!u.pendingPhoto, 'photo to approve', 'vis'))),
       h('span', { class: 'small muted pc-seen', title: 'Last used the site' }, fmtAgo(u.lastSeen)))) : h('p', { class: 'muted' }, 'No one matches.'));
   }
@@ -586,7 +595,7 @@
       `${plural(u.friends, 'friend')}`, u.searchable ? null : 'hidden from search', `joined ${fmtAgo(u.created)}`, `last seen ${fmtAgo(u.lastSeen)}`, `last signed in ${fmtAgo(u.lastLogin)}`].filter(Boolean);
     openDialog(u.name,
       h('div', { class: 'person' }, avatarEl(u, 56), h('div', null,
-        h('div', null, h('strong', null, u.name), ' ', badge(u.role === 'teacher', 'teacher', 'vis'), ' ', badge(u.owner, 'owner'), ' ', badge(u.admin && !u.owner, 'admin'), ' ', badge(u.verified, 'verified', 'vis'), ' ', badge(u.profileLocked, 'locked', 'vis')),
+        h('div', null, h('strong', null, u.name), ' ', badge(u.role === 'teacher', u.teacherPending ? 'teacher (waiting)' : 'teacher', 'vis'), ' ', badge(u.owner, 'owner'), ' ', badge(u.admin && !u.owner, 'admin'), ' ', badge(u.verified, 'verified', 'vis'), ' ', badge(u.profileLocked, 'locked', 'vis')),
         h('div', { class: 'small' }, u.email),
         h('div', { class: 'small muted' }, details.join(' · ')))),
       u.bio ? h('p', { class: 'small' }, u.bio) : null,
@@ -594,6 +603,7 @@
       u.archived ? h('p', { class: 'notice small' }, `Archived at graduation; deleted ${fmtShortDay(new Date(u.archived.deleteAfter).toISOString().slice(0, 10))} unless you restore it. `,
         h('button', { class: 'btn small', type: 'button', onclick: change({ archived: false }, `${u.name} restored`) }, 'Restore account')) : null,
       h('div', { class: 'action-list' },
+        u.teacherPending ? h('button', { class: 'btn small', type: 'button', onclick: change({ teacherApproved: true }, `${u.name} approved as a teacher`) }, 'Approve as a teacher') : null,
         u.admin ? h('p', { class: 'small muted' }, 'Admins can always post events.') : h('button', {
           class: 'btn small' + (u.verified ? ' secondary' : ''), type: 'button', 'aria-label': `${u.verified ? 'Unverify' : 'Verify'} ${u.name}`,
           onclick: change({ verified: !u.verified }, u.verified ? `${u.name} can no longer post events` : `${u.name} can now post events`)
@@ -809,7 +819,7 @@
   // Plain words for the most common entries; anything else shows as recorded.
   const ACTIONS = {
     'sign-in': 'Signed in', 'sign-in (new account)': 'Signed in for the first time', 'sign-in refused (domain)': 'Sign-in refused (not a school account)',
-    'refused (not an admin)': 'Tried an admin action (refused)', 'backup downloaded': 'Downloaded a backup', 'audit log downloaded': 'Downloaded the audit log',
+    'refused (not an admin)': 'Tried an admin action (refused)', 'refused (not an owner)': 'Tried an owner action (refused)', 'backup downloaded': 'Downloaded a backup', 'audit log downloaded': 'Downloaded the audit log',
     'POST /api/logout': 'Signed out', 'POST /api/me/agree': 'Agreed to the Privacy & Terms', 'PUT /api/me': 'Changed their profile', 'DELETE /api/me': 'Deleted their account',
     'PUT /api/classes': 'Changed their classes', 'POST /api/events': 'Added an event', 'DELETE /api/events/:id': 'Deleted an event',
     'POST /api/events/:id/signup': 'Signed up / un-signed up', 'POST /api/friends/request': 'Sent a friend request', 'DELETE /api/friends/:id': 'Removed a friend',
@@ -854,7 +864,9 @@
   $('audit-clear').addEventListener('click', (e) => { $('audit-form').reset(); busy(e.currentTarget, () => loadAudit(false)); });
   if (me.owner) { $('audit-tab').hidden = false; loaders.audit = () => loadAudit(false); }
 
-  // ======================================================================= Backup
+  // ======================================================================= Backup (owners)
+  if (me.owner) $('backup-tab').hidden = false;
+  $('backup-links').addEventListener('change', (e) => { $('backup-link').href = e.target.checked ? '/api/admin/backup?calendarLinks=1' : '/api/admin/backup'; });
   const fileInput = $('restore-file');
   const confirmInput = $('restore-confirm');
   const syncRestore = () => { $('restore-btn').disabled = !(fileInput.files.length && confirmInput.value.trim().toUpperCase() === 'RESTORE'); };
