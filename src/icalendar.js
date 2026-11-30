@@ -18,7 +18,8 @@ module.exports = function icalendar(app) {
   };
   const feedUrl = (u, part) => (u.calendarToken ? `${config.publicUrl}/cal/${u.calendarToken}${part ? `-${part}` : ''}.ics` : null);
   const feeds = (u) => (u.calendarToken ? { url: feedUrl(u), parts: Object.fromEntries(Object.entries(PARTS).map(([k, p]) => [k, { url: feedUrl(u, k), name: p.name }])) } : { url: null, parts: null });
-  const userByToken = (t) => (/^[0-9a-f]{48}$/.test(t) ? Object.values(state.users).find((u) => u.calendarToken === t) || null : null);
+  // an archived account (graduated) has no calendar until it's restored
+  const userByToken = (t) => (/^[0-9a-f]{48}$/.test(t) ? Object.values(state.users).find((u) => u.calendarToken === t && !u.archived) || null : null);
 
   route('GET', '/api/me/calendar', { auth: 'user' }, ({ user }) => feeds(user));
   // Make a link, or replace the old one (the old link stops working).

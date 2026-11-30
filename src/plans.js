@@ -11,7 +11,7 @@ const MAX_PLANS = 20000;
 const KEEP_DAYS = 60; // removed this long after their day
 
 module.exports = function plans(app) {
-  const { route, state, db, HttpError, bad, getUser, cleanText, randomId, today, cal, bell, isPlainObject, hasOwn, num, checkWords, isTeacher } = app;
+  const { route, state, db, HttpError, bad, getUser, cleanText, randomId, today, cal, bell, isPlainObject, hasOwn, num, checkWords, isTeacher, approvedTeacher } = app;
   if (!Array.isArray(state.plans)) state.plans = [];
 
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -19,7 +19,7 @@ module.exports = function plans(app) {
   // how many teachers have each last name (two "Smith"s need the class name to tell them apart)
   function lastNameCounts() {
     const n = new Map();
-    for (const u of Object.values(state.users)) if (isTeacher(u) && !u.archived) { const k = lastName(u); if (k) n.set(k, (n.get(k) || 0) + 1); }
+    for (const u of Object.values(state.users)) if (approvedTeacher(u) && !u.archived) { const k = lastName(u); if (k) n.set(k, (n.get(k) || 0) + 1); }
     return n;
   }
   // is the student's class `c` (in the plan's block) the teacher's class named `name`?
@@ -31,7 +31,7 @@ module.exports = function plans(app) {
   // does `user` (a student) have the class this plan is for?
   function forStudent(user, p, counts) {
     const t = getUser(p.by);
-    return !isTeacher(user) && !!t && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts);
+    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts);
   }
   const visible = (user, p, counts) => (isTeacher(user) ? p.by === user.id : forStudent(user, p, counts));
   const view = (p) => {
@@ -57,6 +57,7 @@ module.exports = function plans(app) {
   // when another teacher shares the last name, what else students call the class. Counts only.
   route('GET', '/api/plans/reach', { auth: 'user' }, ({ user }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
+    if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
     const key = lastName(user);
     const counts = lastNameCounts();
     const out = {};
@@ -85,6 +86,7 @@ module.exports = function plans(app) {
   // Rename one of the teacher's classes (to match what their students call it); their plans for it follow.
   route('PUT', '/api/plans/class-name', { auth: 'user' }, ({ user, body }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
+    if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
     const block = typeof body.block === 'string' && bell.BLOCK_KEYS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
     if (!block) throw bad('Pick one of your classes');
     const name = cleanText(body.name, 60);
@@ -99,6 +101,7 @@ module.exports = function plans(app) {
   // A teacher sets the plan for one of their classes on one day; empty text removes it.
   route('PUT', '/api/plans', { auth: 'user' }, ({ user, body }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers add lesson plans');
+    if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
     const block = typeof body.block === 'string' && bell.BLOCK_KEYS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
     if (!block) throw bad('Pick one of your classes');
     const date = typeof body.date === 'string' ? body.date : '';

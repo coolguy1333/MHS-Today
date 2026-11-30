@@ -5,8 +5,9 @@
 // in the evening-before reminder. Works without Google Tasks, which stays an optional extra.
 //
 // A to-do is { id, by: userId, title, due: 'YYYY-MM-DD' | null, block: color block | null, notes,
-// done: time it was checked off | 0, created }.
-const MAX_PER_PERSON = 200;
+// done: time it was checked off | 0, created }. Up to 200 open and 500 in all per person.
+const MAX_OPEN = 200;        // things still to do
+const MAX_PER_PERSON = 500;  // everything on someone's list, finished ones included
 const KEEP_DONE_DAYS = 14;   // checked-off items stay this long (to undo, or to look back)
 const KEEP_STALE_DAYS = 120; // never checked off, this long past due: tidied away
 
@@ -58,7 +59,8 @@ module.exports = function todos(app) {
   route('POST', '/api/todos', { auth: 'user', auditBody: false }, ({ user, body }) => {
     const f = fields(user, body, true);
     const list = mine(user);
-    if (list.filter((t) => !t.done).length >= MAX_PER_PERSON) throw bad('Your list is full. Check off or delete a few things first.');
+    if (list.filter((t) => !t.done).length >= MAX_OPEN) throw bad('Your list is full. Check off or delete a few things first.');
+    if (list.length >= MAX_PER_PERSON) throw bad('Your list is full. Delete some finished things first.');
     // adding the same thing twice (a double click, "Add to my list" again) keeps one
     const twin = list.find((t) => !t.done && t.title.toLowerCase() === f.title.toLowerCase() && t.due === f.due);
     if (twin) return view(user, twin);
@@ -70,6 +72,7 @@ module.exports = function todos(app) {
   route('PUT', '/api/todos/:id', { auth: 'user', auditBody: false }, ({ user, params, body }) => {
     const t = find(user, params.id);
     const f = fields(user, body, false);
+    if (f.done === false && t.done && mine(user).filter((x) => !x.done).length >= MAX_OPEN) throw bad('Your list is full. Check off or delete a few things first.');
     if (f.done !== undefined) { t.done = f.done ? t.done || Date.now() : 0; delete f.done; }
     Object.assign(t, f);
     db.save();
@@ -96,7 +99,7 @@ module.exports = function todos(app) {
       for (const t of Array.isArray(data.todos) ? data.todos.slice(0, 500000) : []) {
         if (!isPlainObject(t) || typeof t.id !== 'string' || !/^[0-9a-f]{16}$/.test(t.id) || !hasOwn(users, t.by)) continue;
         const title = cleanText(t.title, 120);
-        if (!title || (count.get(t.by) || 0) >= MAX_PER_PERSON * 2) continue;
+        if (!title || (count.get(t.by) || 0) >= MAX_PER_PERSON) continue;
         count.set(t.by, (count.get(t.by) || 0) + 1);
         out.push({
           id: t.id, by: t.by, title, due: typeof t.due === 'string' && cal.parseDate(t.due) !== null ? t.due : null,

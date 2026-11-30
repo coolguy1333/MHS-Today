@@ -34,7 +34,7 @@
         <button type="button" role="tab" data-tab="links">Links &amp; tools</button>
         <button type="button" role="tab" data-tab="feedback">Feedback <span class="count" id="count-feedback" hidden></span></button>
         <button type="button" role="tab" data-tab="audit" id="audit-tab" hidden>Audit log</button>
-        <button type="button" role="tab" data-tab="backup">Backup</button>
+        <button type="button" role="tab" data-tab="backup" id="backup-tab" hidden>Backup</button>
       </div>
 
       <section class="tab-panel" role="tabpanel" id="tab-overview" aria-label="Overview" hidden>
@@ -205,7 +205,7 @@
               <a class="btn small secondary" href="/api/admin/audit/download" download>Download (JSON)</a>
             </div>
           </div>
-          <p class="small muted">Every sign-in and change on the site, kept forever. Only owners can see it; download it if the school or district needs to look into something.</p>
+          <p class="small muted">Every sign-in and change on the site. Entries about an account that has been deleted are removed after a year (AUDIT_KEEP_DELETED_DAYS); everything else is kept. Only owners can see it; download it if the school or district needs to look into something.</p>
           <form id="audit-form" class="audit-filters" role="search">
             <label class="wide"><span>Search</span><input type="search" id="audit-q" maxlength="100" placeholder="Any word: a name, email, action, address…" /></label>
             <label><span>Kind</span><select id="audit-kind">
@@ -227,6 +227,7 @@
         <div class="card">
           <h2>Backup and restore</h2>
           <p class="small muted">Everything lives in one file on the server (<code>/data/db.json</code>). WebManager backs up <code>/data</code> before each restart or update, and the site keeps a daily copy in <code>/data/backups</code>. For a copy you control, download one here. (The audit log is in <code>/data/audit.log</code> and is not part of this download.)</p>
+          <label class="check small"><input type="checkbox" id="backup-links" /> <span>Include everyone's private calendar links (anyone with the file could then read those calendars; leave this off unless you are moving the site to a new server)</span></label>
           <p><a class="btn" id="backup-link" href="/api/admin/backup" download>Download backup</a></p>
           <form id="restore-form" class="stack">
             <label><span>Restore from a backup file (replaces everything; a safety copy of the current data is saved first)</span><input type="file" id="restore-file" accept="application/json,.json" required /></label>

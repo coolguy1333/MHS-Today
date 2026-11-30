@@ -220,7 +220,7 @@
   for (const [id, key, onText, offText] of [
     ['suggest-show', 'show', 'You\'ll see people you may know', 'People you may know is hidden'],
     ['suggest-friends', 'viaFriends', 'Friends of your friends can see you as a suggestion', 'You won\'t be suggested to friends of your friends'],
-    ['suggest-classes', 'viaClasses', 'People in your classes can see you as a suggestion', 'You won\'t be suggested to people in your classes']
+    ['suggest-classes', 'viaClasses', 'People who share two or more classes with you can see you as a suggestion', 'You won\'t be suggested to people in your classes']
   ]) {
     $(id).addEventListener('change', async (e) => {
       const box = e.currentTarget;
