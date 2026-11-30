@@ -32,8 +32,8 @@ const MAX_POLLS = 50;
 
 module.exports = function groups(app) {
   const {
-    route, state, db, log, config, HttpError, bad, isAdmin, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter,
-    today, cal, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, notify, reports, isTeacher
+    route, state, db, log, config, HttpError, bad, isAdmin, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter, clientIp,
+    today, cal, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, notify, reports, isTeacher, approvedTeacher
   } = app;
   if (!Array.isArray(state.groups)) state.groups = [];
   const isId = (v) => typeof v === 'string' && /^[0-9a-f]{16}$/.test(v);
@@ -219,7 +219,7 @@ module.exports = function groups(app) {
     const q = cleanText(url.searchParams.get('q'), 60).toLowerCase();
     if (q.length < 2) return [];
     return Object.values(state.users)
-      .filter((u) => isTeacher(u) && !u.archived && !hasOwn(g.members, u.id) && !g.advisorInvites.includes(u.id)
+      .filter((u) => approvedTeacher(u) && !u.archived && !hasOwn(g.members, u.id) && !g.advisorInvites.includes(u.id)
         && `${u.name} ${u.givenName} ${u.familyName}`.toLowerCase().includes(q))
       .slice(0, 10).map(publicCard);
   });
@@ -227,7 +227,7 @@ module.exports = function groups(app) {
     const g = groupOr404(params.id, user);
     if (!canManage(g, user)) throw new HttpError(403, 'Only leaders can invite an advisor');
     const t = getUser(body.id);
-    if (!t || !isTeacher(t) || t.archived) throw new HttpError(404, 'That teacher isn\'t on MHS Today');
+    if (!t || !approvedTeacher(t) || t.archived) throw new HttpError(404, 'That teacher isn\'t on MHS Today');
     if (hasOwn(g.members, t.id)) throw bad(`${t.name} is already in the group`);
     if (!g.advisorInvites.includes(t.id)) {
       if (g.advisorInvites.length >= 20) throw bad('Too many invitations are waiting');
@@ -248,6 +248,7 @@ module.exports = function groups(app) {
   route('POST', '/api/groups/:id/advisor-invites/accept', { auth: 'user' }, ({ user, params }) => {
     const g = groupOr404(params.id, user);
     if (!invitedTo(g, user)) throw new HttpError(404, 'That invitation is gone');
+    if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
     if (Object.keys(g.members).length >= MAX_MEMBERS) throw bad('This group is full');
     g.advisorInvites = g.advisorInvites.filter((id) => id !== user.id);
     g.requests = g.requests.filter((id) => id !== user.id);
@@ -471,16 +472,19 @@ module.exports = function groups(app) {
     return { limit, people: [] };
   }
 
-  // in date order; a repeating event sorts by its next meeting
-  const sortKey = (e) => `${e.repeat ? nextOf(e) || e.repeat.until : e.date} ${e.time}`;
-  const byDateTime = (a, b) => sortKey(a).localeCompare(sortKey(b));
-  function eventView(e, user) {
+  // in date order; a repeating event sorts by its next meeting. The key (and the next meeting, which
+  // walks the calendar) is worked out once per event, not on every comparison.
+  function inDateOrder(list) {
+    return list.map((e) => { const next = nextOf(e); return { e, next, key: `${e.repeat ? next || e.repeat.until : e.date} ${e.time}` }; })
+      .sort((a, b) => a.key.localeCompare(b.key));
+  }
+  function eventView(e, user, next = nextOf(e)) {
     const g = e.groupId ? findGroup(e.groupId) : null;
     const org = !!user && (organizers(e).has(user.id) || isAdmin(user));
     const author = getUser(e.by);
     return {
       id: e.id, title: e.title, date: e.date, time: e.time, endDate: e.endDate, endTime: e.endTime, category: e.category, location: e.location,
-      repeat: e.repeat, next: nextOf(e),
+      repeat: e.repeat, next,
       description: e.description, visibility: e.visibility,
       group: g ? { id: g.id, name: g.name } : null,
       by: user ? (author ? author.name : 'Former student') : undefined,
@@ -494,12 +498,15 @@ module.exports = function groups(app) {
   }
 
   // Everything the viewer may see; ?group=<id> for one group's calendar.
-  route('GET', '/api/events', { auth: 'none' }, ({ user, url }) => {
+  route('GET', '/api/events', { auth: 'none' }, ({ req, user, url }) => {
+    // the pages ask every few minutes; far more than that is a script. Signed out, a whole school can
+    // share one address, so that limit is much higher.
+    if (!(user ? limiter.hit(`events:${user.id}`, 60, 60e3) : limiter.hit(`events-ip:${clientIp(req)}`, 600, 60e3))) throw new HttpError(429, 'Slow down a little');
     const only = url.searchParams.get('group');
-    return state.events
+    return inDateOrder(state.events
       .filter((e) => canSee(e, user) && reports.visible('event', e.id, e.by, user) && (!only || e.groupId === only)
-        && (!isTeacher(user) || (e.groupId && findGroup(e.groupId) && roleIn(findGroup(e.groupId), user)))) // teachers: their groups' events
-      .sort(byDateTime).map((e) => eventView(e, user));
+        && (!isTeacher(user) || (e.groupId && findGroup(e.groupId) && roleIn(findGroup(e.groupId), user))))) // teachers: their groups' events
+      .map(({ e, next }) => eventView(e, user, next));
   });
 
   route('POST', '/api/events', { auth: 'user' }, ({ user, body }) => {
