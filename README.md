@@ -98,4 +98,12 @@ Data goes to `./data/` (set `DATA_DIR` to change). `SCHOOL_TZ` (default `America
 
 ## Tests
 
-`npm test` runs the unit and integration tests (no dependencies, no network, Google is mocked). More detail on how the app works is in [`DOCS.md`](./DOCS.md).
+`npm test` runs the unit and integration tests (no dependencies, no network, Google is mocked). `npm run test:e2e` drives the real pages in Chromium (needs Playwright: `npm i --no-save playwright && npx playwright install chromium`). Both run on every push and pull request. More detail on how the app works is in [`DOCS.md`](./DOCS.md).
+
+## Releases
+
+Versions are `vMAJOR.MINOR.PATCH`, worked out from commit messages by [release-please](https://github.com/googleapis/release-please):
+
+- Start every commit message and PR title with `fix:` (a bug fix: next patch version) or `feat:` (a new feature: next minor version); `feat!:` or a `BREAKING CHANGE:` footer is a breaking change (next major version). Other types (`docs:`, `chore:`, `refactor:`, `test:`, `ci:`, `perf:`, `build:`) don't make a release on their own. A check on every PR enforces this.
+- Merge PRs with a **merge commit** (not squash), so every commit on the branch reaches `main` as written.
+- Every push to `main` updates one open release PR with the next version and the changelog. Merge that release PR when you want to ship: it updates `package.json` and `CHANGELOG.md`, tags `vX.Y.Z` and publishes the GitHub release.

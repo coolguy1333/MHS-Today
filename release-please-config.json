@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "e4d37f1caae11c9e0ab0f966b02806a89024b7cb",
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "mhs-today",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}
