@@ -41,7 +41,6 @@
     --input-bg: #10162a;
     --current: #3b3412;
     --danger: #ff8a80;
-  --on-danger: #2b0b08;
     --on-danger: #2b0b08;
     --ok: #6fd3a0;
     --warn-bg: #3b3412;
@@ -326,9 +325,9 @@ dialog.profile-card::backdrop { background: rgba(0, 0, 0, 0.5); }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .group-card { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-.group-card h3 { margin: 0; font-size: 1.05rem; }
-.group-card h3 a { color: inherit; text-decoration: none; }
-.group-card h3 a:hover { text-decoration: underline; }
+.group-card h2 { margin: 0; font-size: 1.05rem; }
+.group-card h2 a { color: inherit; text-decoration: none; }
+.group-card h2 a:hover { text-decoration: underline; }
 .group-card .row { margin-top: auto; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .filters input[type=search] { flex: 1 1 200px; width: auto; }
@@ -770,7 +769,9 @@ body.sm-seconds { --sm-clock-w: 14vw; } /* "10:05:27" is wider than "10:05" */
 .simple-mode .sm-error { margin: 0; padding: 8px 14px; border-radius: 8px; background: rgba(255, 90, 90, 0.18); }
 .simple-mode .sm-schedule { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); row-gap: 4px; text-align: left; min-width: min(360px, 100%); max-width: 100%; font-size: calc(var(--sm-scale) * clamp(0.85rem, min(1.6vw, 2.8vh), 1.15rem)); }
 .simple-mode .sm-schedule li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; column-gap: 14px; padding: 6px 12px; border-radius: 8px; border-left: 4px solid transparent; }
-.simple-mode .sm-schedule li.done { opacity: 0.45; }
+/* finished periods: a quieter colour, not opacity, so they keep 4.5:1 on every theme */
+.simple-mode .sm-schedule li.done { color: color-mix(in srgb, var(--sm-fg) 65%, var(--sm-bg)); }
+.simple-mode .sm-schedule li.done small, .simple-mode .sm-schedule li.done .sm-s-time { opacity: 1; }
 .simple-mode .sm-schedule li.now { background: color-mix(in srgb, var(--sm-accent) 16%, transparent); border-left-color: var(--sm-accent); font-weight: 700; opacity: 1; }
 .simple-mode .sm-schedule small { opacity: 0.75; font-weight: 400; }
 .simple-mode .sm-s-time { font-variant-numeric: tabular-nums; opacity: 0.8; white-space: nowrap; }
@@ -864,7 +865,7 @@ body.agreeing .tabbar, body.agreeing .nav-wide { display: none !important; } bod
 .plan-rows { display: grid; gap: 8px; }
 .plan-row { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 12px; align-items: start; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); scroll-margin-top: 12px; }
 .plan-row.today { border: 2px solid var(--gold-edge); }
-.plan-row.past { opacity: 0.7; }
+.plan-row.past .pr-date strong { color: var(--muted); } /* a muted colour, not opacity: the text keeps 4.5:1 */
 .plan-row.off { display: flex; gap: 12px; background: var(--bg); padding: 6px 10px; }
 .plan-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; min-height: 1.4em; }
 .plan-actions { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }

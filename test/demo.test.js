@@ -27,7 +27,7 @@ test('the demo refuses to run with production settings or a real Google client',
 
 // starts the demo on a free port pair; resolves once it printed its links
 async function startDemo(env) {
-  for (let tries = 0; tries < 5; tries++) {
+  for (let tries = 0; tries < 20; tries++) { // busy machines (several test runs at once) can take the next port
     const port = await freePort();
     if (port > 65000) continue;
     const child = spawn(process.execPath, [DEMO], { env: { ...process.env, GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', NODE_ENV: '', TRUST_PROXY: '', PUBLIC_URL: '', DEMO_PORT: String(port), ...env } });
