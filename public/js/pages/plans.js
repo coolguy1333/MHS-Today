@@ -26,7 +26,7 @@
   const hourName = (hour) => (hour === ADVISORY ? 'Advisory' : `Hour ${hour}`);
   const VIEW_KEY = 'mhs-plan-view';
   const S = {
-    info: null, classes: {}, reach: null, plans: {}, // plans: 'date|block' -> text
+    info: null, classes: {}, reach: null, plans: {}, meta: {}, // plans: 'date|block' -> text; meta: -> { meets, hour }
     view: 'week', block: null, start: null, preview: false,
     boxes: new Map(), // 'date|block' -> the box on screen ({ set, box }), so "Same for Hour 5" can fill it
     pending: new Set(), // boxes with typing not saved yet
@@ -69,9 +69,13 @@
   const meetsOn = (d, b) => meetingOn(dayInfo(S.info.calendar, d)).list.find((x) => x.block === b) || null;
   // ---- saving
   async function savePlan(d, b, text) {
-    await api('PUT', '/api/plans', { block: b, date: d, text });
-    if (text.trim()) S.plans[key(d, b)] = text.trim(); else delete S.plans[key(d, b)];
+    const res = await api('PUT', '/api/plans', { block: b, date: d, text });
+    if (text.trim()) { S.plans[key(d, b)] = text.trim(); S.meta[key(d, b)] = metaOf(res); } else { delete S.plans[key(d, b)]; delete S.meta[key(d, b)]; }
+    // a new plan can be "the last class" for later empty boxes: offer "Copy from last class" there now
+    for (const x of S.boxes.values()) if (x.actions) x.actions();
   }
+  // what the server says about a plan's day: { meets, hour } (when it says; older servers don't)
+  const metaOf = (x) => (x && Object.prototype.hasOwnProperty.call(x, 'meets') ? { meets: x.meets !== false, hour: x.hour || null } : null);
   // the latest plan for this class before `d` (for "Copy from last class")
   function lastPlan(d, b) {
     let best = null;
@@ -151,7 +155,7 @@
     box.addEventListener('input', () => { state.textContent = ''; S.pending.add(k); actions(); status(); clearTimeout(timer); timer = setTimeout(save, 800); });
     box.addEventListener('blur', save);
     actions();
-    S.boxes.set(k, { set, box });
+    S.boxes.set(k, { set, box, actions });
     return [box, h('div', { class: 'plan-foot' }, state, h('span', { class: 'plan-actions' }, copyBtn, sameBtns))];
   }
 
@@ -162,13 +166,17 @@
     const r = S.reach && S.reach.classes[b];
     const who = !r ? null : r.students ? `${plural(r.students, 'student sees', 'students see')} this.` : 'No students see this yet.';
     if (!text) return h('div', { class: 'plan-preview empty small muted' }, 'No plan: students just see the class, with nothing under it.');
-    const c = S.classes[b], bi = binfo(b);
+    const c = S.classes[b], bi = binfo(b), meta = S.meta[key(d, b)];
+    if (meta && !meta.meets) return h('div', { class: 'plan-preview empty small' }, h('strong', null, "Students won't see this: "), 'the class doesn\'t meet that day.');
+    const first = text.split('\n')[0].slice(0, 80);
+    // the calendar entry's title, as the server writes it (newer servers add the hour)
+    const calTitle = meta ? `Plan · ${c.name}${meta.hour ? `, Hour ${meta.hour}` : ''}: ${first}` : `${c.name}: ${first}`;
     return h('div', { class: 'plan-preview' },
       h('div', { class: 'pv-today' },
         h('div', null, colorDot(bi.color), h('strong', null, c.name)),
         h('div', { class: 'small muted' }, [bi.label, S.reach && S.reach.lastName].filter(Boolean).join(' · ')),
         h('div', { class: 'plan-line' }, h('strong', null, 'In class: '), text)),
-      h('div', { class: 'small muted pv-cal' }, 'Calendar: ', h('span', { class: 'pv-cal-title' }, `${c.name}: ${text.split('\n')[0].slice(0, 80)}`)),
+      h('div', { class: 'small muted pv-cal' }, 'Calendar: ', h('span', { class: 'pv-cal-title' }, calTitle)),
       who ? h('div', { class: 'small muted' }, who) : null);
   }
 
@@ -231,6 +239,7 @@
     if (r.noTeacher) {
       lines.push(h('p', { class: 'small muted' }, `${plural(r.noTeacher, 'student has', 'students have')} ${c.name} in ${b.label} without a teacher. They'll see your plans once they add "${last}" as the teacher.`));
     }
+    lines.push(h('p', { class: 'small muted reach-who' }, `Any student who lists you as the teacher of this ${b.key === ADVISORY ? 'advisory' : 'color block'} on their My classes sees these plans. Schedules aren't checked against a class list, so write for the whole class and leave out student names, grades and other private details.`));
     return h('div', { class: 'reach-panel' + (r.students ? '' : ' none') }, lines);
   }
 
@@ -362,7 +371,8 @@
     // four weeks before too, so "Copy from last class" and "Copy last week" can find earlier plans
     const list = await api('GET', `/api/plans?from=${addDays(S.start, -28)}&to=${end}`);
     S.plans = {};
-    for (const x of list) S.plans[key(x.date, x.block)] = x.text;
+    S.meta = {};
+    for (const x of list) { S.plans[key(x.date, x.block)] = x.text; S.meta[key(x.date, x.block)] = metaOf(x); }
     render();
   }
   function go(start, jump) {
