@@ -569,6 +569,14 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (user.role === 'teacher' && fields.grade !== undefined) fields.grade = null; // teachers aren't in a grade
     checkWords(fields.name, fields.bio, fields.pronouns, fields.interests || []);
     if (Object.keys(fields).length && user.profileLocked) throw new HttpError(403, 'An admin has locked your profile, so it can\'t be changed right now');
+    // Lesson plans reach students by the teacher's last name: from Google, or (when Google has none)
+    // the last word of this display name. Once an admin has approved a teacher, that last name is
+    // what they approved, so only an admin may change it (otherwise a teacher could take another
+    // teacher's name and reach that teacher's students).
+    if (fields.name !== undefined && user.role === 'teacher' && user.teacherApproved !== false && !bell.teacherKey(user.familyName)
+      && bell.teacherKey(fields.name) !== bell.teacherKey(user.name)) {
+      throw new HttpError(403, 'Students find your lesson plans by your last name, so an admin has to change it for you. You can still change the rest of your name.');
+    }
     for (const k of ['shareSchedule', 'searchable']) {
       if (body[k] !== undefined && typeof body[k] !== 'boolean') throw bad('Invalid setting');
     }
