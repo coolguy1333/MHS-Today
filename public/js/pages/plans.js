@@ -209,7 +209,7 @@
         h('button', {
           class: 'btn small', type: 'button',
           onclick: (e) => {
-            if (!confirm(`Rename your ${b.label} class from "${c.name}" to "${o.name}"?\n\nThe ${plural(o.students, 'student', 'students')} who call it "${o.name}" will then see your plans. Your plans for this class are kept.`)) return;
+            if (!confirm(`Rename your ${b.label} class from "${c.name}" to "${o.name}"?\n\n${o.students === 1 ? 'The student who calls' : `The ${o.students} students who call`} it "${o.name}" will then see your plans. Your plans for this class are kept.`)) return;
             busy(e.currentTarget, async () => {
               const res = await api('PUT', '/api/plans/class-name', { block, name: o.name });
               S.classes[block].name = res.name;
