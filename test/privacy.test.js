@@ -269,6 +269,12 @@ test('class names and rooms go through the word filter (teachers see what studen
   const lee = await as(ctx, 2, { given_name: 'Lee' });
   await lee.put('/api/classes', { red: { name: 'Bio 1', teacher: 'Wienke' } });
   assert.deepEqual((await t.get('/api/plans/reach')).data.classes.red.otherNames.map((o) => o.name), ['Bio 1']);
+  // the same for "what else students call it" when only one teacher has the last name
+  const boss = await owner(ctx);
+  await boss.del(`/api/admin/users/${(await t2.me()).id}`);
+  const r = (await t.get('/api/plans/reach')).data.classes.red;
+  assert.equal(r.students, 2, 'both still see the plans');
+  assert.deepEqual(r.namedDifferently.map((o) => o.name), ['Bio 1']);
 });
 
 test('students can report a lesson plan: three reports hide it from students until an admin reviews it', async () => {
