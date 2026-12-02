@@ -19,18 +19,29 @@ function freePort() {
 // Starts the real app on a free port with a temp data dir, wired to the mock Google.
 async function startApp({ mock, env = {}, tweak, fetchFn } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mhs-test-'));
-  const port = await freePort();
-  const config = loadConfig({
-    PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: `http://127.0.0.1:${port}`, TRUST_PROXY: 'true',
-    ADMIN_EMAILS: 'admin@school.test', GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
-    EVENT_POSTING: 'everyone', // most tests post as plain students; the verified default has its own test
-    ...env
-  });
-  if (mock) mock.configure(config);
-  if (tweak) tweak(config);
   const logs = [];
-  const app = createApp(config, { log: (...a) => logs.push(a.join(' ')), fetchFn });
-  await app.listen();
+  let port, config, app;
+  // The free port can be taken by another process (test files run in parallel) before we listen on
+  // it: then try another one.
+  for (let attempt = 1; ; attempt++) {
+    port = await freePort();
+    config = loadConfig({
+      PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: `http://127.0.0.1:${port}`, TRUST_PROXY: 'true',
+      ADMIN_EMAILS: 'admin@school.test', GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
+      EVENT_POSTING: 'everyone', // most tests post as plain students; the verified default has its own test
+      ...env
+    });
+    if (mock) mock.configure(config);
+    if (tweak) tweak(config);
+    app = createApp(config, { log: (...a) => logs.push(a.join(' ')), fetchFn });
+    try {
+      await app.listen();
+      break;
+    } catch (err) {
+      await Promise.resolve(app.close()).catch(() => {});
+      if (err.code !== 'EADDRINUSE' || attempt >= 5) throw err;
+    }
+  }
   let closed = false;
   const ctx = {
     app, config, dataDir, logs,

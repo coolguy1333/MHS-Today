@@ -84,7 +84,7 @@ module.exports = function study(app) {
     // the sessions you're going to, as the Study list shows them: still in that class, and not hidden
     // while a report is reviewed
     calendarItems: (user) => state.studySessions.filter((s) => s.going.includes(user.id) && blockOf(user, s) && reports.visible('study', s.id, s.by, user)).map((s) => ({
-      uid: `study-${s.id}`, kind: 'study', date: s.date, time: s.time || null, title: `Study: ${s.title} (${s.name})`, description: s.notes, location: s.place
+      uid: `study-${s.id}`, kind: 'study', date: s.date, time: s.time || null, modified: s.created, title: `Study: ${s.title} (${s.name})`, description: s.notes, location: s.place
     })),
     status: () => ({ studySessions: state.studySessions.length }),
     exportData: () => ({ studySessions: state.studySessions }),

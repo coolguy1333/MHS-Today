@@ -34,15 +34,27 @@ module.exports = function plans(app) {
     if (!c || !k || bell.teacherKey(c.teacher) !== k) return false;
     return norm(c.name) === norm(name) || (counts.get(k) || 0) <= 1;
   }
-  // does `user` (a student) have the class this plan is for?
+  // Does the plan's class meet that day? { meets, period }: not on a day off (also one added after the
+  // plan was written) or a day letter that skips that color. Before an admin sets the day letters
+  // nobody can tell, so it counts as meeting (with no period).
+  function meeting(p) {
+    const info = cal.dayInfo(state.calendar, p.date);
+    if (!info.schoolDay) return { meets: false, period: null };
+    if (!info.dayLetter) return { meets: true, period: null };
+    const period = bell.blockPeriod(info, p.block, state.calendar.customTypes);
+    return { meets: !!period, period };
+  }
+  // does `user` (a student) have the class this plan is for, on a day it meets?
   function forStudent(user, p, counts) {
     const t = getUser(p.by);
-    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts);
+    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts) && meeting(p).meets;
   }
   const visible = (user, p, counts) => (isTeacher(user) ? p.by === user.id : forStudent(user, p, counts));
+  // `meets` (false: students don't see it) and the hour it meets in that day (null when unknown)
   const view = (p) => {
     const t = getUser(p.by);
-    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text, teacher: t ? t.name : 'Former teacher', updated: p.updated };
+    const { meets, period } = meeting(p);
+    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text, teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null };
   };
   // each line cleaned on its own, so line breaks survive
   const cleanPlanText = (t) => (typeof t === 'string' ? t.split(/\r?\n/) : []).map((l) => cleanText(l, 600)).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
@@ -67,9 +79,20 @@ module.exports = function plans(app) {
     const key = lastName(user);
     const counts = lastNameCounts();
     const out = {};
-    for (const block of bell.BLOCK_KEYS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {} };
+    for (const block of bell.BLOCK_KEYS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {}, blocks: {} };
+    // the teacher's block for a class name (the first, when two sections share it)
+    const blockOf = (name) => Object.keys(out).find((b) => norm(user.classes[b].name) === norm(name));
     for (const u of Object.values(state.users)) {
       if (isTeacher(u) || u.archived || !isPlainObject(u.classes)) continue;
+      // one of this teacher's classes (by name) put in another color: the student (or the teacher)
+      // picked the wrong color, so that class's plans miss them
+      for (const b of bell.BLOCK_KEYS) {
+        const c = hasOwn(u.classes, b) ? u.classes[b] : null;
+        if (!c || !key || bell.teacherKey(c.teacher) !== key) continue;
+        if (hasOwn(user.classes, b) && norm(user.classes[b].name) === norm(c.name)) continue; // the right color
+        const mine = blockOf(c.name);
+        if (mine && mine !== b) out[mine].blocks[b] = (out[mine].blocks[b] || 0) + 1;
+      }
       for (const block of Object.keys(out)) {
         const c = hasOwn(u.classes, block) ? u.classes[block] : null;
         if (!c) continue;
@@ -84,7 +107,10 @@ module.exports = function plans(app) {
     }
     const classes = {};
     for (const [block, r] of Object.entries(out)) {
-      classes[block] = { students: r.students, noTeacher: r.noTeacher, otherNames: Object.values(r.other).sort((a, b) => b.students - a.students).slice(0, 3) };
+      classes[block] = {
+        students: r.students, noTeacher: r.noTeacher, otherNames: Object.values(r.other).sort((a, b) => b.students - a.students).slice(0, 3),
+        otherBlocks: Object.entries(r.blocks).map(([b, students]) => ({ block: b, students })).sort((a, b) => b.students - a.students)
+      };
     }
     const shown = user.familyName || String(user.name || '').split(/\s+/).filter((w) => !/\.$/.test(w)).pop() || '';
     return { lastName: key ? shown : '', classes };
@@ -134,9 +160,18 @@ module.exports = function plans(app) {
   });
 
   return {
-    calendarItems: (user) => { const counts = lastNameCounts(); return state.plans.filter((p) => p.date >= cal.addDays(today(), -14) && visible(user, p, counts)).map((p) => ({
-      uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, title: `${p.name}: ${p.text.split('\n')[0].slice(0, 80)}`, description: p.text
-    })); },
+    // at the class's time that day (src/icalendar.js finds it from the block), titled "Plan · English 10,
+    // Hour 2: Poetry unit…" so two sections of a class tell apart; students see whose plan it is
+    calendarItems: (user) => { const counts = lastNameCounts(); return state.plans.filter((p) => p.date >= cal.addDays(today(), -14) && visible(user, p, counts)).map((p) => {
+      const first = Array.from(p.text.split('\n')[0]);
+      const t = getUser(p.by);
+      const { period } = meeting(p);
+      return {
+        uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, block: p.block, modified: p.updated,
+        title: `Plan · ${p.name}${period ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
+        description: isTeacher(user) ? p.text : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${p.text}`
+      };
+    }); },
     userData: (user) => ({ lessonPlans: state.plans.filter((p) => p.by === user.id).map((p) => ({ date: p.date, class: p.name, text: p.text })) }),
     status: () => ({ plans: state.plans.length }),
     exportData: () => ({ plans: state.plans }),
