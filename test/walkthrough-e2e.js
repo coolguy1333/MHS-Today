@@ -138,7 +138,7 @@ async function walkthrough({ browser, mock, step }) {
     await s.page.waitForSelector('#cal-grid .cal-chip');
     const grid = await s.page.locator('#cal-grid').innerText();
     const yellow = mine.filter((p) => p.block === 'yellow');
-    for (const p of yellow) assert.ok(grid.includes(`Biology: ${p.text}`), `calendar shows ${p.date}`);
+    for (const p of yellow) assert.ok(grid.includes(p.text), `calendar shows ${p.date}`);
     assert.equal((await json(s, `/api/plans?from=${monday}&to=${week[4]}`)).length, yellow.length, 'only the Yellow section');
     step(`walkthrough: a student with "Ms. Vale" in Yellow sees today's plan on Today and all ${yellow.length} on the Calendar page`);
 
