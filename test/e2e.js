@@ -601,6 +601,7 @@ const step = (m) => console.log('•', m);
   assert.equal(await tea.page.getAttribute('#tab-class', 'aria-selected'), 'true');
   assert.match(await text(tea.page, '.reach-panel'), /1 student has you for Red on MHS Today and sees these plans/);
   assert.match(await text(tea.page, '.reach-panel'), /1 student who sees these plans calls the class "Machine Tool 1"\. That's fine/, 'other spellings are listed');
+  assert.match(await tea.page.locator('.plan-help').textContent(), /The class name only has to match when another teacher has your last name/, 'help: no "spelling never matters"');
   assert.match(await text(tea.page, '.reach-panel'), /Any student who lists you as the teacher of this color block[\s\S]*leave out student names, grades and other private details/, 'who can see it, and what not to write');
   // by class: every day Red meets over four weeks; "Copy from last class" fills the next one
   const rows = tea.page.locator('.plan-row:has(textarea)');
