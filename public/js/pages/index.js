@@ -37,7 +37,15 @@
       notes.push(h('p', { class: 'notice' }, `${noSchoolText(m.todayInfo)} today. Showing the next school day.`));
     }
     if (S.me && S.me.teacherPending) {
-      notes.push(h('p', { class: 'notice' }, 'Your teacher account is waiting for an MHS Today admin to approve it. Until then you can see the schedule and your classes; lesson plans and advising groups open once you\'re approved.'));
+      notes.push(h('div', { class: 'notice', id: 'teacher-waiting' },
+        h('p', null, h('strong', null, 'Your teacher account is waiting for approval.'), ' An MHS Today admin (the people who run the site) checks that each new teacher account is really staff, then approves it. There is nothing else you need to do.'),
+        h('p', null, 'Meanwhile you can set up ', h('a', { href: 'schedule.html' }, 'the classes you teach'), '. Lesson plans and advising groups open once you\'re approved: this page will say so. Waiting a while? ',
+          h('a', { href: 'feedback.html' }, 'Send the admins a note'), '.')));
+    }
+    if (S.approvedNow) {
+      notes.push(h('p', { class: 'notice good', id: 'teacher-approved' }, h('strong', null, "You're approved as a teacher."), ' You can now ',
+        Object.keys(S.classes).length ? h('a', { href: 'plans.html' }, 'write lesson plans') : [h('a', { href: 'schedule.html' }, 'add your classes'), ' and write lesson plans'],
+        ' and advise the clubs that invite you.'));
     }
     if (S.invites && S.invites.length) { // a teacher asked to advise a group: say so where they'll see it
       const names = S.invites.map((g) => g.name);
@@ -149,8 +157,11 @@
     let hidden = false;
     try { hidden = localStorage.getItem('mhs-setup-hidden') === '1'; } catch { /* storage blocked */ }
     const steps = isTeacher(S.me) ? [
-      { done: Object.keys(S.classes).length > 0, title: 'Add your classes', text: 'Type in the classes you teach, by color block.', href: 'schedule.html', go: 'Add classes' }
-    ] : S.me ? [
+      { done: Object.keys(S.classes).length > 0, title: 'Add your classes', text: 'Type in the classes you teach, by color block.', href: 'schedule.html', go: 'Add classes' },
+      // once approved: the first plan, then plans (and school days) on their own calendar
+      S.me.teacherPending ? null : { done: (S.plans || []).length > 0, title: 'Write your first lesson plan', text: 'Your students see it under the class on their Today page, when they list you as the teacher of that color.', href: 'plans.html', go: 'Plan' },
+      S.me.teacherPending || S.calLinked === null ? null : { done: S.calLinked, title: 'Get your calendar link', text: 'Your plans and the school days in Google or Apple Calendar.', href: 'account.html#alerts', go: 'Get link' }
+    ].filter(Boolean) : S.me ? [
       { done: Object.keys(S.classes).length > 0, title: 'Add your classes', text: 'Paste your schedule from Infinite Campus, or type it in.', href: 'schedule.html', go: 'Add classes' },
       S.tasks && S.tasks.available !== false
         ? { done: !!S.tasks.connected, title: 'Connect Google Tasks', text: 'See your assignments and what is due here.', href: 'classwork.html', go: 'Connect' } : null,
@@ -390,7 +401,12 @@
       const planRange = `/api/plans?from=${MHSCalendar.addDays(now, -3)}&to=${MHSCalendar.addDays(now, 21)}`; // teachers' lesson plans
       let groups = [];
       // teachers: their own classes and plans, and groups asking them to advise; no friends, events or assignments
-      if (isTeacher(me.user)) [classes, plans, groups] = await Promise.all([api('GET', '/api/classes'), api('GET', planRange), me.user.teacherPending ? [] : api('GET', '/api/groups').catch(() => [])]);
+      let calLinked = null;
+      if (isTeacher(me.user)) {
+        const pending = me.user.teacherPending;
+        [classes, plans, groups, calLinked] = await Promise.all([api('GET', '/api/classes'), api('GET', planRange), pending ? [] : api('GET', '/api/groups').catch(() => []),
+          pending ? null : api('GET', '/api/me/calendar').then((f) => !!f.url).catch(() => null)]);
+      }
       else if (me.user) {
         // Google Tasks can be slow or unreachable; the rest of the page doesn't wait on it failing
         const [c, f, t, ci, pl, td] = await Promise.all([api('GET', '/api/classes'), api('GET', '/api/friends'),
@@ -400,11 +416,18 @@
       }
       S.info = info; // always keep the newest clock offset
       const invites = groups.filter((g) => g.myRole === 'invited').map((g) => ({ id: g.id, name: g.name }));
-      const key = JSON.stringify([info.calendar, events, classes, friends, tasks, classItems, plans, todos, notices, invites, me.user && me.user.admin]);
+      const key = JSON.stringify([info.calendar, events, classes, friends, tasks, classItems, plans, todos, notices, invites, calLinked, me.user && me.user.admin, me.user && me.user.teacherPending]);
       $('load-error').hidden = true;
       if (key === S.key) return; // nothing changed: leave the page (and keyboard focus) alone
       S.key = key;
-      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) ? [] : events, tasks, classItems, plans, todos, notices, invites });
+      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) ? [] : events, tasks, classItems, plans, todos, notices, invites, calLinked });
+      // a teacher who was waiting on this device and now isn't: say so, once
+      if (isTeacher(me.user)) {
+        try {
+          if (me.user.teacherPending) localStorage.setItem('mhs-teacher-waiting', '1');
+          else if (localStorage.getItem('mhs-teacher-waiting') === '1') { localStorage.removeItem('mhs-teacher-waiting'); S.approvedNow = true; }
+        } catch { /* storage blocked: no message, nothing else changes */ }
+      }
       document.body.classList.toggle('teacher', isTeacher(me.user));
       S.lastDate = schoolClock(info).date;
       renderAll();
