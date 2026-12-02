@@ -5,8 +5,9 @@
 //
 // A plan is { id, by: teacherId, block, name: the class name, date, text }. A student sees it when
 // they have a class in the same block with the teacher's last name as its teacher (from Google, or the
-// last word of the teacher's display name). A teacher has one class per block, so that is enough; only
-// when two teachers share a last name must the class name match too.
+// last word of the teacher's display name), and the class name is that class's, typed any way that
+// could be it ("Eng 10" for "English 10", not "English 11"); when two teachers share a last name the
+// class name must match exactly.
 // Plans are kept from two months back (then removed) to a year ahead. The total fits about a hundred
 // teachers with six classes each planning two months back and a few weeks ahead, and stays well
 // inside the 12 MB restore limit; each teacher's share is capped so one account can't use it all up
@@ -29,10 +30,13 @@ module.exports = function plans(app) {
     return n;
   }
   // is the student's class `c` (in the plan's block) the teacher's class named `name`?
+  // The same name always is. With one teacher of that last name a differently typed name still is
+  // ("Eng 10" for "English 10"), but not a clearly different class ("English 11" for "English 10": a
+  // student who put another class in this color must not get this class's plans).
   function sameSection(c, teacher, name, counts) {
     const k = lastName(teacher);
     if (!c || !k || bell.teacherKey(c.teacher) !== k) return false;
-    return norm(c.name) === norm(name) || (counts.get(k) || 0) <= 1;
+    return norm(c.name) === norm(name) || ((counts.get(k) || 0) <= 1 && bell.classNamesAlike(c.name, name));
   }
   // Does the plan's class meet that day? { meets, period }: not on a day off (also one added after the
   // plan was written) or a day letter that skips that color. Before an admin sets the day letters (or on a custom
