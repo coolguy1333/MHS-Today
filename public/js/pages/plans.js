@@ -14,7 +14,7 @@
   if (me.teacherPending) { // a new teacher account, not approved by an admin yet
     for (const el of [document.querySelector('.plan-tabs'), $('plan-head'), $('plan-tools')]) if (el) el.hidden = true;
     fill($('plans'),
-      h('p', { class: 'notice' }, 'Your teacher account is waiting for an MHS Today admin to approve it. You can write lesson plans once it is.'),
+      h('p', { class: 'notice' }, 'Your teacher account is waiting for an MHS Today admin (the people who run the site) to check that it is really staff and approve it. You can write lesson plans once it is; your Today page will say so.'),
       h('p', null, 'Meanwhile, add the classes you teach on ', h('a', { href: 'schedule.html' }, 'My classes'), ', so they are ready to plan the moment you are approved.'));
     return;
   }
@@ -176,7 +176,7 @@
   function reachBadge(block) {
     const r = S.reach && S.reach.classes[block];
     if (!r) return null;
-    const fix = !r.students || r.otherNames.length || r.noTeacher || (r.otherBlocks || []).length;
+    const fix = !r.students || r.otherNames.length || r.noTeacher || (r.otherBlocks || []).length || (r.namedDifferently || []).some((o) => o.yours);
     return h('button', {
       class: 'reach-badge' + (r.students ? '' : ' none') + (fix ? ' fix' : ''), type: 'button',
       title: fix ? 'See who is missing and how to fix it' : 'Students who have this class on MHS Today',
@@ -217,6 +217,16 @@
         h('span', null, h('strong', null, `${plural(o.students, 'student has', 'students have')} ${c.name} with you in ${other.label}, not ${b.label},`),
           ` so they don't see these plans. If ${b.label} is right, they need to fix the color on their My classes page; if they're right, change yours on `,
           h('a', { href: 'schedule.html' }, 'My classes'), '.')));
+    }
+    for (const o of r.namedDifferently || []) {
+      const who = `${plural(o.students, 'student who sees', 'students who see')} these plans ${o.students === 1 ? 'calls' : 'call'} the class "${o.name}"`;
+      if (o.yours) {
+        const mine = blockInfo(o.yours);
+        lines.push(h('p', { class: 'reach-fix' }, h('span', null, h('strong', null, `${who}, the name of your ${mine.label} class.`),
+          ` Plans are matched by color and your last name, so ${o.students === 1 ? 'that student probably put it' : 'they probably put it'} in ${b.label} by mistake and ${o.students === 1 ? 'sees' : 'see'} your ${c.name} plans instead. Ask them to move it to ${mine.label} on My classes.`)));
+      } else {
+        lines.push(h('p', { class: 'small muted' }, `${who}. That's fine: you're the only ${last} teacher, so the name doesn't have to match.`));
+      }
     }
     if (r.noTeacher) {
       lines.push(h('p', { class: 'small muted' }, `${plural(r.noTeacher, 'student has', 'students have')} ${c.name} in ${b.label} without a teacher. They'll see your plans once they add "${last}" as the teacher.`));

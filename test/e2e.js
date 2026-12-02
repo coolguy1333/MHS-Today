@@ -532,7 +532,9 @@ const step = (m) => console.log('•', m);
   await signIn(tea, null, 'teacher');
   assert.deepEqual(await tea.page.locator('.nav-wide a').allInnerTexts(), ['Today', 'Lesson plans', 'Groups']);
   // a new teacher account waits for an admin before it can write lesson plans
-  await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#day-head .notice:has-text("waiting for an MHS Today admin")');
+  await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#day-head #teacher-waiting');
+  assert.match(await text(tea.page, '#teacher-waiting'), /An MHS Today admin \(the people who run the site\) checks[\s\S]*nothing else you need to do[\s\S]*Send the admins a note/, 'who approves and what happens next');
+  assert.equal(await tea.page.locator('#setup-card').innerText().then((t) => /Write your first lesson plan/.test(t)), false, 'no plan step while waiting');
   await tea.page.goto(base + '/plans.html'); await tea.page.waitForSelector('#plans .notice:has-text("waiting for an MHS Today admin")');
   assert.equal(await tea.page.locator('.plan-day textarea, .plan-row textarea').count(), 0);
   assert.equal(await tea.page.locator('#plans a[href="schedule.html"]').count(), 1, 'meanwhile: add your classes');
@@ -542,6 +544,10 @@ const step = (m) => console.log('•', m);
   await ap.waitForSelector('.toast:has-text("approved as a teacher")');
   step('teacher sign-up waits for approval; approved from Admin → Overview');
   await tea.page.goto(base + '/friends.html'); await tea.page.waitForURL(/index\.html/);
+  await tea.page.waitForSelector('#teacher-approved'); // the moment they're approved, once
+  assert.match(await text(tea.page, '#teacher-approved'), /You're approved as a teacher/);
+  assert.equal(await tea.page.locator('#teacher-waiting').count(), 0);
+  assert.match(await text(tea.page, '#setup-card'), /0 of 3 done[\s\S]*Add your classes[\s\S]*Write your first lesson plan[\s\S]*Get your calendar link/);
   await tea.page.goto(base + '/schedule.html'); await tea.page.waitForSelector('[data-block="red"][data-field="name"]');
   assert.equal(await tea.page.locator('[data-field="teacher"], [data-field="room"], #import-card').count(), 0, 'class names only');
   await tea.page.fill('[data-block="red"][data-field="name"]', 'Machine Tool I');
@@ -551,6 +557,8 @@ const step = (m) => console.log('•', m);
   await tea.page.waitForSelector('#teacher-next a[href="plans.html"]', { state: 'visible' }); // the way on to Lesson plans
   await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#schedule-body tr');
   assert.match(await text(tea.page, '#schedule-body'), /Machine Tool I/);
+  assert.equal(await tea.page.locator('#teacher-approved').count(), 0, 'said once');
+  assert.match(await text(tea.page, '#setup-card'), /1 of 3 done/);
   assert.equal(await tea.page.locator('#friends-card').isVisible(), false);
   // a lesson plan for the first class that meets this week
   await tea.page.goto(base + '/plans.html'); await tea.page.waitForSelector('.plan-day textarea');
@@ -571,6 +579,7 @@ const step = (m) => console.log('•', m);
   await tea.page.waitForSelector('.reach-panel');
   assert.equal(await tea.page.getAttribute('#tab-class', 'aria-selected'), 'true');
   assert.match(await text(tea.page, '.reach-panel'), /1 student has you for Red on MHS Today and sees these plans/);
+  assert.match(await text(tea.page, '.reach-panel'), /1 student who sees these plans calls the class "Machine Tool 1"\. That's fine/, 'other spellings are listed');
   // by class: every day Red meets over four weeks; "Copy from last class" fills the next one
   const rows = tea.page.locator('.plan-row:has(textarea)');
   assert.ok(await rows.count() >= 8, 'four weeks of meetings');

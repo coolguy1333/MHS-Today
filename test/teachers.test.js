@@ -206,8 +206,9 @@ test('lesson plans: students see them by block and teacher (the name only matter
   assert.equal((await kim.get('/api/plans/reach')).status, 403, 'teachers only');
   let r = (await t.get('/api/plans/reach')).data;
   assert.equal(r.lastName, 'Wienke');
-  assert.deepEqual(r.classes.red, { students: 2, noTeacher: 1, otherNames: [], otherBlocks: [{ block: 'blue', students: 1 }] }, 'Zed put it in Blue');
-  assert.deepEqual(r.classes.pink, { students: 2, noTeacher: 0, otherNames: [], otherBlocks: [] }, '"Engineering 1" is still his Pink class');
+  assert.deepEqual(r.classes.red, { students: 2, noTeacher: 1, otherNames: [], otherBlocks: [{ block: 'blue', students: 1 }], namedDifferently: [] }, 'Zed put it in Blue');
+  assert.deepEqual(r.classes.pink, { students: 2, noTeacher: 0, otherNames: [], otherBlocks: [], namedDifferently: [{ name: 'Engineering 1', students: 2 }] },
+    '"Engineering 1" is still his Pink class, and he is told they call it that');
   assert.deepEqual((await zed.get('/api/plans')).data, [], 'the wrong color: no plans');
   assert.equal(JSON.stringify(r).includes('Kim'), false, 'counts only, never who');
   assert.deepEqual((await kim.get('/api/plans')).data.map((x) => x.text), ['Bridge build']);
@@ -217,7 +218,7 @@ test('lesson plans: students see them by block and teacher (the name only matter
   await t2.put('/api/classes', { pink: { name: 'Art' } });
   assert.deepEqual((await kim.get('/api/plans')).data, [], 'ambiguous: not seen');
   r = (await t.get('/api/plans/reach')).data;
-  assert.deepEqual(r.classes.pink, { students: 0, noTeacher: 0, otherNames: [{ name: 'Engineering 1', students: 2 }], otherBlocks: [] });
+  assert.deepEqual(r.classes.pink, { students: 0, noTeacher: 0, otherNames: [{ name: 'Engineering 1', students: 2 }], otherBlocks: [], namedDifferently: [] });
   // one click: use the students' name; the plan follows the class
   assert.equal((await kim.put('/api/plans/class-name', { block: 'pink', name: 'x' })).status, 403);
   assert.equal((await t.put('/api/plans/class-name', { block: 'blue', name: 'x' })).status, 400);
@@ -292,4 +293,19 @@ test('sign-up: picking "Teacher" says what a teacher account does and that an ad
   const hint = html.slice(html.indexOf('value="teacher"'), html.indexOf('</fieldset>', html.indexOf('value="teacher"')));
   assert.match(hint, /lesson plans/);
   assert.match(hint, /admin checks each new teacher account first/);
+  assert.match(html, /Teachers: the names of the classes you teach, and your lesson plans/, 'what teachers add');
+  assert.match(html, /lesson plans are seen by the students who list that teacher[^<]*never who/, 'who sees a plan');
+  assert.match(html, /teachers and staff follow the district's staff expectations/, 'not only the student code of conduct');
+});
+
+test('lesson plans reach: with one teacher of that last name, a student who calls the class by another of his classes is pointed out', async () => {
+  const ctx = await startApp({ mock });
+  const t = await teacher(ctx, 5);
+  const leo = await as(ctx, 1, { given_name: 'Leo' });
+  await t.put('/api/classes', { yellow: { name: 'English 10' }, red: { name: 'English 11' } });
+  await leo.put('/api/classes', { yellow: { name: 'English 11', teacher: 'Mx. Wienke' } }); // his English 11 is Red
+  const r = (await t.get('/api/plans/reach')).data;
+  assert.equal(r.classes.yellow.students, 1, 'the name is not checked with one Wienke, so Leo sees the English 10 plans');
+  assert.deepEqual(r.classes.yellow.namedDifferently, [{ name: 'English 11', students: 1, yours: 'red' }]);
+  assert.deepEqual(r.classes.red.otherBlocks, [{ block: 'yellow', students: 1 }]);
 });

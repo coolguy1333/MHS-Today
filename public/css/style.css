@@ -210,6 +210,8 @@ input[type="file"] { padding: 7px; }
 /* ---- feedback ---- */
 .notice { padding: 10px 14px; border-radius: 8px; background: var(--warn-bg); color: var(--warn-text); margin-bottom: 14px; }
 .notice.error { background: var(--danger); color: var(--on-danger); }
+.notice.good { background: var(--card); color: var(--text); border: 2px solid var(--ok); }
+#teacher-waiting p { margin: 4px 0; }
 #toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 50; width: min(92vw, 420px); }
 @media (max-width: 860px) { #toasts { bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 52; } }
 .toast { background: #1f2937; color: #fff; padding: 10px 14px; border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
