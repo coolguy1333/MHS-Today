@@ -181,16 +181,18 @@
       const d = MHSCalendar.addDays(monday, i);
       const v = dayInfo(m.cal, d);
       const note = v.schoolDay ? (v.scheduleType === 'daily' ? '' : SHORT_TYPES[v.scheduleType] || MHSBell.scheduleName(v.scheduleType)) : v.label || 'No school';
+      const shortDay = `${WEEKDAYS[i % 7]} ${Number(d.slice(5, 7))}/${Number(d.slice(8))}`;
+      const letter = v.schoolDay ? v.dayLetter || '?' : '–';
       const cls = ['wk-day', v.schoolDay ? null : 'off', d < today ? 'past' : null, d === today ? 'today' : null, d === m.viewDate ? 'viewing' : null].filter(Boolean).join(' ');
       const body = [
-        h('span', { class: 'wk-date' }, `${WEEKDAYS[i % 7]} ${Number(d.slice(5, 7))}/${Number(d.slice(8))}`),
-        h('strong', { class: 'wk-letter' }, v.schoolDay ? v.dayLetter || '?' : '–'),
+        h('span', { class: 'wk-date' }, shortDay), ' ',
+        h('strong', { class: 'wk-letter' }, letter), ' ',
         h('span', { class: 'wk-note' }, note)
       ];
       cells.push(v.schoolDay
         ? h('button', {
           type: 'button', class: cls, 'aria-current': d === m.viewDate ? 'date' : null,
-          'aria-label': `${fmtLongDay(d)}: Day ${v.dayLetter || 'unknown'}${note ? `, ${scheduleTitle(v.scheduleType)}` : ''}${d === today ? ' (today)' : ''}`,
+          'aria-label': `${shortDay} ${letter}${note ? ` ${note}` : ''}: ${fmtLongDay(d)}, Day ${v.dayLetter || 'unknown'}${note ? `, ${scheduleTitle(v.scheduleType)}` : ''}${d === today ? ' (today)' : ''}`,
           onclick: () => { go(d); $('day-head').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
         }, body)
         : h('div', { class: cls }, body));

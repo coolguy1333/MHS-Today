@@ -59,15 +59,21 @@
       const inMonth = monthOf(d) === month;
       const off = shown.has('off') && !di.schoolDay && di.reason !== 'weekend';
       const day = d;
+      // what's drawn in the cell is for the eyes; screen readers hear the full date and how many things (WCAG 2.5.3:
+      // no aria-label that differs from the visible text)
+      const drawn = [
+        h('span', { class: 'cal-num' }, String(Number(d.slice(8))), di.schoolDay && di.dayLetter ? h('span', { class: 'cal-letter' }, di.dayLetter) : null),
+        off ? h('span', { class: 'cal-off' }, di.label || 'No school') : null,
+        ...list.slice(0, 3).map(chip),
+        list.length > 3 ? h('span', { class: 'cal-more' }, `+${list.length - 3} more`) : null
+      ].filter(Boolean);
+      for (const el of drawn) el.setAttribute('aria-hidden', 'true');
       cells.push(h('button', {
         type: 'button', class: ['cal-cell', inMonth ? null : 'other', di.reason === 'weekend' ? 'weekend' : null, off ? 'off' : null, d === t ? 'today' : null, d === picked ? 'picked' : null].filter(Boolean).join(' '),
-        'aria-label': `${fmtLongDay(d)}${dayNote(di) ? `, ${dayNote(di)}` : ''}: ${list.length ? `${list.length} thing${list.length === 1 ? '' : 's'}` : 'nothing'}`,
         'aria-pressed': String(d === picked), onclick: () => { picked = picked === day ? null : day; render(); }
       },
-      h('span', { class: 'cal-num' }, String(Number(d.slice(8))), di.schoolDay && di.dayLetter ? h('span', { class: 'cal-letter' }, di.dayLetter) : null),
-      off ? h('span', { class: 'cal-off' }, di.label || 'No school') : null,
-      list.slice(0, 3).map(chip),
-      list.length > 3 ? h('span', { class: 'cal-more' }, `+${list.length - 3} more`) : null));
+      h('span', { class: 'sr-only' }, `${fmtLongDay(d)}${dayNote(di) ? `, ${dayNote(di)}` : ''}: ${list.length ? `${list.length} thing${list.length === 1 ? '' : 's'}` : 'nothing'}`),
+      drawn));
       if (inMonth && (list.length || off) && d >= (monthOf(t) === month ? t : `${month}-01`)) agenda.push(d);
     }
     fill($('cal-grid'), cells);

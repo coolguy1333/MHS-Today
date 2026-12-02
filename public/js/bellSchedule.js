@@ -49,12 +49,12 @@
   // which hour that color meets in (the "Daily Schedule" grid). Each day skips two colors.
   const BLOCKS = [
     { key: 'yellow', label: 'Yellow', color: '#ffe14d', ink: '#1f1f1f' },
-    { key: 'red', label: 'Red', color: '#e53935', ink: '#ffffff' },
+    { key: 'red', label: 'Red', color: '#c62828', ink: '#ffffff' },
     { key: 'pink', label: 'Pink', color: '#c2189b', ink: '#ffffff' },
-    { key: 'green', label: 'Green', color: '#16a34a', ink: '#ffffff' },
-    { key: 'orange', label: 'Orange', color: '#ea6a1a', ink: '#ffffff' },
+    { key: 'green', label: 'Green', color: '#15803d', ink: '#ffffff' },
+    { key: 'orange', label: 'Orange', color: '#c2410c', ink: '#ffffff' },
     { key: 'purple', label: 'Purple', color: '#c7a6ff', ink: '#1f1f1f' },
-    { key: 'silver', label: 'Silver', color: '#8a8f98', ink: '#ffffff' },
+    { key: 'silver', label: 'Silver', color: '#6b7280', ink: '#ffffff' },
     { key: 'blue', label: 'Blue', color: '#2f6fbf', ink: '#ffffff' }
   ];
   // ROTATION[letter][hour - 1] = block key
