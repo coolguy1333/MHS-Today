@@ -161,6 +161,8 @@
       { done: Object.keys(S.classes).length > 0, title: 'Add your classes', text: 'Type in the classes you teach, by color block.', href: 'schedule.html', go: 'Add classes' },
       // once approved: the first plan, then plans (and school days) on their own calendar
       S.me.teacherPending ? null : { done: (S.plans || []).length > 0, title: 'Write your first lesson plan', text: 'Your students see it under the class on their Today page, when they list you as the teacher of that color.', href: 'plans.html', go: 'Plan' },
+      // students only see plans once they list the teacher's last name for that class
+      S.me.teacherPending || !S.reach ? null : { done: Object.values(S.reach.classes).some((r) => r.students > 0), title: 'Tell your students', text: `Ask them to put "${S.reach.lastName || 'your last name'}" as the teacher of your class on their My classes. Lesson plans shows how many do.`, href: 'plans.html', go: 'See who' },
       S.me.teacherPending || S.calLinked === null ? null : { done: S.calLinked, title: 'Get your calendar link', text: 'Your plans and the school days in Google or Apple Calendar.', href: 'account.html#alerts', go: 'Get link' }
     ].filter(Boolean) : S.me ? [
       { done: Object.keys(S.classes).length > 0, title: 'Add your classes', text: 'Paste your schedule from Infinite Campus, or type it in.', href: 'schedule.html', go: 'Add classes' },
@@ -402,11 +404,12 @@
       const planRange = `/api/plans?from=${MHSCalendar.addDays(now, -3)}&to=${MHSCalendar.addDays(now, 21)}`; // teachers' lesson plans
       let groups = [];
       // teachers: their own classes and plans, and groups asking them to advise; no friends, events or assignments
-      let calLinked = null;
+      let calLinked = null, reach = null;
       if (isTeacher(me.user)) {
         const pending = me.user.teacherPending;
-        [classes, plans, groups, calLinked] = await Promise.all([api('GET', '/api/classes'), api('GET', planRange), pending ? [] : api('GET', '/api/groups').catch(() => []),
-          pending ? null : api('GET', '/api/me/calendar').then((f) => !!f.url).catch(() => null)]);
+        [classes, plans, groups, calLinked, reach] = await Promise.all([api('GET', '/api/classes'), api('GET', planRange), pending ? [] : api('GET', '/api/groups').catch(() => []),
+          pending ? null : api('GET', '/api/me/calendar').then((f) => !!f.url).catch(() => null),
+          pending ? null : api('GET', '/api/plans/reach').catch(() => null)]);
       }
       else if (me.user) {
         // Google Tasks can be slow or unreachable; the rest of the page doesn't wait on it failing
@@ -417,11 +420,11 @@
       }
       S.info = info; // always keep the newest clock offset
       const invites = groups.filter((g) => g.myRole === 'invited').map((g) => ({ id: g.id, name: g.name }));
-      const key = JSON.stringify([info.calendar, events, classes, friends, tasks, classItems, plans, todos, notices, invites, calLinked, me.user && me.user.admin, me.user && me.user.teacherPending]);
+      const key = JSON.stringify([info.calendar, events, classes, friends, tasks, classItems, plans, todos, notices, invites, calLinked, reach, me.user && me.user.admin, me.user && me.user.teacherPending]);
       $('load-error').hidden = true;
       if (key === S.key) return; // nothing changed: leave the page (and keyboard focus) alone
       S.key = key;
-      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) ? [] : events, tasks, classItems, plans, todos, notices, invites, calLinked });
+      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) ? [] : events, tasks, classItems, plans, todos, notices, invites, calLinked, reach });
       // a teacher who was waiting on this device and now isn't: say so, once
       if (isTeacher(me.user)) {
         try {

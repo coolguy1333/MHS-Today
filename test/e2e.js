@@ -568,7 +568,7 @@ const step = (m) => console.log('•', m);
   await tea.page.waitForSelector('#teacher-approved'); // the moment they're approved, once
   assert.match(await text(tea.page, '#teacher-approved'), /You're approved as a teacher/);
   assert.equal(await tea.page.locator('#teacher-waiting').count(), 0);
-  assert.match(await text(tea.page, '#setup-card'), /0 of 3 done[\s\S]*Add your classes[\s\S]*Write your first lesson plan[\s\S]*Get your calendar link/);
+  assert.match(await text(tea.page, '#setup-card'), /0 of 4 done[\s\S]*Add your classes[\s\S]*Write your first lesson plan[\s\S]*Tell your students[\s\S]*Ask them to put "Wienke"[\s\S]*Get your calendar link/);
   await tea.page.goto(base + '/schedule.html'); await tea.page.waitForSelector('[data-block="red"][data-field="name"]');
   assert.equal(await tea.page.locator('[data-field="teacher"], [data-field="room"], #import-card').count(), 0, 'class names only');
   await tea.page.fill('[data-block="red"][data-field="name"]', 'Machine Tool I');
@@ -579,7 +579,7 @@ const step = (m) => console.log('•', m);
   await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#schedule-body tr');
   assert.match(await text(tea.page, '#schedule-body'), /Machine Tool I/);
   assert.equal(await tea.page.locator('#teacher-approved').count(), 0, 'said once');
-  assert.match(await text(tea.page, '#setup-card'), /1 of 3 done/);
+  assert.match(await text(tea.page, '#setup-card'), /1 of 4 done/);
   assert.equal(await tea.page.locator('#friends-card').isVisible(), false);
   // a lesson plan for the first class that meets this week
   await tea.page.goto(base + '/plans.html'); await tea.page.waitForSelector('.plan-day textarea');
@@ -620,6 +620,7 @@ const step = (m) => console.log('•', m);
   assert.equal(await text(tea.page, '#plan-status'), '2 of 4 classes planned this week · All changes saved');
   const day = (label) => tea.page.locator(`.plan-day[aria-label="${label}"]`);
   assert.equal(await text(tea.page, '.plan-day[aria-label="Wednesday, September 30"] .day-kind'), 'Advisory');
+  assert.match(await text(tea.page, '.plan-day[aria-label="Wednesday, September 30"] .pd-kind'), /^Day D Advisory$/, 'not "Day DAdvisory"');
   assert.match(await text(tea.page, '.plan-day[aria-label="Wednesday, September 30"]'), /8:32 AM – 9:29 AM/, 'Hour 2 on the advisory schedule');
   assert.equal(await day('Monday, September 28').locator('.plan-state').first().innerText(), 'Saved');
   // Student view: exactly what students get, no boxes
@@ -636,10 +637,20 @@ const step = (m) => console.log('•', m);
   const put = (u, url, body) => u.page.evaluate(([x, b]) => fetch(x, { method: 'PUT', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), [url, body]);
   await put(tea, '/api/plans', { block: 'red', date: '2026-09-29', text: 'Stray plan' });
   await tea.page.reload(); await tea.page.waitForSelector('.plan-day textarea');
-  assert.match(await text(tea.page, '.plan-day[aria-label="Tuesday, September 29"] .plan-unseen'), /Students won't see your Machine Tool I plan for this day: the class doesn't meet that day/);
+  assert.match(await text(tea.page, '.plan-day[aria-label="Tuesday, September 29"] .plan-unseen'), /Students won't see your Machine Tool I plan for Tue, Sep 29: the class doesn't meet that day \(the school calendar changed\)/);
+  assert.match(await text(tea.page, '#plan-status'), /1 plan students won't see \(the calendar changed; see below\)/, 'said at the top too');
   assert.equal((await mo.page.evaluate(() => fetch('/api/plans?from=2026-09-29&to=2026-09-29').then((r) => r.json()))).length, 0, 'and indeed the student does not get it');
   await tea.page.click('.plan-day[aria-label="Tuesday, September 29"] .plan-unseen button:has-text("Remove it")');
   await tea.page.waitForFunction(() => !document.querySelector('.plan-unseen'));
+  // By class too, with "Move to next class": the next meeting without a plan (Thu Oct 1)
+  await put(tea, '/api/plans', { block: 'red', date: '2026-09-29', text: 'Stray plan' });
+  await tea.page.goto(base + '/plans.html?view=class&class=red'); await tea.page.waitForSelector('.plan-rows .plan-unseen');
+  await tea.page.click('.plan-unseen button:has-text("Move to next class (Thu, Oct 1)")');
+  await tea.page.waitForFunction(() => !document.querySelector('.plan-unseen'));
+  const moved = await tea.page.evaluate(() => fetch('/api/plans?from=2026-09-29&to=2026-10-01').then((r) => r.json()));
+  assert.deepEqual(moved.filter((x) => x.text === 'Stray plan').map((x) => x.date), ['2026-10-01'], 'moved, not copied');
+  await put(tea, '/api/plans', { block: 'red', date: '2026-10-01', text: '' });
+  await tea.page.goto(base + '/plans.html?view=week'); await tea.page.waitForSelector('.plan-day textarea');
   // next week (a break, then early release): "Copy last week" fills the empty boxes, class by class
   await tea.page.click('#range-next'); await tea.page.waitForSelector('.plan-day[aria-label="Friday, October 9"] textarea');
   assert.equal(await text(tea.page, '.plan-day[aria-label="Friday, October 9"] .day-kind'), 'Early release');
@@ -719,14 +730,20 @@ const step = (m) => console.log('•', m);
   const amy = await newUser('amy', { sub: 'teach-2', email: 'awienke@school.test', given_name: 'Amy', family_name: 'Wienke' });
   await signIn(amy, null, 'teacher');
   await call(admin, 'PUT', `/api/admin/users/${(await call(amy, 'GET', '/api/me')).user.id}`, { teacherApproved: true });
-  await call(amy, 'PUT', '/api/classes', { red: { name: 'Art' } });
+  await call(amy, 'PUT', '/api/classes', { red: { name: 'Art' }, advisory: { name: 'Advisory' } });
   await tea.page.goto(base + '/plans.html?view=class&class=red'); await tea.page.waitForSelector('.reach-panel');
   assert.match(await text(tea.page, '.reach-panel'), /Another teacher on MHS Today is also named Wienke[\s\S]*1 student with Wienke for Red calls it "Machine Tool 1"/);
   await tea.page.click('.reach-panel button:has-text("Rename my class to")');
   await tea.page.waitForFunction(() => /Machine Tool 1/.test(document.querySelector('.plan-class-btn.on').textContent));
   assert.ok(asked.some((m) => /The student who calls it "Machine Tool 1" will then see your plans/.test(m)), 'one student: "calls"');
   assert.match(await text(tea.page, '.reach-panel'), /1 student has you for Red on MHS Today and sees these plans/);
-  step('lesson plans: shared last name, one-click rename with a clear confirm');
+  // both Wienkes have an "Advisory": a student who lists just "Wienke" gets neither's plans, and the teacher is told why
+  assert.deepEqual(await call(mo, 'GET', '/api/plans?from=2026-09-28&to=2026-10-02').then((l) => l.filter((x) => x.block === 'advisory')), [], 'which Wienke? no advisory plan');
+  await tea.page.goto(base + '/plans.html?view=class&class=advisory'); await tea.page.waitForSelector('.reach-panel');
+  assert.match(await text(tea.page, '.reach-panel'), /1 student lists "Wienke" for Advisory but doesn't get these plans[\s\S]*"Jason Wienke" or "J\. Wienke"/);
+  await call(mo, 'PUT', '/api/classes', { red: { name: 'Machine Tool 1', teacher: 'Mr. Wienke' }, advisory: { name: 'Advisory', teacher: 'J. Wienke' } });
+  assert.equal((await call(mo, 'GET', '/api/plans?from=2026-09-28&to=2026-10-02')).filter((x) => x.block === 'advisory').length, 1, '"J. Wienke": his again');
+  step('lesson plans: shared last name, one-click rename with a clear confirm; advisories told apart by first name');
 
   // ---------------------------------------------------------------- look & feel: dark mode + keyboard
   const dark = await newUser('dark', { sub: 's1', email: 'ann@school.test', given_name: 'Ann', family_name: 'Lee' }, { colorScheme: 'dark' });

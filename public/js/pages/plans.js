@@ -27,7 +27,7 @@
   const VIEW_KEY = 'mhs-plan-view';
   const S = {
     info: null, classes: {}, reach: null, plans: {}, meta: {}, // plans: 'date|block' -> text; meta: -> { meets, hour }
-    view: 'week', block: null, start: null, preview: false,
+    view: 'week', block: null, start: null, preview: false, days: [],
     boxes: new Map(), // 'date|block' -> the box on screen ({ set, box }), so "Same for Hour 5" can fill it
     pending: new Set(), // boxes with typing not saved yet
     failed: new Set() // boxes whose last save failed
@@ -100,7 +100,9 @@
     const what = S.view === 'class' ? `${S.classes[S.block].name} classes planned in these four weeks` : 'classes planned this week';
     const save = S.failed.size ? h('span', { class: 'bad' }, `${plural(S.failed.size, 'plan', 'plans')} not saved`)
       : S.pending.size ? 'Saving…' : 'All changes saved';
-    fill(el, h('strong', null, `${planned} of ${shown.length}`), ` ${what} · `, save);
+    const lost = S.days.reduce((n, d) => n + unseenBlocks(d, dayInfo(S.info.calendar, d)).filter((b) => S.view !== 'class' || b === S.block).length, 0);
+    fill(el, h('strong', null, `${planned} of ${shown.length}`), ` ${what} · `, save,
+      lost ? [' · ', h('span', { class: 'bad' }, `${plural(lost, 'plan', 'plans')} students won't see (the calendar changed; see below)`)] : null);
   }
 
   // A box that saves itself a moment after you stop typing (and when you leave it), with the save
@@ -185,7 +187,7 @@
   function reachBadge(block) {
     const r = S.reach && S.reach.classes[block];
     if (!r) return null;
-    const fix = !r.students || r.otherNames.length || r.noTeacher || (r.otherBlocks || []).length || (r.namedDifferently || []).some((o) => o.yours);
+    const fix = !r.students || r.otherNames.length || r.noTeacher || r.unsure || (r.otherBlocks || []).length || (r.namedDifferently || []).some((o) => o.yours);
     return h('button', {
       class: 'reach-badge' + (r.students ? '' : ' none') + (fix ? ' fix' : ''), type: 'button',
       title: fix ? 'See who is missing and how to fix it' : 'Students who have this class on MHS Today',
@@ -237,6 +239,11 @@
         lines.push(h('p', { class: 'small muted' }, `${who}. That's fine: you're the only ${last} teacher, so the name doesn't have to match.`));
       }
     }
+    if (r.unsure) {
+      const first = S.reach.firstName || 'your first name';
+      lines.push(h('p', { class: 'reach-fix' }, h('span', null, h('strong', null, `${plural(r.unsure, 'student lists', 'students list')} "${last}" for ${b.label} but ${r.unsure === 1 ? "doesn't" : "don't"} get these plans:`),
+        ` another ${last} on MHS Today has a class with the same name there, so it can't tell which of you is their teacher. They'll get your plans once their teacher says "${first} ${last}" or "${first.slice(0, 1)}. ${last}" on My classes.`)));
+    }
     if (r.noTeacher) {
       lines.push(h('p', { class: 'small muted' }, `${plural(r.noTeacher, 'student has', 'students have')} ${c.name} in ${b.label} without a teacher. They'll see your plans once they add "${last}" as the teacher.`));
     }
@@ -251,7 +258,7 @@
       const di = dayInfo(S.info.calendar, d);
       const kind = dayKind(di);
       const head = h('div', { class: 'pd-head' }, h('strong', null, d === t ? `Today · ${fmtShortDay(d)}` : fmtShortDay(d)),
-        h('span', { class: 'small muted pd-kind' }, di.schoolDay ? [di.dayLetter ? `Day ${di.dayLetter}` : 'Day ?', kind ? h('span', { class: 'day-kind' }, kind) : null] : di.label || 'No school'));
+        h('span', { class: 'small muted pd-kind' }, di.schoolDay ? [di.dayLetter ? `Day ${di.dayLetter}` : 'Day ?', kind ? [' ', h('span', { class: 'day-kind' }, kind)] : null] : di.label || 'No school'));
       let body;
       if (!di.schoolDay) body = h('p', { class: 'small muted' }, di.label ? `No school: ${di.label}.` : 'No school.');
       else if (!di.dayLetter) body = h('p', { class: 'small muted' }, "The day letter isn't set yet, so there's no telling which classes meet. Plans can be added once an admin sets it.");
@@ -276,19 +283,34 @@
     }));
   }
   // Plans students won't see: written for a day that has since become a day off, or a class that doesn't
-  // meet that day (the day letter or schedule changed). Said plainly, with a way to remove them.
-  function unseen(d, di) {
-    if (di.schoolDay && !di.dayLetter) return null; // nobody can tell yet: students see them
+  // meet that day (the day letter or schedule changed). Said plainly, with Move to next class / Remove it.
+  function unseenBlocks(d, di) {
+    if (di.schoolDay && !di.dayLetter) return []; // nobody can tell yet: students see them
     const boxed = new Set(di.schoolDay ? meetingOn(di).list.map((x) => x.block) : []);
-    return Object.keys(S.plans).filter((k) => k.startsWith(`${d}|`)).map((k) => k.split('|')[1])
-      .filter((b) => S.classes[b] && !boxed.has(b)).map((b) => h('div', { class: 'plan-unseen small' },
-        h('p', null, h('strong', null, `Students won't see your ${S.classes[b].name} plan for this day: `),
-          di.schoolDay ? "the class doesn't meet that day." : "there's no school.", ` "${S.plans[key(d, b)].split('\n')[0].slice(0, 60)}"`),
+    return Object.keys(S.plans).filter((k) => k.startsWith(`${d}|`)).map((k) => k.split('|')[1]).filter((b) => S.classes[b] && !boxed.has(b));
+  }
+  // the class's next meeting after `d` with no plan yet (within about three months)
+  function nextFree(d, b) {
+    for (let x = addDays(d, 1), i = 0; i < 90; x = addDays(x, 1), i++) if (meetsOn(x, b) && !S.plans[key(x, b)]) return x;
+    return null;
+  }
+  function unseenNote(d, di, b) {
+    const text = S.plans[key(d, b)];
+    const next = nextFree(d, b);
+    return h('div', { class: 'plan-unseen small' },
+      h('p', null, h('strong', null, `Students won't see your ${S.classes[b].name} plan for ${fmtShortDay(d)}: `),
+        di.schoolDay ? "the class doesn't meet that day (the school calendar changed)." : `there's no school${di.label ? ` (${di.label})` : ''}.`, ` "${text.split('\n')[0].slice(0, 60)}"`),
+      h('span', { class: 'plan-actions' },
+        next ? h('button', {
+          class: 'linklike small', type: 'button', title: `Move it to ${fmtLongDay(next)}`,
+          onclick: (e) => busy(e.currentTarget, async () => { await savePlan(next, b, text); await savePlan(d, b, ''); toast(`Moved to ${fmtShortDay(next)}`); render(); })
+        }, `Move to next class (${fmtShortDay(next)})`) : null,
         h('button', {
           class: 'linklike small', type: 'button',
           onclick: (e) => busy(e.currentTarget, async () => { await savePlan(d, b, ''); toast('Plan removed'); render(); })
         }, 'Remove it')));
   }
+  const unseen = (d, di) => unseenBlocks(d, di).map((b) => unseenNote(d, di, b));
   function renderClass(days) {
     const block = S.block, c = S.classes[block], b = binfo(block), t = today();
     const rows = [];
@@ -296,6 +318,7 @@
       const di = dayInfo(S.info.calendar, d);
       if (!di.schoolDay) {
         if (di.reason !== 'weekend') rows.push(h('div', { class: 'plan-row off small muted' }, h('span', { class: 'pr-date' }, fmtShortDay(d)), di.label ? `No school: ${di.label}` : 'No school'));
+        if (S.plans[key(d, block)]) rows.push(unseenNote(d, di, block));
         continue;
       }
       const m = di.dayLetter ? meetingOn(di) : null;
@@ -303,6 +326,7 @@
       if (m && !at) {
         const skip = m.skipped.find((x) => x.block === block);
         if (skip) rows.push(h('div', { class: 'plan-row off small muted' }, h('span', { class: 'pr-date' }, fmtShortDay(d)), `${dayKind(di)} schedule: Hour ${skip.hour} doesn't meet`));
+        if (S.plans[key(d, block)]) rows.push(unseenNote(d, di, block));
         continue; // this class doesn't meet that day
       }
       const kind = dayKind(di);
@@ -352,6 +376,7 @@
     try { localStorage.setItem(VIEW_KEY, q.toString()); } catch { /* storage blocked */ }
 
     const days = weekdays(S.start, weeks());
+    S.days = days;
     $('range-title').textContent = S.view === 'class' ? `${short(days[0])} – ${short(days[days.length - 1])}` : `Week of ${short(S.start)}`;
     $('range-prev').setAttribute('aria-label', S.view === 'class' ? 'Earlier weeks' : 'Previous week');
     $('range-next').setAttribute('aria-label', S.view === 'class' ? 'Later weeks' : 'Next week');
