@@ -214,8 +214,8 @@ test('lesson plans: students see them by block and teacher (the name only matter
   assert.equal((await kim.get('/api/plans/reach')).status, 403, 'teachers only');
   let r = (await t.get('/api/plans/reach')).data;
   assert.equal(r.lastName, 'Wienke');
-  assert.deepEqual(r.classes.red, { students: 2, noTeacher: 1, otherNames: [], otherBlocks: [{ block: 'blue', students: 1 }], namedDifferently: [] }, 'Zed put it in Blue');
-  assert.deepEqual(r.classes.pink, { students: 2, noTeacher: 0, otherNames: [], otherBlocks: [], namedDifferently: [{ name: 'Engineering 1', students: 2 }] },
+  assert.deepEqual(r.classes.red, { students: 2, noTeacher: 1, unsure: 0, otherNames: [], otherBlocks: [{ block: 'blue', students: 1 }], namedDifferently: [] }, 'Zed put it in Blue');
+  assert.deepEqual(r.classes.pink, { students: 2, noTeacher: 0, unsure: 0, otherNames: [], otherBlocks: [], namedDifferently: [{ name: 'Engineering 1', students: 2 }] },
     '"Engineering 1" is still his Pink class, and he is told they call it that');
   assert.deepEqual((await zed.get('/api/plans')).data, [], 'the wrong color: no plans');
   assert.equal(JSON.stringify(r).includes('Kim'), false, 'counts only, never who');
@@ -226,7 +226,7 @@ test('lesson plans: students see them by block and teacher (the name only matter
   await t2.put('/api/classes', { pink: { name: 'Art' } });
   assert.deepEqual((await kim.get('/api/plans')).data, [], 'ambiguous: not seen');
   r = (await t.get('/api/plans/reach')).data;
-  assert.deepEqual(r.classes.pink, { students: 0, noTeacher: 0, otherNames: [{ name: 'Engineering 1', students: 2 }], otherBlocks: [], namedDifferently: [] });
+  assert.deepEqual(r.classes.pink, { students: 0, noTeacher: 0, unsure: 0, otherNames: [{ name: 'Engineering 1', students: 2 }], otherBlocks: [], namedDifferently: [] });
   // one click: use the students' name; the plan follows the class
   assert.equal((await kim.put('/api/plans/class-name', { block: 'pink', name: 'x' })).status, 403);
   assert.equal((await t.put('/api/plans/class-name', { block: 'blue', name: 'x' })).status, 400);
@@ -346,3 +346,37 @@ test('lesson plans: a teacher can plan their advisory; their advisory students s
   await t2.put('/api/classes', { red: { name: 'Art' } });
   assert.equal((await t2.put('/api/plans', { block: 'advisory', date: day, text: 'x' })).status, 400, 'no advisory class');
 });
+
+test('lesson plans: two teachers with one last name and an advisory each: a student only gets the plan when their teacher field says which', async () => {
+  const ctx = await startApp({ mock });
+  const jason = await teacher(ctx, 5); // Jason Wienke
+  const amy = await teacher(ctx, 6, { given_name: 'Amy' }); // Amy Wienke
+  await jason.put('/api/classes', { red: { name: 'Machine Tool I' }, advisory: { name: 'Advisory' } });
+  await amy.put('/api/classes', { blue: { name: 'Art' }, advisory: { name: 'Advisory' } });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const lee = await as(ctx, 2, { given_name: 'Lee' });
+  const max = await as(ctx, 3, { given_name: 'Max' });
+  await kim.put('/api/classes', { advisory: { name: 'Advisory', teacher: 'Wienke' } }); // which Wienke?
+  await lee.put('/api/classes', { advisory: { name: 'Advisory', teacher: 'Mr. Jason Wienke' } });
+  await max.put('/api/classes', { advisory: { name: 'Advisory', teacher: 'Wienke, A.' } });
+  let day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  while ([0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) day = cal.addDays(day, 1);
+  assert.equal((await (await owner(ctx)).put('/api/admin/calendar', { anchorDate: day, anchorLetter: 'A', types: { [day]: 'advisory' } })).status, 200);
+  await jason.put('/api/plans', { block: 'advisory', date: day, text: 'Jason: college talk' });
+  await amy.put('/api/plans', { block: 'advisory', date: day, text: 'Amy: field day forms' });
+  assert.deepEqual((await kim.get('/api/plans')).data, [], "can't tell which Wienke: no one's plan");
+  assert.deepEqual((await lee.get('/api/plans')).data.map((x) => x.text), ['Jason: college talk']);
+  assert.deepEqual((await max.get('/api/plans')).data.map((x) => x.text), ['Amy: field day forms']);
+  const ivy = await as(ctx, 4, { given_name: 'Ivy' });
+  await ivy.put('/api/classes', { advisory: { name: 'Advisory', teacher: 'Wienke, Jason' } });
+  assert.deepEqual((await ivy.get('/api/plans')).data.map((x) => x.text), ['Jason: college talk'], '"Wienke, Jason" counts too');
+  assert.ok(!(await kim.get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'plan'), 'nor on their calendar');
+  const r = (await jason.get('/api/plans/reach')).data.classes.advisory;
+  assert.equal(r.students, 2);
+  assert.equal(r.unsure, 1, "counted as can't tell which teacher");
+  // a color block where only one Wienke teaches that class still needs nothing more
+  const zed = await as(ctx, 7, { given_name: 'Zed' });
+  await zed.put('/api/classes', { red: { name: 'Machine Tool I', teacher: 'Wienke' } });
+  assert.equal((await jason.get('/api/plans/reach')).data.classes.red.students, 1);
+});
+
