@@ -191,13 +191,14 @@
       const cls = ['wk-day', v.schoolDay ? null : 'off', d < today ? 'past' : null, d === today ? 'today' : null, d === m.viewDate ? 'viewing' : null].filter(Boolean).join(' ');
       const body = [
         h('span', { class: 'wk-date' }, shortDay), ' ',
-        h('strong', { class: 'wk-letter' }, letter), ' ',
-        h('span', { class: 'wk-note' }, note)
+        h('strong', { class: 'wk-letter' }, v.schoolDay ? h('span', { class: 'sr-only' }, 'Day ') : null, letter), ' ',
+        h('span', { class: 'wk-note' }, note),
+        d === today ? h('span', { class: 'sr-only' }, ' (today)') : null
       ];
       cells.push(v.schoolDay
         ? h('button', {
           type: 'button', class: cls, 'aria-current': d === m.viewDate ? 'date' : null,
-          'aria-label': `${shortDay} ${letter}${note ? ` ${note}` : ''}: ${fmtLongDay(d)}, Day ${v.dayLetter || 'unknown'}${note ? `, ${scheduleTitle(v.scheduleType)}` : ''}${d === today ? ' (today)' : ''}`,
+          // named by what it shows ("Mon 10/5 Day A Advisory"), not the date twice
           onclick: () => { go(d); $('day-head').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
         }, body)
         : h('div', { class: cls }, body));
