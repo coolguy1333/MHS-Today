@@ -531,6 +531,8 @@ const step = (m) => console.log('•', m);
   await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#day-head .notice:has-text("waiting for an MHS Today admin")');
   await tea.page.goto(base + '/plans.html'); await tea.page.waitForSelector('#plans .notice:has-text("waiting for an MHS Today admin")');
   assert.equal(await tea.page.locator('.plan-day textarea, .plan-row textarea').count(), 0);
+  assert.equal(await tea.page.locator('#plans a[href="schedule.html"]').count(), 1, 'meanwhile: add your classes');
+  assert.equal(await tea.page.locator('#plan-head').isVisible(), false, 'no week to page through yet');
   await ap.goto(base + '/admin.html?fresh=1#overview'); await ap.waitForSelector('#queue .list-row:has-text("New teacher")'); // a real load (a new #hash alone wouldn't reload)
   await ap.click('#queue .list-row:has-text("New teacher") button:has-text("Approve")');
   await ap.waitForSelector('.toast:has-text("approved as a teacher")');
@@ -575,6 +577,36 @@ const step = (m) => console.log('•', m);
   await tea.page.click('#tab-week'); await tea.page.waitForSelector('.plan-day textarea');
   await tea.page.screenshot({ path: path.join(SHOTS, 'plans-week.png'), fullPage: true });
   step('lesson plans: reach per class (by block and teacher, however the class is spelled), by-class view, copy from last class');
+  // at a glance: how much of the week is planned and that it's saved; the day's schedule and the class's times
+  assert.equal(await text(tea.page, '#plan-status'), '2 of 4 classes planned this week · All changes saved');
+  const day = (label) => tea.page.locator(`.plan-day[aria-label="${label}"]`);
+  assert.equal(await text(tea.page, '.plan-day[aria-label="Wednesday, September 30"] .day-kind'), 'Advisory');
+  assert.match(await text(tea.page, '.plan-day[aria-label="Wednesday, September 30"]'), /8:32 AM – 9:29 AM/, 'Hour 2 on the advisory schedule');
+  assert.equal(await day('Monday, September 28').locator('.plan-state').first().innerText(), 'Saved');
+  // Student view: exactly what students get, no boxes
+  await tea.page.click('#preview-btn');
+  assert.equal(await tea.page.getAttribute('#preview-btn', 'aria-pressed'), 'true');
+  assert.equal(await tea.page.locator('.plan-day textarea').count(), 0);
+  assert.equal(await day('Monday, September 28').locator('.plan-preview .plan-line').innerText(), 'In class: Lathe safety quiz');
+  assert.equal(await day('Monday, September 28').locator('.pv-cal-title').innerText(), 'Machine Tool I: Lathe safety quiz');
+  assert.match(await day('Thursday, October 1').locator('.plan-preview').innerText(), /No plan/);
+  assert.equal(await tea.page.locator('#copy-week').isVisible(), false);
+  await tea.page.screenshot({ path: path.join(SHOTS, 'plans-student-view.png'), fullPage: true });
+  await tea.page.click('#preview-btn'); await tea.page.waitForSelector('.plan-day textarea');
+  // next week (a break, then early release): "Copy last week" fills the empty boxes, class by class
+  await tea.page.click('#range-next'); await tea.page.waitForSelector('.plan-day[aria-label="Friday, October 9"] textarea');
+  assert.equal(await text(tea.page, '.plan-day[aria-label="Friday, October 9"] .day-kind'), 'Early release');
+  assert.match(await text(tea.page, '.plan-day[aria-label="Friday, October 9"]'), /every class is shorter[\s\S]*8:18 AM – 9:01 AM/);
+  assert.match(await text(tea.page, '.plan-day[aria-label="Monday, October 5"]'), /No school: Fall break/);
+  await tea.page.click('#copy-week');
+  await tea.page.waitForFunction(() => document.querySelector('.plan-day[aria-label="Friday, October 9"] textarea').value === 'Lathe safety quiz');
+  await tea.page.waitForFunction(() => /^1 of 1 classes planned this week · All changes saved$/.test(document.querySelector('#plan-status').textContent));
+  assert.equal((await tea.page.evaluate(() => fetch('/api/plans').then((r) => r.json()))).length, 3);
+  // why some students don't see it: one put the class in another color
+  await mo.page.evaluate(() => fetch('/api/classes', { method: 'PUT', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify({ red: { name: 'Machine Tool 1', teacher: 'Mr. Wienke' }, blue: { name: 'Machine Tool I', teacher: 'Wienke' } }) }));
+  await tea.page.goto(base + '/plans.html?view=class&class=red'); await tea.page.waitForSelector('.reach-panel');
+  assert.match(await text(tea.page, '.reach-panel'), /1 student has Machine Tool I with you in Blue, not Red, so they don't see these plans/);
+  step('lesson plans: planned/saved status, day schedules and times, Student view, Copy last week, wrong-color hint');
 
   // ---------------------------------------------------------------- look & feel: dark mode + keyboard
   const dark = await newUser('dark', { sub: 's1', email: 'ann@school.test', given_name: 'Ann', family_name: 'Lee' }, { colorScheme: 'dark' });
