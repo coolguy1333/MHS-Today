@@ -171,17 +171,21 @@ test('feeds: each item is in exactly one part, with the same UID as in the all-i
   // names and descriptions: on the page and inside each calendar
   const kf = (await kim.get('/api/me/calendar')).data;
   assert.equal(kf.name, 'MHS Today');
-  assert.match(kf.contains, /^Everything: /);
+  assert.match(kf.contains, /^School days, classes & assignments, and events & clubs, all in one calendar\./);
   assert.match(kf.parts.classes.contains, /Tests, quizzes and assignments.*lesson plans.*to-dos.*study sessions/);
   assert.match(kf.parts.events.contains, /signed up for/);
   assert.match(kf.parts.school.contains, /day letter/);
   assert.equal(calendarProp(f.classes, 'X-WR-CALNAME'), 'MHS Today · Classes & assignments');
   assert.match(calendarProp(f.classes, 'X-WR-CALDESC'), /^Tests, quizzes and assignments/);
-  assert.match(calendarProp(f.all, 'X-WR-CALDESC'), /^Everything: /);
+  assert.match(calendarProp(f.all, 'X-WR-CALDESC'), /^School days, classes & assignments, and events & clubs, all in one calendar\./);
   assert.match(calendarProp(f.events, 'X-WR-CALDESC'), /Private: anyone with this link can see it/);
   // a teacher's calendars describe a teacher's contents
   const tf = (await t.post('/api/me/calendar')).data;
   assert.match(tf.parts.classes.contains, /^Your lesson plans/);
+  assert.equal(tf.parts.classes.name, 'MHS Today · Lesson plans', 'a teacher\'s classes calendar is called what it holds');
+  assert.match(tf.contains, /^School days, lesson plans, and events/);
+  assert.equal(calendarProp((await getFeed(ctx, tf.parts.classes.url)).text, 'X-WR-CALNAME'), 'MHS Today · Lesson plans');
+  assert.equal(kf.parts.classes.name, 'MHS Today · Classes & assignments');
   assert.match(tf.parts.events.contains, /groups you advise/);
   // each download has its own file name
   const res = await getFeed(ctx, kf.parts.school.url);
