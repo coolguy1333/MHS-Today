@@ -75,7 +75,7 @@
     for (const x of S.boxes.values()) if (x.actions) x.actions();
   }
   // what the server says about a plan's day: { meets, hour } (when it says; older servers don't)
-  const metaOf = (x) => (x && Object.prototype.hasOwnProperty.call(x, 'meets') ? { meets: x.meets !== false, hour: x.hour || null } : null);
+  const metaOf = (x) => (x && Object.prototype.hasOwnProperty.call(x, 'meets') ? { meets: x.meets !== false, hour: x.hour == null ? null : x.hour } : null);
   // the latest plan for this class before `d` (for "Copy from last class")
   function lastPlan(d, b) {
     let best = null;
@@ -168,9 +168,10 @@
     if (!text) return h('div', { class: 'plan-preview empty small muted' }, 'No plan: students just see the class, with nothing under it.');
     const c = S.classes[b], bi = binfo(b), meta = S.meta[key(d, b)];
     if (meta && !meta.meets) return h('div', { class: 'plan-preview empty small' }, h('strong', null, "Students won't see this: "), 'the class doesn\'t meet that day.');
-    const first = text.split('\n')[0].slice(0, 80);
-    // the calendar entry's title, as the server writes it (newer servers add the hour)
-    const calTitle = meta ? `Plan · ${c.name}${meta.hour ? `, Hour ${meta.hour}` : ''}: ${first}` : `${c.name}: ${first}`;
+    // the calendar entry's title, as the server writes it (src/plans.js calendarItems)
+    const first = Array.from(text.split('\n')[0]);
+    const line = first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('');
+    const calTitle = `Plan · ${c.name}${meta && Number.isInteger(meta.hour) ? `, Hour ${meta.hour}` : ''}: ${line}`;
     return h('div', { class: 'plan-preview' },
       h('div', { class: 'pv-today' },
         h('div', null, colorDot(bi.color), h('strong', null, c.name)),
@@ -271,8 +272,22 @@
           !list.length && !skipped.length ? h('p', { class: 'small muted' }, 'None of your classes meet today.') : null
         ];
       }
-      return h('section', { class: 'plan-day' + (d === t ? ' today' : '') + (di.schoolDay ? '' : ' off'), 'aria-label': fmtLongDay(d) }, head, body);
+      return h('section', { class: 'plan-day' + (d === t ? ' today' : '') + (di.schoolDay ? '' : ' off'), 'aria-label': fmtLongDay(d) }, head, body, unseen(d, di));
     }));
+  }
+  // Plans students won't see: written for a day that has since become a day off, or a class that doesn't
+  // meet that day (the day letter or schedule changed). Said plainly, with a way to remove them.
+  function unseen(d, di) {
+    if (di.schoolDay && !di.dayLetter) return null; // nobody can tell yet: students see them
+    const boxed = new Set(di.schoolDay ? meetingOn(di).list.map((x) => x.block) : []);
+    return Object.keys(S.plans).filter((k) => k.startsWith(`${d}|`)).map((k) => k.split('|')[1])
+      .filter((b) => S.classes[b] && !boxed.has(b)).map((b) => h('div', { class: 'plan-unseen small' },
+        h('p', null, h('strong', null, `Students won't see your ${S.classes[b].name} plan for this day: `),
+          di.schoolDay ? "the class doesn't meet that day." : "there's no school.", ` "${S.plans[key(d, b)].split('\n')[0].slice(0, 60)}"`),
+        h('button', {
+          class: 'linklike small', type: 'button',
+          onclick: (e) => busy(e.currentTarget, async () => { await savePlan(d, b, ''); toast('Plan removed'); render(); })
+        }, 'Remove it')));
   }
   function renderClass(days) {
     const block = S.block, c = S.classes[block], b = binfo(block), t = today();
