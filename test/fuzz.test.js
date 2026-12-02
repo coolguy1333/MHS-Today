@@ -101,10 +101,19 @@ test('no request, however odd, makes the server fail', async () => {
   } finally { Date.now = realNow; }
 });
 
+test('the health check reports the release version from package.json and nothing else', async () => {
+  const ctx = await startApp({ mock });
+  const r = await ctx.client().get('/api/health');
+  assert.equal(r.status, 200);
+  const { version } = require('../package.json');
+  assert.match(version, /^\d+\.\d+\.\d+/);
+  assert.deepEqual(r.data, { ok: true, version }, 'only ok and version: no commit, host name or environment');
+});
+
 test('the health check says so when data stops being saved', async () => {
   const ctx = await startApp({ mock });
   const c = ctx.client();
-  assert.deepEqual((await c.get('/api/health')).data, { ok: true });
+  assert.deepEqual((await c.get('/api/health')).data, { ok: true, version: require('../package.json').version });
   // the data folder goes away under the app (a full or unmounted disk behaves the same: writes fail)
   const realNow = Date.now;
   fs.rmSync(ctx.dataDir, { recursive: true, force: true });

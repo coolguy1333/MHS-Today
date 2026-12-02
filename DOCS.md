@@ -134,7 +134,7 @@ State-changing requests must send `X-Requested-With: mhs` (and `Content-Type: ap
 | Route | Who | Purpose |
 |---|---|---|
 | `GET /auth/google`, `/auth/google/callback` | anyone | Sign-in |
-| `GET /api/health` `/api/me` `/api/calendar` `/api/events` | anyone | Health, current user + settings, calendar, events (author names only for signed-in viewers; `/api/events` is limited to 60 a minute per person, 600 per address signed out) |
+| `GET /api/health` `/api/me` `/api/calendar` `/api/events` | anyone | Health (`{ ok: true, version }`, the running release from `package.json`; 503 once saving fails), current user + settings, calendar, events (author names only for signed-in viewers; `/api/events` is limited to 60 a minute per person, 600 per address signed out) |
 | `POST /api/logout` | anyone | End the session |
 | `PUT /api/me`, `POST /api/me/friend-code`, `DELETE /api/me` | signed in | Name/privacy, new friend code, delete account |
 | `GET/PUT /api/classes` | signed in | Own classes |

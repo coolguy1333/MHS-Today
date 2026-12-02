@@ -22,6 +22,8 @@ const {
 } = require('./util');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
+// The running release, as release-please wrote it into package.json (read once at start).
+const APP_VERSION = String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || '');
 const MB = 1024 * 1024;
 const MAX_FRIENDS = 150;
 const MAX_SESSIONS_PER_USER = 10;
@@ -548,9 +550,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   for (const f of features) if (f.upgrade) f.upgrade();
 
   // What the host checks: fine while the server answers and its data is being saved.
+  // Also says which release is running (the version in package.json), and nothing else about the server.
   route('GET', '/api/health', { auth: 'none' }, () => {
     if (db.failing()) throw new HttpError(503, 'Data is not being saved (see the server log)');
-    return { ok: true };
+    return { ok: true, version: APP_VERSION };
   });
 
   route('GET', '/api/me', { auth: 'none' }, ({ user }) => ({
