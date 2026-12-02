@@ -475,19 +475,23 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     }
     // Someone who already has an account here (the same Google account) keeps what this server knows
     // better than the file: their current email (it can't be changed by editing a backup), their
-    // Google Tasks connection (never in backups) and, when the file leaves it out, their calendar link.
+    // Google Tasks connection (never in backups) and their calendar link as it is now: a link they
+    // replaced or turned off after the backup was made stays dead (the file's link only counts for
+    // accounts this server doesn't have, like when moving to a new server).
     const bySub = new Map(Object.values(state.users).map((u) => [u.sub, u]));
+    const here = new Set();
     for (const u of Object.values(users)) {
       const old = bySub.get(u.sub);
       if (!old) continue;
+      here.add(u);
       u.email = old.email;
       if (old.googleTasks) u.googleTasks = old.googleTasks;
-      if (!u.calendarToken && old.calendarToken) u.calendarToken = old.calendarToken;
+      if (old.calendarToken) u.calendarToken = old.calendarToken; else delete u.calendarToken;
     }
-    // two accounts must not end up with the same calendar link
-    const tokens = new Set();
+    // two accounts must not end up with the same calendar link (the account that has it here keeps it)
+    const tokens = new Set([...here].map((u) => u.calendarToken).filter(Boolean));
     for (const u of Object.values(users)) {
-      if (!u.calendarToken) continue;
+      if (here.has(u) || !u.calendarToken) continue;
       if (tokens.has(u.calendarToken)) delete u.calendarToken; else tokens.add(u.calendarToken);
     }
     db.snapshot('before-restore'); // the previous data stays recoverable

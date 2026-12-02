@@ -159,3 +159,91 @@ test('teacher last names with accents or apostrophes match only that name (plans
   assert.deepEqual((await lee.get('/api/plans')).data.map((p) => p.text), ['Capítulo 3']);
   assert.equal((await t.get('/api/plans/reach')).data.classes.red.students, 1);
 });
+
+test('lesson plans: one teacher can\'t use up the site\'s total; the total is bigger', async () => {
+  const ctx = await startApp({ mock });
+  const t = await as(ctx, 5, { given_name: 'Jo', family_name: 'Wienke' }, { role: 'teacher' });
+  const t2 = await as(ctx, 6, { given_name: 'Ana', family_name: 'Lopez' }, { role: 'teacher' });
+  await approve(ctx, t); await approve(ctx, t2);
+  await t.put('/api/classes', { red: { name: 'Biology' }, blue: { name: 'Lab' } });
+  await t2.put('/api/classes', { red: { name: 'Art' } });
+  const tid = (await t.me()).id;
+  // as if this teacher had already saved 1,500 plans (and the site 20,000 in all, the old limit)
+  const filler = (by, n, from) => Array.from({ length: n }, (_, i) => ({ id: (from + i).toString(16).padStart(16, '0'), by, block: 'blue', name: 'x', date: day(-50 + (i % 400)), text: 'x', updated: 1 }));
+  ctx.app.state.plans.push(...filler(tid, 1500, 0), ...filler('f'.repeat(16), 18500, 1e6));
+  const r = await t.put('/api/plans', { block: 'red', date: day(1), text: 'One more' });
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /most one teacher can have/);
+  const p = ctx.app.state.plans.find((x) => x.by === tid);
+  assert.equal((await t.put('/api/plans', { block: 'blue', date: p.date, text: 'Edited' })).status, 200, 'changing a saved plan still works');
+  assert.equal((await t2.put('/api/plans', { block: 'red', date: day(1), text: 'Shading' })).status, 200, 'other teachers still can');
+  // the whole site: 30,000
+  ctx.app.state.plans.push(...filler('e'.repeat(16), 30000 - ctx.app.state.plans.length, 2e6));
+  const full = await t2.put('/api/plans', { block: 'red', date: day(2), text: 'Color' });
+  assert.equal(full.status, 400);
+  assert.match(full.data.error, /too many lesson plans on MHS Today/);
+});
+
+test('teacher last names: a hyphenated name is one name, never matched by just its last part', async () => {
+  const bell = require('../public/js/bellSchedule.js');
+  assert.equal(bell.teacherKey('Mrs. Lopez-Wienke'), 'lopezwienke');
+  assert.equal(bell.teacherKey('Lopez - Wienke'), 'lopezwienke');
+  assert.notEqual(bell.teacherKey('Lopez-Wienke'), bell.teacherKey('Wienke'));
+  const ctx = await startApp({ mock });
+  const t = await as(ctx, 5, { given_name: 'Ana', family_name: 'Lopez-Wienke' }, { role: 'teacher' });
+  await approve(ctx, t);
+  await t.put('/api/classes', { red: { name: 'Biology' } });
+  await t.put('/api/plans', { block: 'red', date: day(1), text: 'Cells' });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const lee = await as(ctx, 2, { given_name: 'Lee' });
+  await kim.put('/api/classes', { red: { name: 'Biology', teacher: 'Mr. Wienke' } }); // a different teacher
+  await lee.put('/api/classes', { red: { name: 'Biology', teacher: 'Lopez-Wienke' } });
+  assert.deepEqual((await kim.get('/api/plans')).data, [], 'Mr. Wienke\'s student sees nothing of Ms. Lopez-Wienke');
+  assert.deepEqual((await lee.get('/api/plans')).data.map((p) => p.text), ['Cells']);
+});
+
+test('an archived account\'s photo is hidden like the account (admins still see it)', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const sam = await as(ctx, 1, { given_name: 'Sam' });
+  const ben = await as(ctx, 2, { given_name: 'Ben' });
+  const img = `data:image/jpeg;base64,${Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(600, 1), Buffer.from([0xff, 0xd9])]).toString('base64')}`;
+  const url = (await sam.post('/api/me/photo', { image: img })).data.pendingPhoto;
+  const samId = (await sam.me()).id;
+  await boss.post(`/api/admin/photos/${samId}/approve`);
+  const get = async (c) => (await c.raw('GET', url, { xhr: false })).status;
+  assert.equal(await get(ben), 200);
+  await sam.put('/api/me', { grade: 12 });
+  await boss.put('/api/admin/school', { graduation: cal.schoolNow('America/Chicago').date });
+  ctx.app.runMaintenance();
+  assert.ok(ctx.app.state.users[samId].archived);
+  assert.equal(await get(ben), 404, 'archived: gone for everyone else');
+  assert.equal(await get(boss), 200, 'admins still see it');
+  await boss.put(`/api/admin/users/${samId}`, { archived: false });
+  assert.equal(await get(ben), 200, 'restored: back');
+});
+
+test('restoring an older backup never brings back a calendar link that was replaced or turned off', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const ann = await as(ctx, 1, { given_name: 'Ann' });
+  const ben = await as(ctx, 2, { given_name: 'Ben' });
+  const oldAnn = (await ann.post('/api/me/calendar')).data.url;
+  const oldBen = (await ben.post('/api/me/calendar')).data.url;
+  const backup = (await boss.get('/api/admin/backup?calendarLinks=1')).data;
+  const newAnn = (await ann.post('/api/me/calendar')).data.url; // Ann's link leaked: she made a new one
+  await ben.del('/api/me/calendar'); // Ben turned his off
+  assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
+  assert.equal((await fetch(oldAnn)).status, 404, 'the replaced link stays dead');
+  assert.equal((await fetch(newAnn)).status, 200, 'the current one keeps working');
+  assert.equal((await fetch(oldBen)).status, 404, 'a link turned off stays off');
+  assert.deepEqual((await ben.get('/api/me/calendar')).data, { url: null, parts: null });
+  // an account this server doesn't have (moving to a new server) takes the file's link
+  const token = /\/cal\/([0-9a-f]{48})\.ics$/.exec(oldBen)[1];
+  const moved = JSON.parse(JSON.stringify(backup));
+  const benRow = moved.users.find((u) => u.calendarToken === token);
+  moved.users.push({ ...benRow, id: 'abcdefabcdefabcd', sub: 'sub-moved', email: 'moved@school.test', friendCode: null, friends: [] });
+  delete benRow.calendarToken;
+  assert.equal((await boss.post('/api/admin/restore', moved)).status, 200);
+  assert.equal(ctx.app.state.users.abcdefabcdefabcd.calendarToken, token);
+});
