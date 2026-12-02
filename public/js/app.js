@@ -109,7 +109,7 @@ function getMe() { // { user | null, config }
 }
 // Teachers use Today (their own classes), the groups they advise, and their profile.
 const isTeacher = (user) => !!user && user.role === 'teacher';
-const TEACHER_PAGES = ['index', 'plans', 'groups', 'group', 'account', 'schedule', 'feedback', 'terms', 'about', 'admin', 'login'];
+const TEACHER_PAGES = ['index', 'plans', 'calendar', 'groups', 'group', 'account', 'schedule', 'feedback', 'terms', 'about', 'admin', 'login'];
 const pageName = () => (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '') || 'index';
 async function requireLogin() {
   const me = await getMe();
@@ -123,6 +123,7 @@ async function requireLogin() {
 const ICONS = {
   dashboard: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
   events: 'M4 5h16v15H4z M4 10h16 M8 3v4 M16 3v4',
+  calendar: 'M4 5h16v15H4z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17h2',
   classwork: 'M9 11l3 3 8-8 M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h11',
   friends: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21v-1a6 6 0 0 1 12 0v1 M16 3.5a4 4 0 0 1 0 7 M22 21v-1a6 6 0 0 0-4-5.6',
   groups: 'M5 21V4 M5 4h12l-2 4 2 4H5',
@@ -175,10 +176,10 @@ function renderNav(active) {
     if (user && user.mustAgree) goToTerms(); // signed in but hasn't agreed to the (latest) Privacy & Terms
     document.body.classList.toggle('teacher', isTeacher(user)); // pages hide .student-only parts
     renderFooter(user);
-    // teachers: Today and Groups (the groups they advise); signed out: Today
-    const TEACHER_LINKS = [ALL[0], ['plans.html', 'Lesson plans', 'plans'], ALL.find(([, , key]) => key === 'groups')];
+    // teachers: Today, Lesson plans, Calendar (their plans, groups and days off) and Groups (the ones they advise); signed out: Today
+    const TEACHER_LINKS = [ALL[0], ['plans.html', 'Lesson plans', 'plans'], ...ALL.filter(([, , key]) => key === 'calendar' || key === 'groups')];
     const links = isTeacher(user) ? TEACHER_LINKS : user ? ALL : ALL.filter(([, , key]) => key === 'dashboard');
-    if (isTeacher(user)) TABS = ['dashboard', 'plans', 'groups'];
+    if (isTeacher(user)) TABS = ['dashboard', 'plans', 'calendar', 'groups'];
     add(wide, links.map(([href, label, key]) => h('a', { href, ...current(key) }, label)));
     if (user) {
       add(auth,

@@ -530,7 +530,7 @@ const step = (m) => console.log('•', m);
   // ---------------------------------------------------------------- a teacher
   const tea = await newUser('teacher', { sub: 'teach-1', email: 'wienke@school.test', given_name: 'Jason', family_name: 'Wienke' });
   await signIn(tea, null, 'teacher');
-  assert.deepEqual(await tea.page.locator('.nav-wide a').allInnerTexts(), ['Today', 'Lesson plans', 'Groups']);
+  assert.deepEqual(await tea.page.locator('.nav-wide a').allInnerTexts(), ['Today', 'Lesson plans', 'Calendar', 'Groups']);
   // a new teacher account waits for an admin before it can write lesson plans
   await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#day-head #teacher-waiting');
   assert.match(await text(tea.page, '#teacher-waiting'), /An MHS Today admin \(the people who run the site\) checks[\s\S]*nothing else you need to do[\s\S]*Send the admins a note/, 'who approves and what happens next');
@@ -637,13 +637,32 @@ const step = (m) => console.log('•', m);
   await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#schedule-body tr');
   assert.equal(await tea.page.locator('#advisor-invites').count(), 0, 'gone once accepted');
   step('teacher: an advisor invitation shows on Today and is accepted from Groups');
+  // a calendar of their own: their plans, their groups, days off (not the students' kinds)
+  await tea.page.goto(base + '/calendar.html'); await tea.page.waitForSelector('.cal-cell');
+  assert.match(tea.page.url(), /calendar\.html$/, 'teachers stay on the Calendar page');
+  assert.deepEqual(await tea.page.locator('#cal-filters button').allInnerTexts(), ['My lesson plans', 'My groups', 'Days off']);
+  assert.match(await text(tea.page, '#cal-grid'), /Machine Tool I: Lathe safety quiz/);
+  assert.match(await text(tea.page, '#cal-intro'), /Your lesson plans, the events of the groups you advise/);
+  step('teacher: Calendar page with their own plans, groups and days off');
+  // the teacher's advisory gets a plan box on advisory days, and their advisory students see it
+  await call(tea, 'PUT', '/api/classes', { red: { name: 'Machine Tool I' }, advisory: { name: 'Advisory' } });
+  await tea.page.goto(base + '/plans.html?date=2026-09-30');
+  const advBox = tea.page.locator('.plan-day[aria-label="Wednesday, September 30"] textarea[aria-label^="Advisory"]');
+  await advBox.waitFor();
+  assert.match(await text(tea.page, '.plan-day[aria-label="Wednesday, September 30"]'), /Hour 2 · Machine Tool I[\s\S]*Advisory[\s\S]*10:36 AM – 11:06 AM/, 'in time order, with its time');
+  assert.equal(await tea.page.locator('.plan-day[aria-label="Thursday, October 1"] textarea[aria-label^="Advisory"]').count(), 0, 'only on advisory days');
+  await advBox.fill('College application talk');
+  await tea.page.locator('.plan-day[aria-label="Wednesday, September 30"] .plan-state:has-text("Saved ✓")').last().waitFor();
+  await call(mo, 'PUT', '/api/classes', { red: { name: 'Machine Tool 1', teacher: 'Mr. Wienke' }, advisory: { name: 'Advisory', teacher: 'Wienke' } });
+  assert.ok((await call(mo, 'GET', '/api/plans?from=2026-09-28&to=2026-10-02')).some((x) => x.block === 'advisory' && x.text === 'College application talk'), 'the advisory student sees it');
+  step('teacher: Advisory planned on advisory days, seen by their advisory students');
   // phone: the reach badge and the plan links are big enough to tap, and the links are small text
   await tea.page.setViewportSize({ width: 390, height: 844 });
   await tea.page.goto(base + '/plans.html?view=week'); await tea.page.waitForSelector('.reach-badge');
   assert.ok((await tea.page.locator('.reach-badge').first().boundingBox()).height >= 24, 'reach badge at least 24 px tall');
   await tea.page.click('#range-next'); await tea.page.waitForSelector('.plan-day textarea');
   await tea.page.click('#range-next'); await tea.page.waitForSelector('.plan-day[aria-label="Wednesday, October 14"] textarea');
-  const copyLink = tea.page.locator('.plan-day[aria-label="Wednesday, October 14"] button:has-text("Copy from last class")');
+  const copyLink = tea.page.locator('.plan-day[aria-label="Wednesday, October 14"] button:has-text("Copy from last class")').first();
   assert.ok((await copyLink.boundingBox()).height >= 24);
   assert.equal(await copyLink.evaluate((el) => getComputedStyle(el).fontSize), '14px');
   await tea.page.setViewportSize({ width: 1100, height: 900 });

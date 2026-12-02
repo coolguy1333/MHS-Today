@@ -102,7 +102,8 @@
       return [
         h('div', null, h('strong', null, cls.name), cls.room ? ` · Rm ${cls.room}` : null),
         cls.teacher ? h('div', { class: 'small muted' }, cls.teacher) : null,
-        buddies.length ? h('div', { class: 'with' }, `With ${listNames(buddies)}`) : null
+        buddies.length ? h('div', { class: 'with' }, `With ${listNames(buddies)}`) : null,
+        planLine('advisory', m) // the advisory teacher's plan for it
       ];
     }
     const block = blockInfo(blockFor(m.view.dayLetter, p.hour));
