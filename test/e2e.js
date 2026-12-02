@@ -714,6 +714,18 @@ const step = (m) => console.log('•', m);
   await tea.page.waitForSelector('#cal-body button:has-text("Get my calendar links")');
   assert.ok(asked.some((m) => /Turn off your calendar links\?/.test(m)), 'Turn off asks first');
   step('teacher on a phone: 24 px reach badge and plan links; Turn off calendar links asks first');
+  // a second Wienke: class names must now match; the one-click rename says plainly what it does
+  const amy = await newUser('amy', { sub: 'teach-2', email: 'awienke@school.test', given_name: 'Amy', family_name: 'Wienke' });
+  await signIn(amy, null, 'teacher');
+  await call(admin, 'PUT', `/api/admin/users/${(await call(amy, 'GET', '/api/me')).user.id}`, { teacherApproved: true });
+  await call(amy, 'PUT', '/api/classes', { red: { name: 'Art' } });
+  await tea.page.goto(base + '/plans.html?view=class&class=red'); await tea.page.waitForSelector('.reach-panel');
+  assert.match(await text(tea.page, '.reach-panel'), /Another teacher on MHS Today is also named Wienke[\s\S]*1 student with Wienke for Red calls it "Machine Tool 1"/);
+  await tea.page.click('.reach-panel button:has-text("Rename my class to")');
+  await tea.page.waitForFunction(() => /Machine Tool 1/.test(document.querySelector('.plan-class-btn.on').textContent));
+  assert.ok(asked.some((m) => /The student who calls it "Machine Tool 1" will then see your plans/.test(m)), 'one student: "calls"');
+  assert.match(await text(tea.page, '.reach-panel'), /1 student has you for Red on MHS Today and sees these plans/);
+  step('lesson plans: shared last name, one-click rename with a clear confirm');
 
   // ---------------------------------------------------------------- look & feel: dark mode + keyboard
   const dark = await newUser('dark', { sub: 's1', email: 'ann@school.test', given_name: 'Ann', family_name: 'Lee' }, { colorScheme: 'dark' });
