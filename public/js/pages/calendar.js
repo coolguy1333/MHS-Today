@@ -4,9 +4,15 @@
 // lists it below. "Add to Google Calendar" subscribes Google to your private calendar link.
 (async function () {
   renderNav('calendar');
-  await requireLogin();
+  const me = await requireLogin();
   const { addDays, dayInfo } = MHSCalendar;
-  const KINDS = [['event', 'Events'], ['group', 'My groups'], ['classwork', 'Tests & assignments'], ['todo', 'My to-dos'], ['plan', 'Lesson plans'], ['study', 'Study'], ['off', 'Days off']];
+  // teachers: their own lesson plans, the groups they advise, and days off (nothing else is theirs)
+  const KINDS = isTeacher(me) ? [['plan', 'My lesson plans'], ['group', 'My groups'], ['off', 'Days off']]
+    : [['event', 'Events'], ['group', 'My groups'], ['classwork', 'Tests & assignments'], ['todo', 'My to-dos'], ['plan', 'Lesson plans'], ['study', 'Study'], ['off', 'Days off']];
+  if (isTeacher(me)) {
+    fill($('cal-intro'), 'Your lesson plans, the events of the groups you advise, and days off, with each day\'s letter. ',
+      h('a', { href: 'plans.html' }, 'Write or change plans'), ' on Lesson plans.');
+  }
   const shown = new Set(KINDS.map(([k]) => k));
   let info, items = [], month = null, picked = null;
 

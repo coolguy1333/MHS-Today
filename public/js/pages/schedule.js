@@ -155,7 +155,7 @@
   }
   if (teacher) {
     fill($('classes-intro'), 'Type each class you teach next to the color block it meets in; the day letter decides which hour that is. Leave prep periods blank. ',
-      'Students see your lesson plans when they list you as the teacher of the same color, however they spell the class.');
+      'Students see your lesson plans when they list you as the teacher of the same color (if another teacher shares your last name, their class name has to match yours too).');
     $('classes-intro').after(h('p', { id: 'teacher-next', hidden: true }, h('a', { class: 'btn small', href: 'plans.html' }, 'Next: write lesson plans →')));
     teacherNext();
   }
