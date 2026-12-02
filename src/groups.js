@@ -40,13 +40,17 @@ module.exports = function groups(app) {
 
   // ---------- groups ----------
   const findGroup = (id) => state.groups.find((g) => g.id === id) || null;
-  const roleIn = (g, user) => (user && hasOwn(g.members, user.id) ? g.members[user.id] : null);
+  // A teacher an admin set back to waiting for approval keeps their place in the group's list (so
+  // approving them again restores it) but has no role in the meantime: no members, board, events or
+  // notifications, and no say over the group.
+  const onHold = (id) => { const u = getUser(id); return !!u && isTeacher(u) && !approvedTeacher(u); };
+  const roleIn = (g, user) => (user && hasOwn(g.members, user.id) && !onHold(user.id) ? g.members[user.id] : null);
   // Roles: 'member', 'leader' (students who run it) and 'advisor' (a staff advisor: same powers as a
   // leader, but only admins can make or unmake one).
   const MANAGERS = ['leader', 'advisor'];
   const isLeader = (g, user) => MANAGERS.includes(roleIn(g, user));
   const canManage = (g, user) => isLeader(g, user) || isAdmin(user);
-  const leaders = (g) => Object.keys(g.members).filter((id) => MANAGERS.includes(g.members[id]));
+  const leaders = (g) => Object.keys(g.members).filter((id) => MANAGERS.includes(g.members[id]) && !onHold(id));
   // Teachers join only as advisors, when a group's leaders invite them (advisorInvites: teacher ids).
   const invitedTo = (g, user) => !!user && g.advisorInvites.includes(user.id);
   // Students see every approved group; a pending one only its members and admins. Teachers see only
@@ -321,7 +325,7 @@ module.exports = function groups(app) {
     }
     db.save();
     if (announcement) {
-      notify(Object.keys(g.members).filter((id) => id !== user.id), 'groups',
+      notify(Object.keys(g.members).filter((id) => id !== user.id && !onHold(id)), 'groups',
         { title: `${g.name}: announcement`, body: text.slice(0, 180), url: `/group.html?id=${g.id}` });
     }
     return boardView(g, user);
