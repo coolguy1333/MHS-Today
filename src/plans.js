@@ -124,9 +124,16 @@ module.exports = function plans(app) {
   });
 
   return {
-    calendarItems: (user) => { const counts = lastNameCounts(); return state.plans.filter((p) => p.date >= cal.addDays(today(), -14) && visible(user, p, counts)).map((p) => ({
-      uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, title: `${p.name}: ${p.text.split('\n')[0].slice(0, 80)}`, description: p.text
-    })); },
+    // at the class's time that day (src/icalendar.js finds it from the block); students see whose plan it is
+    calendarItems: (user) => { const counts = lastNameCounts(); return state.plans.filter((p) => p.date >= cal.addDays(today(), -14) && visible(user, p, counts)).map((p) => {
+      const first = Array.from(p.text.split('\n')[0]);
+      const t = getUser(p.by);
+      return {
+        uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, block: p.block, modified: p.updated,
+        title: `${p.name}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
+        description: isTeacher(user) ? p.text : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${p.text}`
+      };
+    }); },
     userData: (user) => ({ lessonPlans: state.plans.filter((p) => p.by === user.id).map((p) => ({ date: p.date, class: p.name, text: p.text })) }),
     status: () => ({ plans: state.plans.length }),
     exportData: () => ({ plans: state.plans }),

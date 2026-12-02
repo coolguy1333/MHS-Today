@@ -95,7 +95,7 @@ module.exports = function classEvents(app) {
     // for the evening-before reminder: what's due on `date` in `user`'s classes
     classEventsDueOn: (user, date) => state.classEvents.filter((i) => i.due === date && shows(user, i)).map((i) => `${KIND_LABEL[i.kind]}: ${i.title} (${i.name})`),
     calendarItems: (user) => state.classEvents.filter((i) => i.due >= today() && shows(user, i))
-      .map((i) => ({ uid: `cw-${i.id}`, kind: 'classwork', date: i.due, time: null, title: `${KIND_LABEL[i.kind]}: ${i.title} (${i.name})`, description: i.notes })),
+      .map((i) => ({ uid: `cw-${i.id}`, kind: 'classwork', date: i.due, time: null, block: blockIn(user, i), modified: i.edited || i.created, title: `${KIND_LABEL[i.kind]}: ${i.title} (${i.name})`, description: i.notes })),
     userData: (user) => ({ classEventsPosted: state.classEvents.filter((i) => i.by === user.id).map((i) => ({ kind: i.kind, title: i.title, due: i.due, class: i.name, notes: i.notes })) }),
     status: () => ({ classEvents: state.classEvents.length }),
     exportData: () => ({ classEvents: state.classEvents }),

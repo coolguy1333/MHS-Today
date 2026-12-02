@@ -80,8 +80,9 @@ module.exports = function study(app) {
   return {
     // for reminders (src/push.js): sessions starting soon, with who is going
     studySessions: () => state.studySessions,
-    calendarItems: (user) => state.studySessions.filter((s) => s.going.includes(user.id)).map((s) => ({
-      uid: `study-${s.id}`, kind: 'study', date: s.date, time: s.time || null, title: `Study: ${s.title} (${s.name})`, description: s.notes, location: s.place
+    // the ones you're going to, while you can see them (still in the class, not hidden by reports)
+    calendarItems: (user) => state.studySessions.filter((s) => s.going.includes(user.id) && blockOf(user, s) && reports.visible('study', s.id, s.by, user)).map((s) => ({
+      uid: `study-${s.id}`, kind: 'study', date: s.date, time: s.time || null, modified: s.created, title: `Study: ${s.title} (${s.name})`, description: s.notes, location: s.place
     })),
     status: () => ({ studySessions: state.studySessions.length }),
     exportData: () => ({ studySessions: state.studySessions }),
