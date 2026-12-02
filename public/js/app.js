@@ -183,7 +183,7 @@ function renderNav(active) {
     if (user) {
       add(auth,
         user.admin ? h('a', { href: 'admin.html', class: 'nav-admin' + (active === 'admin' ? ' active' : '') }, 'Admin') : null,
-        h('a', { href: 'account.html', class: 'nav-me' + (active === 'account' ? ' active' : ''), 'aria-label': `Your profile (${user.name})` }, avatarEl(user, 22), h('span', { class: 'nav-name' }, user.name)),
+        h('a', { href: 'account.html', class: 'nav-me' + (active === 'account' ? ' active' : ''), 'aria-label': `${user.name}, your profile` }, avatarEl(user, 22), h('span', { class: 'nav-name' }, user.name)),
         h('button', { class: 'linklike nav-signout', type: 'button', onclick: signOut }, 'Sign out'));
     } else {
       add(auth, h('a', { href: 'login.html', class: 'nav-signin' + (active === 'login' ? ' active' : '') }, 'Sign in'));
@@ -594,10 +594,12 @@ function avatarEl(person, size = 32) {
     return h('img', { class: 'avatar photo', src: person.photo, alt: '', width: String(size), height: String(size), loading: 'lazy', style: { width: `${size}px`, height: `${size}px` } });
   }
   const a = MHSAvatars.clean(person && person.avatar);
+  // the initials or emoji are drawn by CSS (data-glyph), so they never become part of a link's or
+  // button's text: the name next to it is what's read and matched (WCAG 2.5.3)
   return h('span', {
-    class: 'avatar', 'aria-hidden': 'true',
+    class: 'avatar', 'aria-hidden': 'true', 'data-glyph': a.emoji || MHSAvatars.initials(person && person.name),
     style: { background: MHSAvatars.COLORS[a.color], width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * (a.emoji ? 0.55 : 0.4))}px` }
-  }, a.emoji || MHSAvatars.initials(person && person.name));
+  });
 }
 const gradeText = (g) => (g ? `${g}th grade` : null);
 // A friend's profile in a pop-up: avatar, name, pronouns, grade, bio, interests.

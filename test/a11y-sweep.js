@@ -1,0 +1,144 @@
+'use strict';
+// Part of test/e2e.js: every page as every kind of person, on a phone (390 px) and a desktop (1280 px),
+// in light and dark. Fails on serious or critical axe violations, pages wider than the screen, tap targets
+// smaller than 24 x 24 px (WCAG 2.5.8, with its inline-link and spacing exceptions) and console errors.
+// The people and data come from test/seed.js (the same made-up school as `npm run demo`).
+const { loadConfig } = require('../src/config');
+const { createApp } = require('../src/app');
+const cal = require('../public/js/calendar.js');
+const { seed, DOMAIN } = require('./seed');
+const { freePort } = require('./helpers');
+
+const PAGES = ['/', '/simple.html', '/schedule.html', '/classwork.html', '/calendar.html', '/events.html', '/groups.html',
+  '/group.html?id=GROUP', '/friends.html', '/lunch.html', '/links.html', '/plans.html', '/account.html', '/feedback.html',
+  '/about.html', '/terms.html', '/admin.html', '/login.html', '/offline.html', '/no-such-page'];
+const ROLES = ['signedout', 'newstudent', 'student', 'verified', 'leader', 'pending', 'teacher', 'teacher2', 'admin', 'owner', 'senior'];
+const SIZES = [{ name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true }, { name: 'desktop', width: 1280, height: 900 }];
+const SCHEMES = ['light', 'dark'];
+// Resource errors the pages expect (signed-out API calls, the 404 page itself, rate limits).
+const EXPECTED = /Failed to load resource: the server responded with a status of (401|403|404|429)/;
+
+// In the page: tap targets under 24 x 24 px that don't qualify for an exception.
+function smallTargets() {
+  const SEL = 'a[href], button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=link], [role=tab], [tabindex]:not([tabindex="-1"])';
+  const shown = (el) => {
+    const s = getComputedStyle(el);
+    if (s.visibility === 'hidden' || s.display === 'none' || Number(s.opacity) === 0) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 1 || r.height < 1) return false;
+    if (r.bottom < 0 || r.right < 0 || r.left > document.documentElement.scrollWidth) return false; // skip links waiting off screen
+    return !el.closest('[hidden], details:not([open]) > :not(summary), [inert]');
+  };
+  const els = [...document.querySelectorAll(SEL)].filter(shown);
+  // a control inside its label: the label is what you tap
+  const area = (el) => {
+    const label = el.closest('label');
+    return (label && /^(INPUT|SELECT)$/.test(el.tagName) ? label : el).getBoundingClientRect();
+  };
+  const inline = (el) => {
+    if (el.tagName !== 'A' || getComputedStyle(el).display !== 'inline') return false;
+    const block = el.parentElement && el.parentElement.closest('p, li, td, dd, small, span, label, figcaption, .muted, .hint');
+    return !!block && block.textContent.replace(el.textContent, '').trim().length > 0; // a link inside a sentence
+  };
+  const rects = els.map((el) => ({ el, r: area(el) }));
+  const small = rects.filter(({ el, r }) => (r.width < 23.5 || r.height < 23.5) && !inline(el));
+  const out = [];
+  for (const t of small) {
+    // spacing exception: a 24 px circle on its center touches no other target (or another small one's circle)
+    const cx = t.r.left + t.r.width / 2; const cy = t.r.top + t.r.height / 2;
+    const clash = rects.some((o) => {
+      if (o === t || o.el.contains(t.el) || t.el.contains(o.el)) return false;
+      const isSmall = small.includes(o);
+      if (isSmall) {
+        const ox = o.r.left + o.r.width / 2; const oy = o.r.top + o.r.height / 2;
+        return Math.hypot(cx - ox, cy - oy) < 24;
+      }
+      const nx = Math.max(o.r.left, Math.min(cx, o.r.right)); const ny = Math.max(o.r.top, Math.min(cy, o.r.bottom));
+      return Math.hypot(cx - nx, cy - ny) < 12;
+    });
+    if (clash) {
+      const name = (t.el.getAttribute('aria-label') || t.el.textContent || t.el.id || t.el.tagName).trim().replace(/\s+/g, ' ').slice(0, 40);
+      out.push(`${t.el.tagName.toLowerCase()}${t.el.id ? '#' + t.el.id : ''} "${name}" ${Math.round(t.r.width)}x${Math.round(t.r.height)}`);
+    }
+  }
+  return out;
+}
+
+async function sweep({ browser, mock, step }) {
+  let AxeBuilder;
+  try { AxeBuilder = require('@axe-core/playwright').default; } catch {
+    return ['@axe-core/playwright is not installed: npm i --no-save playwright @axe-core/playwright'];
+  }
+  const port = await freePort();
+  const base = `http://127.0.0.1:${port}`;
+  const os = require('node:os'); const fs = require('node:fs'); const path = require('node:path');
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mhs-a11y-'));
+  const config = loadConfig({ PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: base, ADMIN_EMAILS: `owner@${DOMAIN}`, ALLOWED_DOMAINS: DOMAIN, EVENT_POSTING: 'verified' });
+  mock.configure(config);
+  const app = createApp(config, { log: () => {} });
+  await app.listen();
+  const failures = [];
+  try {
+    const { byKey } = await seed({ app, mock, base, today: cal.schoolNow(config.tz).date });
+    const groupId = app.state.groups.find((g) => g.name === 'Chess Club').id;
+    // the mock signs in whoever mock.identity is when /auth/google is opened: one sign-in at a time
+    let lock = Promise.resolve();
+    const signIn = (page, key) => {
+      const run = lock.then(async () => {
+        mock.identity = { ...byKey[key].identity };
+        await page.goto(`${base}/auth/google`);
+        await page.waitForLoadState('networkidle');
+      });
+      lock = run.catch(() => {});
+      return run;
+    };
+    const combos = [];
+    for (const role of ROLES) for (const size of SIZES) for (const scheme of SCHEMES) combos.push({ role, size, scheme });
+    let checked = 0;
+    async function runCombo({ role, size, scheme }) {
+      const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: !!size.isMobile, hasTouch: !!size.hasTouch, colorScheme: scheme });
+      const page = await context.newPage();
+      const where = (p) => `[${role} ${size.width} ${scheme}] ${p}`;
+      let current = '';
+      page.on('pageerror', (e) => failures.push(`${where(current)} pageerror: ${e.message}`));
+      page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) failures.push(`${where(current)} console.error: ${m.text().slice(0, 200)}`); });
+      page.on('dialog', (d) => d.dismiss());
+      try {
+        if (role !== 'signedout') await signIn(page, role);
+        const seen = new Set();
+        for (const p of PAGES) {
+          current = p.replace('GROUP', groupId);
+          await page.goto(base + current);
+          await page.waitForLoadState('networkidle');
+          await page.waitForTimeout(150); // let the page draw what it fetched
+          const landed = new URL(page.url());
+          const key = landed.pathname + landed.search;
+          if (seen.has(key)) continue; // redirected to a page already checked (signed out -> login)
+          seen.add(key);
+          current = key;
+          const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa']).analyze();
+          for (const v of axe.violations.filter((x) => ['serious', 'critical'].includes(x.impact))) {
+            const c = v.id === 'color-contrast' && v.nodes[0].any[0] && v.nodes[0].any[0].data;
+            const detail = c ? ` (${c.fgColor} on ${c.bgColor} = ${c.contrastRatio}:1, needs ${c.expectedContrastRatio})` : '';
+            failures.push(`${where(key)} axe ${v.impact} ${v.id}: ${v.nodes.slice(0, 3).map((n) => n.target.join(' ')).join(' | ')}${detail}`);
+          }
+          const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+          if (over > 1) failures.push(`${where(key)} page is ${over}px wider than the screen`);
+          for (const t of await page.evaluate(smallTargets)) failures.push(`${where(key)} tap target under 24x24: ${t}`);
+          checked++;
+        }
+      } catch (e) {
+        failures.push(`${where(current)} could not finish: ${e.message.split('\n')[0]}`);
+      } finally { await context.close(); }
+    }
+    const queue = combos.slice();
+    await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await runCombo(queue.shift()); }));
+    step(`accessibility sweep: ${checked} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark) with axe, overflow, tap targets and console`);
+  } finally {
+    await app.close();
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+  return [...new Set(failures)];
+}
+
+module.exports = { sweep, smallTargets, PAGES, ROLES };
