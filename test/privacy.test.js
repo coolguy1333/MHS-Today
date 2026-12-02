@@ -140,3 +140,22 @@ test('study sessions in the calendar feed: only while you\'re in that class, and
   await ben.put('/api/classes', { yellow: { name: 'Geometry', teacher: 'Ng' } });
   assert.doesNotMatch(await feed(ctx, ben), /Review night/, 'not in your class any more: gone, as in the app');
 });
+
+test('teacher last names with accents or apostrophes match only that name (plans never reach another teacher\'s students)', async () => {
+  const bell = require('../public/js/bellSchedule.js');
+  assert.equal(bell.teacherKey('Mrs. Juárez'), 'juarez');
+  assert.equal(bell.teacherKey("O'Brien, Pat"), 'obrien');
+  assert.notEqual(bell.teacherKey('Pérez'), bell.teacherKey('Juárez'));
+  const ctx = await startApp({ mock });
+  const t = await as(ctx, 5, { given_name: 'Rosa', family_name: 'Juárez' }, { role: 'teacher' });
+  await approve(ctx, t);
+  await t.put('/api/classes', { red: { name: 'Spanish 2' } });
+  await t.put('/api/plans', { block: 'red', date: day(1), text: 'Capítulo 3' });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const lee = await as(ctx, 2, { given_name: 'Lee' });
+  await kim.put('/api/classes', { red: { name: 'Art', teacher: 'Mr. Pérez' } }); // a different teacher
+  await lee.put('/api/classes', { red: { name: 'Spanish 2', teacher: 'Juarez' } }); // typed without the accent
+  assert.deepEqual((await kim.get('/api/plans')).data, [], 'Mr. Pérez\'s student sees nothing of Ms. Juárez');
+  assert.deepEqual((await lee.get('/api/plans')).data.map((p) => p.text), ['Capítulo 3']);
+  assert.equal((await t.get('/api/plans/reach')).data.classes.red.students, 1);
+});
