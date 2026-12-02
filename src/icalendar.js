@@ -69,7 +69,7 @@ module.exports = function icalendar(app) {
     if (!t) return it;
     const color = bell.blockInfo(it.block).label;
     const where = t.time ? `${color}, Hour ${t.hour} on Day ${t.letter}` : `${color} doesn't meet on Day ${t.letter}`;
-    return { ...it, ...(t.time ? { time: t.time, endTime: t.endTime } : {}), description: [where, it.description].filter(Boolean).join('\n\n') };
+    return { ...it, ...(t.time ? { time: t.time, endTime: t.endTime } : {}), where }; // `where` starts the feed's description
   }
   const itemsFor = (user, opts) => features.flatMap((f) => (f.calendarItems ? f.calendarItems(user, opts) : [])).map(withBlockTime);
 
@@ -186,7 +186,8 @@ module.exports = function icalendar(app) {
         lines.push(`DTSTART;VALUE=DATE:${ymd(it.date)}`, `DTEND;VALUE=DATE:${ymd(cal.addDays(last, 1))}`, 'TRANSP:TRANSPARENT');
       }
       lines.push(`SUMMARY:${esc(it.title)}`);
-      if (it.description) lines.push(`DESCRIPTION:${esc(it.description)}`);
+      const description = [it.where, it.description].filter(Boolean).join('\n\n');
+      if (description) lines.push(`DESCRIPTION:${esc(description)}`);
       if (it.location) lines.push(`LOCATION:${esc(it.location)}`);
       lines.push('END:VEVENT');
     }

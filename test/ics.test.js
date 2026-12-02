@@ -106,6 +106,7 @@ test('feeds: tests, lesson plans and to-dos are at their class\'s time that day 
   const items = (await kim.get('/api/me/calendar/items')).data.items;
   const it = items.find((i) => i.kind === 'plan' && i.date === mon && i.title.startsWith('English 10'));
   assert.deepEqual([it.time, it.endTime], ['08:37', '09:39']);
+  assert.equal(it.description, 'Lesson plan from Jason W.:\nPoetry unit: read pp. 40-52\nAnnotate two poems', 'the page shows the time itself; the block note is for calendar apps');
   assert.equal(items.find((i) => i.kind === 'plan' && i.title === 'English 11: Essay outline').time, null);
 });
 
