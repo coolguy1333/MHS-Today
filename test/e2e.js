@@ -541,7 +541,10 @@ const step = (m) => console.log('•', m);
   await tea.page.goto(base + '/schedule.html'); await tea.page.waitForSelector('[data-block="red"][data-field="name"]');
   assert.equal(await tea.page.locator('[data-field="teacher"], [data-field="room"], #import-card').count(), 0, 'class names only');
   await tea.page.fill('[data-block="red"][data-field="name"]', 'Machine Tool I');
+  assert.match(await text(tea.page, '#classes-intro'), /Leave prep periods blank[\s\S]*Students see your lesson plans/);
+  assert.equal(await tea.page.locator('#teacher-next').isVisible(), false, 'nothing to plan yet');
   await tea.page.click('#save-btn'); await tea.page.waitForSelector('.toast:has-text("Schedule saved")');
+  await tea.page.waitForSelector('#teacher-next a[href="plans.html"]', { state: 'visible' }); // the way on to Lesson plans
   await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#schedule-body tr');
   assert.match(await text(tea.page, '#schedule-body'), /Machine Tool I/);
   assert.equal(await tea.page.locator('#friends-card').isVisible(), false);

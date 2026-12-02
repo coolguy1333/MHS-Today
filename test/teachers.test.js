@@ -286,3 +286,10 @@ test('new teacher accounts wait for an admin: no lesson plans or advising until 
   assert.equal((await fake.me()).teacherPending, false);
   assert.equal((await waiting.me()).teacherPending, true, 'still waiting after a restore');
 });
+
+test('sign-up: picking "Teacher" says what a teacher account does and that an admin checks it first', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'public', 'terms.html'), 'utf8');
+  const hint = html.slice(html.indexOf('value="teacher"'), html.indexOf('</fieldset>', html.indexOf('value="teacher"')));
+  assert.match(hint, /lesson plans/);
+  assert.match(hint, /admin checks each new teacher account first/);
+});

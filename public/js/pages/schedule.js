@@ -146,7 +146,19 @@
     setDirty(false);
     renderGrid();
     toast('Schedule saved');
+    teacherNext();
   }));
+  // Teachers: what the boxes are for, and (once there are classes to plan) the way on to Lesson plans
+  function teacherNext() {
+    const el = $('teacher-next');
+    if (el) el.hidden = !(Object.keys(classes).some((k) => k !== ADVISORY) && !me.teacherPending);
+  }
+  if (teacher) {
+    fill($('classes-intro'), 'Type each class you teach next to the color block it meets in; the day letter decides which hour that is. Leave prep periods blank. ',
+      'Students see your lesson plans when they list you as the teacher of the same color, however they spell the class.');
+    $('classes-intro').after(h('p', { id: 'teacher-next', hidden: true }, h('a', { class: 'btn small', href: 'plans.html' }, 'Next: write lesson plans →')));
+    teacherNext();
+  }
 
   renderGrid();
   // Nothing saved yet: the Infinite Campus import is the quickest start
