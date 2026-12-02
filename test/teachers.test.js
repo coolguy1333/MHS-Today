@@ -326,13 +326,20 @@ test('lesson plans: a teacher can plan their advisory; their advisory students s
   await t.put('/api/classes', { red: { name: 'Machine Tool I' }, advisory: { name: 'Advisory' } });
   await kim.put('/api/classes', { advisory: { name: 'Advisory', teacher: 'Mr. Wienke', room: '119' } });
   await max.put('/api/classes', { advisory: { name: 'Advisory', teacher: 'Smith' } });
-  const day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  // an advisory day (a weekday soon), and a regular day after it
+  let day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  while ([0, 6].includes(new Date(`${day}T12:00:00Z`).getUTCDay())) day = cal.addDays(day, 1);
+  let regular = cal.addDays(day, 1);
+  while ([0, 6].includes(new Date(`${regular}T12:00:00Z`).getUTCDay())) regular = cal.addDays(regular, 1);
+  assert.equal((await (await owner(ctx)).put('/api/admin/calendar', { anchorDate: day, anchorLetter: 'A', types: { [day]: 'advisory' } })).status, 200);
   const p = await t.put('/api/plans', { block: 'advisory', date: day, text: 'College application talk' });
   assert.equal(p.status, 200);
   assert.equal(p.data.block, 'advisory');
+  assert.equal(p.data.meets, true, 'advisory meets on an advisory day');
+  assert.equal((await t.put('/api/plans', { block: 'advisory', date: regular, text: 'No advisory today' })).data.meets, false, 'not on a regular day');
   assert.deepEqual((await kim.get('/api/plans')).data.map((x) => [x.block, x.text]), [['advisory', 'College application talk']]);
   assert.deepEqual((await max.get('/api/plans')).data, [], "another teacher's advisory");
-  assert.ok((await kim.get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'plan' && i.title === 'Advisory: College application talk'));
+  assert.ok((await kim.get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'plan' && i.title === 'Plan · Advisory: College application talk'));
   assert.equal((await t.get('/api/plans/reach')).data.classes.advisory.students, 1);
   // only their own advisory
   const t2 = await teacher(ctx, 6, { family_name: 'Ortiz' });
