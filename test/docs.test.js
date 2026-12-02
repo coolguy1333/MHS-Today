@@ -58,7 +58,9 @@ function checkLocal(from, target, problems) {
   if (!fs.existsSync(abs)) { problems.push(`${from}: ${target} (no ${rel})`); return; }
   if (hash && abs.endsWith('.html')) {
     const html = fs.readFileSync(abs, 'utf8');
-    if (!anchors(html).has(hash)) problems.push(`${from}: ${target} (no #${hash} in ${path.basename(abs)})`);
+    const script = path.join(R, 'public/js/pages', path.basename(abs).replace('.html', '.js'));
+    const drawn = fs.existsSync(script) ? [...fs.readFileSync(script, 'utf8').matchAll(/\bid: [^,}]*?'([\w-]+)'/g)].map((m) => m[1]) : []; // ids the page script draws
+    if (!anchors(html).has(hash) && !drawn.includes(hash)) problems.push(`${from}: ${target} (no #${hash} in ${path.basename(abs)})`);
   }
 }
 
@@ -70,7 +72,14 @@ test('links in README.md, DOCS.md and the pages lead somewhere', () => {
     for (const m of md.matchAll(/`([a-z]+\.html#[a-z-]+)`/g)) checkLocal(f, `public/${m[1]}`, problems);
   }
   for (const page of PAGES) for (const l of htmlLinks(read(`public/${page}`))) checkLocal(`public/${page}`, l, problems);
+  // links the page scripts draw: h('a', { href: 'page.html#anchor' })
+  for (const js of fs.readdirSync(path.join(R, 'public/js/pages'))) {
+    for (const m of read(`public/js/pages/${js}`).matchAll(/href: '([a-z]+\.html(?:#[\w-]+)?)'/g)) checkLocal(`public/${js}`, m[1], problems);
+  }
   assert.deepEqual(problems, []);
+  // the help is one tap away wherever the calendar links are handed out
+  assert.match(read('public/account.html'), /href="about\.html#calendar-links"/);
+  assert.match(read('public/js/pages/calendar.js'), /href: 'about\.html#calendar-links'/);
 });
 
 test('the About page has the teacher guide and says which calendar link to use', () => {
