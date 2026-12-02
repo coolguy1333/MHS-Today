@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.1.0](https://github.com/coolguy1333/MHS-Today/compare/v2.0.1...v2.1.0) (2026-12-02)
+
+
+### Features
+
+* accessibility sweep of every page and role in the browser test ([827f2c1](https://github.com/coolguy1333/MHS-Today/commit/827f2c12e06cbedc67c5915d159c8630bcc40e68))
+* health check reports the running version ([3e2cf75](https://github.com/coolguy1333/MHS-Today/commit/3e2cf75c4291c230174865ed0269194e3672861d))
+* seeded local demo with npm run demo ([2aac31a](https://github.com/coolguy1333/MHS-Today/commit/2aac31ac0ff541bd81cadb5db19e0e184457f14e))
+* version in the health check, a seeded demo and an accessibility sweep ([84f7588](https://github.com/coolguy1333/MHS-Today/commit/84f7588c71c0bdfd801f5bd018b13fbd27e304f2))
+
+
+### Bug Fixes
+
+* contrast, tap targets and spoken names the sweep found ([9db6421](https://github.com/coolguy1333/MHS-Today/commit/9db64213aa0b6258d5ae2c953cb447d004d5e7ab))
+
 ## [2.0.1](https://github.com/coolguy1333/MHS-Today/compare/v2.0.0...v2.0.1) (2026-11-30)
 
 
