@@ -39,6 +39,11 @@
     if (S.me && S.me.teacherPending) {
       notes.push(h('p', { class: 'notice' }, 'Your teacher account is waiting for an MHS Today admin to approve it. Until then you can see the schedule and your classes; lesson plans and advising groups open once you\'re approved.'));
     }
+    if (S.invites && S.invites.length) { // a teacher asked to advise a group: say so where they'll see it
+      const names = S.invites.map((g) => g.name);
+      notes.push(h('p', { class: 'notice', id: 'advisor-invites' }, `${listNames(names)} asked you to be ${names.length === 1 ? 'its' : 'their'} advisor. `,
+        h('a', { href: 'groups.html' }, names.length === 1 ? 'See the invitation' : 'See the invitations')));
+    }
     if (S.me && S.me.unreadFeedback) {
       notes.push(h('p', { class: 'notice' }, 'We answered your feedback. ', h('a', { href: 'feedback.html' }, 'See the reply')));
     }
@@ -382,7 +387,9 @@
       let classes = {}, friends = [], tasks = null, classItems = [], plans = [], todos = [];
       const now = schoolClock(info).date;
       const planRange = `/api/plans?from=${MHSCalendar.addDays(now, -3)}&to=${MHSCalendar.addDays(now, 21)}`; // teachers' lesson plans
-      if (isTeacher(me.user)) [classes, plans] = await Promise.all([api('GET', '/api/classes'), api('GET', planRange)]); // teachers: their own classes and plans; no friends, events or assignments
+      let groups = [];
+      // teachers: their own classes and plans, and groups asking them to advise; no friends, events or assignments
+      if (isTeacher(me.user)) [classes, plans, groups] = await Promise.all([api('GET', '/api/classes'), api('GET', planRange), me.user.teacherPending ? [] : api('GET', '/api/groups').catch(() => [])]);
       else if (me.user) {
         // Google Tasks can be slow or unreachable; the rest of the page doesn't wait on it failing
         const [c, f, t, ci, pl, td] = await Promise.all([api('GET', '/api/classes'), api('GET', '/api/friends'),
@@ -391,11 +398,12 @@
         classes = c; friends = f.friends; tasks = t; classItems = ci; plans = pl; todos = td;
       }
       S.info = info; // always keep the newest clock offset
-      const key = JSON.stringify([info.calendar, events, classes, friends, tasks, classItems, plans, todos, notices, me.user && me.user.admin]);
+      const invites = groups.filter((g) => g.myRole === 'invited').map((g) => ({ id: g.id, name: g.name }));
+      const key = JSON.stringify([info.calendar, events, classes, friends, tasks, classItems, plans, todos, notices, invites, me.user && me.user.admin]);
       $('load-error').hidden = true;
       if (key === S.key) return; // nothing changed: leave the page (and keyboard focus) alone
       S.key = key;
-      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) ? [] : events, tasks, classItems, plans, todos, notices });
+      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) ? [] : events, tasks, classItems, plans, todos, notices, invites });
       document.body.classList.toggle('teacher', isTeacher(me.user));
       S.lastDate = schoolClock(info).date;
       renderAll();
