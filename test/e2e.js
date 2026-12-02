@@ -412,6 +412,26 @@ const step = (m) => console.log('•', m);
   assert.equal(await sp.locator('#profile-tabs a.active').innerText(), 'My classes');
   step('profile: sections (My classes is part of it); rename shows in the nav; privacy switch hides the schedule from friends');
 
+  // ---------------------------------------------------------------- calendar links: one calendar OR the parts, never both
+  await sp.goto(base + '/account.html#alerts'); await sp.waitForSelector('#cal-body button');
+  await sp.click('#cal-body button:has-text("Get my calendar links")');
+  await sp.waitForSelector('#cal-body .cal-link-row[data-part="events"]');
+  const calText = await text(sp, '#cal-body');
+  assert.match(calText, /Option 1: one calendar with everything/);
+  assert.match(calText, /Option 2: separate calendars instead.*but not together with option 1, or everything shows up twice/s);
+  assert.deepEqual(await sp.locator('#cal-body .cal-link-row').evaluateAll((rows) => rows.map((r) => r.dataset.part)), ['all', 'school', 'classes', 'events']);
+  assert.match(await text(sp, '#cal-body .cal-link-row[data-part="classes"]'), /Tests, quizzes and assignments for your classes/, 'what each calendar holds, from the server');
+  const gHref = await sp.getAttribute('#cal-body .cal-link-row[data-part="classes"] a:has-text("Google")', 'href');
+  assert.match(gHref, /^https:\/\/calendar\.google\.com\/calendar\/r\?cid=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fcal%2F[0-9a-f]{48}-classes\.ics$/, 'Google gets the link itself, encoded');
+  const feedRes = await sp.request.get(decodeURIComponent(gHref.split('cid=')[1]));
+  assert.equal(feedRes.status(), 200);
+  assert.deepEqual(require('./icscheck').checkIcs(await feedRes.text()), [], 'the classes calendar is valid iCalendar');
+  await sp.goto(base + '/calendar.html'); await sp.waitForSelector('#google-cal');
+  await sp.click('#google-cal'); await sp.waitForSelector('dialog[open] .cal-link-row[data-part="events"]');
+  assert.match(await text(sp, 'dialog[open]'), /Option 2: .*not together with option 1/s);
+  await sp.click('dialog[open] button[aria-label="Close"]');
+  step('calendar links: one calendar or separate ones (not both), what each holds, Google link and a valid feed');
+
   // ---------------------------------------------------------------- a profile photo: shrunk in the page, approved by an admin
   await sp.goto(base + '/account.html'); await sp.waitForSelector('#photo-status');
   await sp.setInputFiles('#photo-file', path.join(R, 'public', 'app-icon-512.png'));
