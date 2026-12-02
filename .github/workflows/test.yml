@@ -16,13 +16,14 @@ jobs:
       - run: for f in server.js src/*.js public/sw.js public/js/*.js public/js/pages/*.js test/*.js; do node --check "$f" || exit 1; done
       - run: npm test
   browser:
-    # the real pages in Chromium against the real server (test/e2e.js)
+    # the real pages in Chromium against the real server (test/e2e.js), then every page as every kind of
+    # person, phone and desktop, light and dark, checked with axe (test/a11y-sweep.js)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save playwright
+      - run: npm install --no-save playwright @axe-core/playwright
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
