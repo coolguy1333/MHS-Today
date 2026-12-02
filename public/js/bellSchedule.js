@@ -205,9 +205,17 @@
     const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
     return schedule.periods.find((p) => p.hour === hour) || null;
   }
+  // Can we tell which classes meet that school day? Not before the day letters are set, nor on a custom
+  // schedule whose periods aren't linked to any hour (an admin who only typed the times).
+  function classHoursKnown(info, customTypes) {
+    const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
+    if (!info || !info.schoolDay || !own(ROTATION, info.dayLetter)) return false;
+    const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
+    return schedule.periods.some((p) => Number.isInteger(p.hour));
+  }
 
   const api = {
-    blockPeriod,
+    blockPeriod, classHoursKnown,
     SCHEDULES, ADVISORY, classAt, timeToMinutes, minutesToTime, formatTime, getCurrentPeriod, useCustom, scheduleName,
     BLOCKS, BLOCK_KEYS, ROTATION, blockInfo, blockFor, meetings,
     LUNCH_HOUR, LUNCH_BLOCKS, LUNCH_NAMES, LUNCHES, lunchFor, lunchTimes, atLunch, sameClass, teacherKey, outOfSchool

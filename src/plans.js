@@ -29,12 +29,12 @@ module.exports = function plans(app) {
     return norm(c.name) === norm(name) || (counts.get(k) || 0) <= 1;
   }
   // Does the plan's class meet that day? { meets, period }: not on a day off (also one added after the
-  // plan was written) or a day letter that skips that color. Before an admin sets the day letters
-  // nobody can tell, so it counts as meeting (with no period).
+  // plan was written) or a day letter that skips that color. Before an admin sets the day letters (or on a custom
+  // schedule with no hours) nobody can tell, so it counts as meeting (with no period).
   function meeting(p) {
     const info = cal.dayInfo(state.calendar, p.date);
     if (!info.schoolDay) return { meets: false, period: null };
-    if (!info.dayLetter) return { meets: true, period: null };
+    if (!bell.classHoursKnown(info, state.calendar.customTypes)) return { meets: true, period: null };
     const period = bell.blockPeriod(info, p.block, state.calendar.customTypes);
     return { meets: !!period, period };
   }

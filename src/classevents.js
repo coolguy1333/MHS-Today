@@ -5,7 +5,9 @@
 // on Today, in calendar feeds, and in the evening-before reminder. Reportable like everything else.
 const KINDS = ['test', 'quiz', 'assignment', 'project'];
 const MAX_ITEMS = 3000;
-const KEEP_DAYS = 1; // gone once their day is over (hidden the next day, removed by the next cleanup)
+// Gone from the lists once their day is over, but kept this long after it in calendars (the page and the
+// feeds), so a subscribed calendar doesn't lose last week's test; removed by the cleanup after that.
+const KEEP_DAYS = 14;
 
 module.exports = function classEvents(app) {
   const { route, state, db, HttpError, bad, isAdmin, getUser, cleanText, randomId, limiter, today, cal, bell, isPlainObject, hasOwn, num, checkWords, reports, isTeacher } = app;
@@ -94,7 +96,7 @@ module.exports = function classEvents(app) {
   return {
     // for the evening-before reminder: what's due on `date` in `user`'s classes
     classEventsDueOn: (user, date) => state.classEvents.filter((i) => i.due === date && shows(user, i)).map((i) => `${KIND_LABEL[i.kind]}: ${i.title} (${i.name})`),
-    calendarItems: (user) => state.classEvents.filter((i) => i.due >= today() && shows(user, i))
+    calendarItems: (user) => state.classEvents.filter((i) => i.due >= cal.addDays(today(), -KEEP_DAYS) && shows(user, i))
       .map((i) => ({ uid: `cw-${i.id}`, kind: 'classwork', date: i.due, time: null, block: blockIn(user, i), modified: i.edited || i.created, title: `${KIND_LABEL[i.kind]}: ${i.title} (${i.name})`, description: i.notes })),
     userData: (user) => ({ classEventsPosted: state.classEvents.filter((i) => i.by === user.id).map((i) => ({ kind: i.kind, title: i.title, due: i.due, class: i.name, notes: i.notes })) }),
     status: () => ({ classEvents: state.classEvents.length }),
@@ -114,8 +116,8 @@ module.exports = function classEvents(app) {
       return {};
     },
     maintain() {
-      const t = today();
-      state.classEvents = state.classEvents.filter((i) => i.due >= t);
+      const cutoff = cal.addDays(today(), -KEEP_DAYS);
+      state.classEvents = state.classEvents.filter((i) => i.due >= cutoff);
     },
     forgetUser(id) { state.classEvents = state.classEvents.filter((i) => i.by !== id); }
   };

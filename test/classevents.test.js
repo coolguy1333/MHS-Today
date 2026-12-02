@@ -88,7 +88,7 @@ test('study sessions: everyone in the same class sees them, whatever block they 
   assert.deepEqual((await cy.get('/api/study')).data, []);
 });
 
-test('old assignments and study sessions clear once their day is over', async () => {
+test('old assignments and study sessions leave the lists once their day is over (calendars keep them two weeks)', async () => {
   const ctx = await startApp({ mock });
   const ann = await as(ctx, 1, { given_name: 'Ann' });
   await ann.put('/api/classes', { yellow: { name: 'Algebra II', teacher: 'Smith' } });
@@ -100,6 +100,12 @@ test('old assignments and study sessions clear once their day is over', async ()
   for (const s of ctx.app.state.studySessions) s.date = soon(-1);
   assert.deepEqual((await ann.get('/api/classwork')).data.map((i) => i.title), ['Next week test'], 'hidden straight away');
   assert.deepEqual((await ann.get('/api/study')).data, []);
+  ctx.app.runMaintenance();
+  assert.deepEqual(ctx.app.state.classEvents.map((i) => i.title).sort(), ['Next week test', 'Today quiz'], 'kept for calendars');
+  assert.equal(ctx.app.state.studySessions.length, 1);
+  // over two weeks later the cleanup removes them
+  for (const i of ctx.app.state.classEvents) if (i.title === 'Today quiz') i.due = soon(-15);
+  for (const s of ctx.app.state.studySessions) s.date = soon(-15);
   ctx.app.runMaintenance();
   assert.deepEqual(ctx.app.state.classEvents.map((i) => i.title), ['Next week test'], 'and removed by the cleanup');
   assert.deepEqual(ctx.app.state.studySessions, []);

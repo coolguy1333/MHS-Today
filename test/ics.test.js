@@ -292,3 +292,102 @@ test('feeds: a break is one all-day entry over the weekend, not one per day; wee
   ]);
   assert.equal(off[0].uid, `noschool-${fri}@mhs-hub`, 'a break keeps the UID of its first day');
 });
+
+test('feeds: last week\'s tests and study sessions stay in calendars for two weeks (gone from the lists the next day)', async () => {
+  const ctx = await startApp({ mock });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  await kim.put('/api/classes', { yellow: { name: 'Chemistry', teacher: 'Mole' } });
+  const due = cal.addDays(today(), 1);
+  const quiz = (await kim.post('/api/classwork', { block: 'yellow', kind: 'quiz', title: 'Moles', due })).data;
+  const study = (await kim.post('/api/study', { block: 'yellow', title: 'Review', date: due, time: '15:00' })).data;
+  const realNow = Date.now;
+  const later = (days) => { Date.now = () => realNow() + days * 86400e3; ctx.app.runMaintenance(); };
+  const inFeed = async () => events((await allFeeds(ctx, kim)).all).map((e) => e.uid).filter((u) => u === `cw-${quiz.id}@mhs-hub` || u === `study-${study.id}@mhs-hub`).sort();
+  try {
+    later(4); // three days after
+    assert.deepEqual((await kim.get('/api/classwork')).data, [], 'gone from the Assignments list');
+    assert.deepEqual((await kim.get('/api/study')).data, [], 'and from the Study list');
+    assert.deepEqual(await inFeed(), [`cw-${quiz.id}@mhs-hub`, `study-${study.id}@mhs-hub`], 'still in the calendar');
+    assert.ok((await kim.get('/api/me/calendar/items')).data.items.some((i) => i.title === 'Quiz: Moles (Chemistry)'), 'and on the Calendar page');
+    later(16); // over two weeks after: cleaned up
+    assert.deepEqual(await inFeed(), []);
+    assert.equal(ctx.app.state.classEvents.length + ctx.app.state.studySessions.length, 0);
+  } finally { Date.now = realNow; }
+});
+
+// the next date when the school's clocks change (the UTC offset at noon differs from the day before)
+function nextDstChange() {
+  const offset = (d) => { const ms = Date.parse(`${d}T12:00:00Z`); const n = cal.schoolNow(TZ, new Date(ms)); return n.minutes - 12 * 60 + (n.date < d ? -1440 : n.date > d ? 1440 : 0); };
+  let d = cal.addDays(today(), 1);
+  for (let i = 0; i < 400 && offset(d) === offset(cal.addDays(d, -1)); i++) d = cal.addDays(d, 1);
+  return d;
+}
+
+test('feeds: times stay right across a daylight-saving change, also at a time the change skips', async () => {
+  const ctx = await startApp({ mock });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const change = nextDstChange(); // a Sunday
+  const before = cal.addDays(change, -2), after = cal.addDays(change, 1);
+  for (const [d, title] of [[before, 'Friday game'], [after, 'Monday practice']]) {
+    assert.equal((await kim.post('/api/events', { title, date: d, time: '09:00', endTime: '10:30', visibility: 'private' })).status, 200);
+  }
+  assert.equal((await kim.post('/api/events', { title: 'Night owl', date: change, time: '02:30', visibility: 'private' })).status, 200);
+  const f = await allFeeds(ctx, kim); // valid: DTEND after DTSTART everywhere
+  for (const [d, title] of [[before, 'Friday game'], [after, 'Monday practice']]) {
+    const e = one(f.all, (x) => x.summary === title, title);
+    assert.deepEqual([local(e.start), local(e.end)], [`${d} 09:00`, `${d} 10:30`], `${title} is at 9:00 school time`);
+  }
+  const owl = one(f.all, (x) => x.summary === 'Night owl', 'event at 2:30');
+  assert.ok(owl.end > owl.start);
+  assert.equal(local(owl.start).slice(0, 10), change);
+  // school days on both sides start at 7:00 school time
+  for (const d of [before, after]) {
+    const day = one(f.school, (x) => x.uid === `day-${d}@mhs-hub`, `school day ${d}`);
+    assert.equal(local(day.start), `${d} 07:00`);
+  }
+});
+
+test('feeds: a teacher\'s feed has the events of the groups they advise, and nothing of groups they don\'t', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const t = await teacher(ctx, 5);
+  const ann = await as(ctx, 1, { given_name: 'Ann' });
+  const day = cal.addDays(today(), 3);
+  const mk = async (name) => { const id = (await ann.post('/api/groups', { name, kind: 'club', joinPolicy: 'open' })).data.id; await boss.put(`/api/admin/groups/${id}`, { approved: true }); return id; };
+  const robotics = await mk('Robotics'), chess = await mk('Chess');
+  await ann.post('/api/events', { title: 'Build night', date: day, time: '18:00', visibility: 'group', groupId: robotics });
+  await ann.post('/api/events', { title: 'Chess meet', date: day, time: '18:00', visibility: 'group', groupId: chess });
+  await ann.post('/api/events', { title: 'Pep rally', date: day, time: '14:00' });
+  await ann.post(`/api/groups/${robotics}/advisor-invites`, { id: (await t.me()).id });
+  assert.equal((await t.post(`/api/groups/${robotics}/advisor-invites/accept`)).status, 200);
+  const f = await allFeeds(ctx, t);
+  assert.deepEqual(events(f.events).map((e) => e.summary), ['Build night']);
+  assert.equal(one(f.events, (e) => e.summary === 'Build night', 'advised group event').description, 'Robotics');
+  assert.deepEqual(events(f.classes), [], 'no lesson plans yet: an empty but valid calendar');
+});
+
+test('feeds: on a custom schedule, plans follow its hours; with no hours linked, nobody can tell, so students still see them (all day)', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const t = await teacher(ctx, 5);
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const mon = nextMonday(), tue = cal.addDays(mon, 1);
+  assert.equal((await boss.put('/api/admin/calendar', {
+    anchorDate: mon, anchorLetter: 'A', types: { [mon]: 'x-assembly', [tue]: 'x-testing' },
+    customTypes: {
+      'x-assembly': { label: 'Assembly', periods: [{ label: 'Hour 1', hour: 1, start: '07:30', end: '08:10' }, { label: 'Hour 2', hour: 2, start: '08:15', end: '08:55' }, { label: 'Assembly', start: '09:00', end: '10:00' }] },
+      'x-testing': { label: 'State testing', periods: [{ label: 'Morning', start: '07:30', end: '11:00' }, { label: 'Afternoon', start: '11:30', end: '14:45' }] }
+    }
+  })).status, 200);
+  await t.put('/api/classes', { red: { name: 'English 10' } });
+  await kim.put('/api/classes', { red: { name: 'English 10', teacher: 'Wienke' } });
+  await t.put('/api/plans', { block: 'red', date: mon, text: 'Short day' });
+  await t.put('/api/plans', { block: 'red', date: tue, text: 'Testing day' });
+  assert.deepEqual((await kim.get(`/api/plans?from=${mon}&to=${tue}`)).data.map((p) => p.text), ['Short day', 'Testing day']);
+  const f = await allFeeds(ctx, kim);
+  const short = one(f.classes, (e) => e.summary === 'Plan · English 10, Hour 2: Short day', 'plan on the assembly day');
+  assert.deepEqual([local(short.start), local(short.end)], [`${mon} 08:15`, `${mon} 08:55`]);
+  const testing = one(f.classes, (e) => e.summary === 'Plan · English 10: Testing day', 'plan on a schedule with no hours');
+  assert.deepEqual([testing.allDay, testing.description], [true, 'Lesson plan from Jason W.:\nTesting day'], 'all day, no "doesn\'t meet" note');
+  assert.equal(one(f.school, (e) => e.uid === `day-${tue}@mhs-hub`, 'testing day').summary, 'Day B · State testing');
+});
