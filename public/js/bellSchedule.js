@@ -110,8 +110,10 @@
   // Same class = same name, and the same teacher when both have one. Teachers are compared by last
   // name, so "Mr. Smith", "Smith", "Smith, John" and "John Smith" all match.
   const normClass = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // Accents and apostrophes are dropped first ("Juárez" is "juarez", "O'Brien" is "obrien"): otherwise
+  // the letters around them would be cut off and different names could match ("Pérez" and "Juárez").
   function teacherKey(t) {
-    let s = String(t || '').toLowerCase();
+    let s = String(t || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/['’]/g, '').toLowerCase();
     if (s.includes(',')) s = s.split(',')[0]; // "Smith, John"
     const words = s.replace(/[^a-z0-9]+/g, ' ').split(' ')
       .filter((w) => w.length > 1 && !['mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'coach', 'prof', 'sr', 'jr'].includes(w));
