@@ -81,33 +81,64 @@ test('feeds: tests, lesson plans and to-dos are at their class\'s time that day 
   assert.equal((await kim.post('/api/todos', { title: 'Bring the novel', due: mon, block: 'red' })).status, 200);
   assert.equal((await kim.post('/api/todos', { title: 'Permission slip', due: mon })).status, 200);
 
+  assert.equal((await kim.post('/api/classwork', { block: 'blue', kind: 'test', title: 'Online essay', due: mon })).status, 200);
+
   const f = await allFeeds(ctx, kim);
   const span = (e) => [local(e.start), local(e.end)];
-  const plan = one(f.classes, (e) => e.summary.startsWith('English 10: Poetry unit'), 'Monday plan');
+  const plan = one(f.classes, (e) => e.summary.startsWith('Plan · English 10, Hour 2: Poetry unit'), 'Monday plan');
   assert.equal(plan.allDay, false, 'a lesson plan has a time');
   assert.deepEqual(span(plan), [`${mon} 08:37`, `${mon} 09:39`], 'Hour 2 on a regular day');
   assert.match(plan.description, /Red, Hour 2 on Day A/);
   assert.match(plan.description, /Poetry unit: read pp\. 40-52\nAnnotate two poems/);
-  assert.deepEqual(span(one(f.classes, (e) => e.summary === 'English 10: Silent reading', 'early-release plan')), [`${tue} 08:18`, `${tue} 09:01`], 'early release times');
-  assert.deepEqual(span(one(f.classes, (e) => e.summary === 'English 11: Peer review', 'advisory-day plan')), [`${wed} 08:32`, `${wed} 09:29`], 'Blue is Hour 2 on Day C, advisory-day times');
-  const noMeeting = one(f.classes, (e) => e.summary === 'English 11: Essay outline', 'plan for a day the class doesn\'t meet');
+  assert.deepEqual(span(one(f.classes, (e) => e.summary === 'Plan · English 10, Hour 2: Silent reading', 'early-release plan')), [`${tue} 08:18`, `${tue} 09:01`], 'early release times');
+  assert.deepEqual(span(one(f.classes, (e) => e.summary === 'Plan · English 11, Hour 2: Peer review', 'advisory-day plan')), [`${wed} 08:32`, `${wed} 09:29`], 'Blue is Hour 2 on Day C, advisory-day times');
+  assert.deepEqual(find(f.classes, (e) => /Essay outline/.test(e.summary)), [], 'a plan for a day the class doesn\'t meet isn\'t shown to students');
+  const noMeeting = one(f.classes, (e) => e.summary === 'Test: Online essay (English 11)', 'test on a day the class doesn\'t meet');
   assert.deepEqual([noMeeting.allDay, noMeeting.start], [true, mon], 'Blue doesn\'t meet on Day A: all day');
-  assert.match(noMeeting.description, /^Blue doesn't meet on Day A\n\nLesson plan from Jason W\.:\nEssay outline$/, 'and says why');
+  assert.match(noMeeting.description, /^Blue doesn't meet on Day A$/, 'and says why');
   assert.deepEqual(span(one(f.classes, (e) => e.summary === 'Quiz: Figurative language (English 10)', 'quiz')), [`${tue} 08:18`, `${tue} 09:01`]);
   assert.deepEqual(span(one(f.classes, (e) => e.summary === 'To do: Bring the novel (English 10)', 'to-do for a class')), [`${mon} 08:37`, `${mon} 09:39`]);
   assert.equal(one(f.classes, (e) => e.summary === 'To do: Permission slip', 'to-do with no class').allDay, true, 'no class: all day');
 
-  // the teacher's own feed: both classes at their own times
+  // the teacher's own feed: both classes at their own times; the plan for a day Blue doesn't meet
+  // stays (all day), saying why
   const tf = await allFeeds(ctx, t);
-  assert.deepEqual(span(one(tf.classes, (e) => e.summary.startsWith('English 10: Poetry unit'), 'teacher plan')), [`${mon} 08:37`, `${mon} 09:39`]);
-  assert.deepEqual(find(tf.classes, (e) => /Quiz|To do/.test(e.summary)), [], 'students\' quizzes and to-dos are not in the teacher\'s feed');
+  assert.deepEqual(span(one(tf.classes, (e) => e.summary.startsWith('Plan · English 10, Hour 2: Poetry unit'), 'teacher plan')), [`${mon} 08:37`, `${mon} 09:39`]);
+  const tNoMeeting = one(tf.classes, (e) => e.summary === 'Plan · English 11: Essay outline', 'teacher\'s plan for a day the class doesn\'t meet');
+  assert.deepEqual([tNoMeeting.allDay, tNoMeeting.description], [true, 'Blue doesn\'t meet on Day A\n\nEssay outline']);
+  assert.deepEqual(find(tf.classes, (e) => /Quiz|To do|Test/.test(e.summary)), [], 'students\' quizzes and to-dos are not in the teacher\'s feed');
 
   // the Calendar page gets the same times
   const items = (await kim.get('/api/me/calendar/items')).data.items;
-  const it = items.find((i) => i.kind === 'plan' && i.date === mon && i.title.startsWith('English 10'));
+  const it = items.find((i) => i.kind === 'plan' && i.date === mon && i.title.startsWith('Plan · English 10'));
   assert.deepEqual([it.time, it.endTime], ['08:37', '09:39']);
   assert.equal(it.description, 'Lesson plan from Jason W.:\nPoetry unit: read pp. 40-52\nAnnotate two poems', 'the page shows the time itself; the block note is for calendar apps');
-  assert.equal(items.find((i) => i.kind === 'plan' && i.title === 'English 11: Essay outline').time, null);
+});
+
+test('lesson plans: students only see a plan on a day its class meets (not on a day off, even one added later)', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const { mon, tue } = await setupWeek(ctx, boss);
+  const t = await teacher(ctx, 5);
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  await t.put('/api/classes', { red: { name: 'English 10' }, blue: { name: 'English 11' } });
+  await kim.put('/api/classes', { red: { name: 'English 10', teacher: 'Wienke' }, blue: { name: 'English 11', teacher: 'Wienke' } });
+  await t.put('/api/plans', { block: 'red', date: mon, text: 'Poetry' });
+  await t.put('/api/plans', { block: 'red', date: tue, text: 'Reading' });
+  await t.put('/api/plans', { block: 'blue', date: mon, text: 'Essay outline' }); // Blue doesn't meet on Day A
+  await t.put('/api/plans', { block: 'red', date: cal.addDays(mon, 5), text: 'Saturday?' });
+  const range = `?from=${mon}&to=${cal.addDays(mon, 6)}`;
+  const studentSees = async () => (await kim.get(`/api/plans${range}`)).data.map((p) => p.text);
+  assert.deepEqual(await studentSees(), ['Poetry', 'Reading']);
+  const mine = (await t.get(`/api/plans${range}`)).data;
+  assert.deepEqual(mine.map((p) => [p.text, p.meets, p.hour]), [['Poetry', true, 2], ['Essay outline', false, null], ['Reading', true, 2], ['Saturday?', false, null]], 'the teacher sees every plan, and which ones students don\'t');
+  // a day off added after the plan was written: it leaves students' Today, Calendar and feeds
+  await boss.put('/api/admin/calendar', { anchorDate: mon, anchorLetter: 'A', types: { [tue]: 'early_release' }, noSchool: { [tue]: 'Snow day' } });
+  assert.deepEqual(await studentSees(), ['Poetry']);
+  assert.ok(!(await kim.get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'plan' && i.date === tue));
+  assert.deepEqual(find((await allFeeds(ctx, kim)).all, (e) => e.uid.startsWith('plan-') && e.start === tue), []);
+  const tPlan = one((await allFeeds(ctx, t)).classes, (e) => e.summary === 'Plan · English 10: Reading', 'teacher\'s plan on the new day off');
+  assert.deepEqual([tPlan.allDay, tPlan.description], [true, 'No school that day (Snow day)\n\nReading']);
 });
 
 test('feeds: valid RFC 5545 with every kind of entry and awkward text, for a student and a teacher', async () => {
@@ -213,7 +244,7 @@ test('feeds: a change updates the same entry (same UID, newer LAST-MODIFIED); a 
   await kim.put(`/api/events/${ev.id}`, { title: 'Party (moved)', date: mon, time: '19:00', visibility: 'private' });
   f = await allFeeds(ctx, kim);
   const plan2 = one(f.all, (e) => e.uid === plan1.uid, 'the same plan');
-  assert.equal(plan2.summary, 'English 10: Short stories');
+  assert.equal(plan2.summary, 'Plan · English 10, Hour 2: Short stories');
   assert.ok(plan2.lastModified > plan1.lastModified, 'LAST-MODIFIED moves forward');
   const ev2 = one(f.all, (e) => e.uid === ev1.uid, 'the same event');
   assert.deepEqual([ev2.summary, local(ev2.start).slice(-5)], ['Party (moved)', '19:00']);
