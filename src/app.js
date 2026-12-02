@@ -22,8 +22,12 @@ const {
 } = require('./util');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-// The running release, as release-please wrote it into package.json (read once at start).
-const APP_VERSION = String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || '');
+// The running release, as release-please wrote it into package.json (read once at start). A missing or
+// unreadable package.json must never stop the app from starting: the health check then says "unknown".
+function readVersion(file = path.join(__dirname, '..', 'package.json')) {
+  try { return String(JSON.parse(fs.readFileSync(file, 'utf8')).version || 'unknown'); } catch { return 'unknown'; }
+}
+const APP_VERSION = readVersion();
 const MB = 1024 * 1024;
 const MAX_FRIENDS = 150;
 const MAX_SESSIONS_PER_USER = 10;
@@ -565,6 +569,14 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (user.role === 'teacher' && fields.grade !== undefined) fields.grade = null; // teachers aren't in a grade
     checkWords(fields.name, fields.bio, fields.pronouns, fields.interests || []);
     if (Object.keys(fields).length && user.profileLocked) throw new HttpError(403, 'An admin has locked your profile, so it can\'t be changed right now');
+    // Lesson plans reach students by the teacher's last name: from Google, or (when Google has none)
+    // the last word of this display name. Once an admin has approved a teacher, that last name is
+    // what they approved, so only an admin may change it (otherwise a teacher could take another
+    // teacher's name and reach that teacher's students).
+    if (fields.name !== undefined && user.role === 'teacher' && user.teacherApproved !== false && !bell.teacherKey(user.familyName)
+      && bell.teacherKey(fields.name) !== bell.teacherKey(user.name)) {
+      throw new HttpError(403, 'Students find your lesson plans by your last name, so an admin has to change it for you. You can still change the rest of your name.');
+    }
     for (const k of ['shareSchedule', 'searchable']) {
       if (body[k] !== undefined && typeof body[k] !== 'boolean') throw bad('Invalid setting');
     }
@@ -1315,4 +1327,4 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   return { server, listen, close, config, state, db, google: !!google, runReminders: () => push.runReminders(), runMaintenance: maintain, pruneAudit, flush: () => db.flush() };
 }
 
-module.exports = { createApp };
+module.exports = { createApp, readVersion };
