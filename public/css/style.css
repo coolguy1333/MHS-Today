@@ -852,7 +852,7 @@ body.agreeing .tabbar, body.agreeing .nav-wide { display: none !important; } bod
 .plan-class-btn { font: inherit; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; padding: 7px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--text); cursor: pointer; }
 .plan-class-btn.on { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--bg); }
 .pd-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
-.reach-badge { font: inherit; font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); cursor: pointer; white-space: nowrap; }
+.reach-badge { font: inherit; font-size: 0.75rem; font-weight: 600; min-height: 24px; display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); cursor: pointer; white-space: nowrap; }
 .reach-badge.fix { border-color: var(--gold-edge); color: var(--text); }
 .reach-badge.none { background: var(--gold-soft, #fff4cc); color: #6b4a00; border-color: var(--gold-edge); }
 .reach-panel { margin-bottom: 12px; padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border); background: var(--bg); }
@@ -867,6 +867,7 @@ body.agreeing .tabbar, body.agreeing .nav-wide { display: none !important; } bod
 .plan-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; min-height: 1.4em; }
 .plan-actions { display: inline-flex; flex-wrap: wrap; gap: 4px 12px; }
 .plan-actions [hidden] { display: none; }
+.plan-actions .linklike { font-size: 0.875rem; min-height: 24px; }
 .plan-help summary { cursor: pointer; font-weight: 600; }
 @media (max-width: 640px) { .plan-row { grid-template-columns: 1fr; gap: 6px; } }
 @media (max-width: 1000px) { .plan-week { grid-template-columns: 1fr; } }

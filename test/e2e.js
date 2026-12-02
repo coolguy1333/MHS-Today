@@ -242,10 +242,14 @@ const step = (m) => console.log('•', m);
   await sp.click('button:has-text("Back to today")');
   assert.match(await text(sp, '#day-head'), /Thursday, October 1/);
   // two weeks at a glance: this week (Mon 9/28 - Fri 10/2) and next (fall break 10/5-7, early release 10/9)
-  const weeks = (await sp.locator('#weeks .wk-day').allInnerTexts()).map((t) => t.replace(/\s*\n\s*/g, ' ').trim());
+  const weeks = await sp.locator('#weeks .wk-day').evaluateAll((els) => els.map((el) => { const c = el.cloneNode(true); c.querySelectorAll('.sr-only').forEach((x) => x.remove()); return c.textContent.replace(/\s+/g, ' ').trim(); }));
   assert.deepEqual(weeks, ['Mon 9/28 B', 'Tue 9/29 C', 'Wed 9/30 D Advisory', 'Thu 10/1 A', 'Fri 10/2 B',
     'Mon 10/5 – Fall break', 'Tue 10/6 – Fall break', 'Wed 10/7 – Fall break', 'Thu 10/8 C', 'Fri 10/9 D Early rel.']);
   assert.equal(await sp.locator('#weeks .wk-day.today').innerText().then((t) => t.split('\n')[0]), 'Thu 10/1');
+  // each day's spoken name is what it shows, once: "Wed 9/30 Day D Advisory", not the date twice
+  assert.equal(await sp.locator('#weeks button[aria-label]').count(), 0);
+  assert.equal(await sp.getByRole('button', { name: 'Wed 9/30 Day D Advisory', exact: true }).count(), 1);
+  assert.equal(await sp.getByRole('button', { name: 'Thu 10/1 Day A (today)', exact: true }).count(), 1);
   await sp.click('#weeks button:has-text("10/8")');
   assert.match(await text(sp, '#day-head'), /Thursday, October 8[\s\S]*Day C/);
   assert.equal(await sp.locator('#weeks .wk-day.viewing').count(), 1);
@@ -624,6 +628,24 @@ const step = (m) => console.log('•', m);
   await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#schedule-body tr');
   assert.equal(await tea.page.locator('#advisor-invites').count(), 0, 'gone once accepted');
   step('teacher: an advisor invitation shows on Today and is accepted from Groups');
+  // phone: the reach badge and the plan links are big enough to tap, and the links are small text
+  await tea.page.setViewportSize({ width: 390, height: 844 });
+  await tea.page.goto(base + '/plans.html?view=week'); await tea.page.waitForSelector('.reach-badge');
+  assert.ok((await tea.page.locator('.reach-badge').first().boundingBox()).height >= 24, 'reach badge at least 24 px tall');
+  await tea.page.click('#range-next'); await tea.page.waitForSelector('.plan-day textarea');
+  await tea.page.click('#range-next'); await tea.page.waitForSelector('.plan-day[aria-label="Wednesday, October 14"] textarea');
+  const copyLink = tea.page.locator('.plan-day[aria-label="Wednesday, October 14"] button:has-text("Copy from last class")');
+  assert.ok((await copyLink.boundingBox()).height >= 24);
+  assert.equal(await copyLink.evaluate((el) => getComputedStyle(el).fontSize), '14px');
+  await tea.page.setViewportSize({ width: 1100, height: 900 });
+  // calendar links: turning them off asks first
+  await tea.page.goto(base + '/account.html#alerts'); await tea.page.click('#cal-body button:has-text("Get my calendar links")');
+  const asked = [];
+  tea.page.on('dialog', (d) => asked.push(d.message()));
+  await tea.page.click('#cal-body button:has-text("Turn off")');
+  await tea.page.waitForSelector('#cal-body button:has-text("Get my calendar links")');
+  assert.ok(asked.some((m) => /Turn off your calendar links\?/.test(m)), 'Turn off asks first');
+  step('teacher on a phone: 24 px reach badge and plan links; Turn off calendar links asks first');
 
   // ---------------------------------------------------------------- look & feel: dark mode + keyboard
   const dark = await newUser('dark', { sub: 's1', email: 'ann@school.test', given_name: 'Ann', family_name: 'Lee' }, { colorScheme: 'dark' });
