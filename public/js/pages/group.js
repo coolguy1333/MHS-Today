@@ -186,7 +186,8 @@
     try {
       [g, info] = await Promise.all([api('GET', `/api/groups/${encodeURIComponent(id)}`), loadCalendar()]);
     } catch (e) {
-      fill($('head'), h('p', { class: 'notice error' }, e.status === 404 ? "That group doesn't exist, or it hasn't been approved yet." : e.message));
+      fill($('head'), h('h1', { class: 'day-title' }, e.status === 404 ? 'Group not found' : 'Group'),
+        h('p', { class: 'notice error' }, e.status === 404 ? "That group doesn't exist, or it hasn't been approved yet." : e.message));
       $('body').hidden = true;
       return;
     }
