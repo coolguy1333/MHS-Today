@@ -4,6 +4,7 @@
 // (Assignments themselves are each person's own Google Tasks: see src/tasks.js.)
 const MAX_SESSIONS = 2000;
 const MAX_GOING = 200;
+const KEEP_DAYS = 14; // kept this long after their day, for calendars (see src/classevents.js)
 
 module.exports = function study(app) {
   const { route, state, db, HttpError, bad, isAdmin, getUser, cleanText, randomId, limiter, today, cal, bell, sameClass, isPlainObject, hasOwn, num, checkWords, reports } = app;
@@ -96,7 +97,7 @@ module.exports = function study(app) {
           const name = cleanText(s.name, 60);
           if (!name) continue;
           sessions.push({
-            id: s.id, name, teacher: cleanText(s.teacher, 60), ...cleanSession(s, 2), by: s.by, created: num(s.created),
+            id: s.id, name, teacher: cleanText(s.teacher, 60), ...cleanSession(s, KEEP_DAYS), by: s.by, created: num(s.created),
             going: Array.isArray(s.going) ? [...new Set(s.going.filter((id) => hasOwn(users, id)))].slice(0, MAX_GOING) : []
           });
         } catch { /* skip invalid sessions */ }
@@ -104,8 +105,9 @@ module.exports = function study(app) {
       state.studySessions = sessions;
     },
     maintain() {
-      const t = today(); // a study session is gone once its day is over
-      state.studySessions = state.studySessions.filter((s) => s.date >= t);
+      // gone from the Study list once its day is over; kept two weeks for the calendars of the people who went
+      const cutoff = cal.addDays(today(), -KEEP_DAYS);
+      state.studySessions = state.studySessions.filter((s) => s.date >= cutoff);
     },
     forgetUser(id) {
       state.studySessions = state.studySessions.filter((s) => s.by !== id);

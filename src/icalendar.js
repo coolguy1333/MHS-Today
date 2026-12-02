@@ -58,7 +58,7 @@ module.exports = function icalendar(app) {
     const color = bell.blockInfo(it.block).label;
     const where = p ? `${color}, Hour ${p.hour} on Day ${info.dayLetter}`
       : !info.schoolDay ? (info.reason === 'weekend' ? '' : `No school that day${info.label ? ` (${info.label})` : ''}`)
-        : info.dayLetter ? `${color} doesn't meet on Day ${info.dayLetter}` : ''; // no day letters set yet: unknown
+        : bell.classHoursKnown(info, state.calendar.customTypes) ? `${color} doesn't meet on Day ${info.dayLetter}` : ''; // else unknown
     return { ...it, ...(p ? { time: p.start, endTime: p.end } : {}), where }; // `where` starts the feed's description
   }
   const itemsFor = (user, opts) => features.flatMap((f) => (f.calendarItems ? f.calendarItems(user, opts) : [])).map(withBlockTime);
