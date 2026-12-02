@@ -213,7 +213,7 @@
     }
     for (const o of r.otherBlocks || []) {
       const other = blockInfo(o.block);
-      lines.push(h('p', { class: 'reach-fix' }, colorDot(other.color),
+      lines.push(h('p', null, colorDot(other.color),
         h('span', null, h('strong', null, `${plural(o.students, 'student has', 'students have')} ${c.name} with you in ${other.label}, not ${b.label},`),
           ` so they don't see these plans. If ${b.label} is right, they need to fix the color on their My classes page; if they're right, change yours on `,
           h('a', { href: 'schedule.html' }, 'My classes'), '.')));
