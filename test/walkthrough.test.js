@@ -132,17 +132,17 @@ test('walkthrough: students and teachers subscribe to every calendar link; each 
 test('walkthrough: calendar links follow changes at the source, and replaced or turned-off links stop', { timeout: 60000 }, async () => {
   const { clients, byKey, feeds, fetchFeed, ctx, today } = await school();
   const before = await feeds('student');
-  const plan = find(before.classes, /Quiz on figurative language/);
-  assert.ok(plan, 'the Tuesday plan');
+  const plan = find(before.classes, /Poetry unit/);
+  assert.ok(plan, 'the Monday plan (Yellow meets on Day A)');
 
   // the teacher edits that plan: same entry (same UID), new text; then clears it: gone
-  const p = ctx.app.state.plans.find((x) => /Quiz on figurative language/.test(x.text));
+  const p = ctx.app.state.plans.find((x) => /Poetry unit/.test(x.text));
   assert.equal((await clients.teacher.put('/api/plans', { block: p.block, date: p.date, text: 'Quiz moved to Thursday. Group work today.' })).status, 200);
   let now = await feeds('student');
   const edited = find(now.classes, /Quiz moved to Thursday/);
   assert.ok(edited, 'the edit shows up');
   assert.equal(edited.UID, plan.UID, 'same calendar entry, so the calendar app updates it instead of adding one');
-  assert.ok(!has(now.classes, /Quiz on figurative language/));
+  assert.ok(!has(now.classes, /Poetry unit/));
   assert.equal((await clients.teacher.put('/api/plans', { block: p.block, date: p.date, text: '' })).status, 200);
   now = await feeds('student');
   assert.ok(!now.all.events.some((e) => e.UID === plan.UID), 'a cleared plan leaves the calendar');
