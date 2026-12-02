@@ -601,6 +601,7 @@ const step = (m) => console.log('•', m);
   assert.equal(await tea.page.getAttribute('#tab-class', 'aria-selected'), 'true');
   assert.match(await text(tea.page, '.reach-panel'), /1 student has you for Red on MHS Today and sees these plans/);
   assert.match(await text(tea.page, '.reach-panel'), /1 student who sees these plans calls the class "Machine Tool 1"\. That's fine/, 'other spellings are listed');
+  assert.match(await text(tea.page, '.reach-panel'), /Any student who lists you as the teacher of this color block[\s\S]*leave out student names, grades and other private details/, 'who can see it, and what not to write');
   // by class: every day Red meets over four weeks; "Copy from last class" fills the next one
   const rows = tea.page.locator('.plan-row:has(textarea)');
   assert.ok(await rows.count() >= 8, 'four weeks of meetings');
@@ -677,6 +678,16 @@ const step = (m) => console.log('•', m);
   await call(mo, 'PUT', '/api/classes', { red: { name: 'Machine Tool 1', teacher: 'Mr. Wienke' }, advisory: { name: 'Advisory', teacher: 'Wienke' } });
   assert.ok((await call(mo, 'GET', '/api/plans?from=2026-09-28&to=2026-10-02')).some((x) => x.block === 'advisory' && x.text === 'College application talk'), 'the advisory student sees it');
   step('teacher: Advisory planned on advisory days, seen by their advisory students');
+  // a brand-new class: once its first plan saves, the next empty box offers "Copy from last class" (no reload)
+  await call(tea, 'PUT', '/api/classes', { red: { name: 'Machine Tool I' }, pink: { name: 'Welding' }, advisory: { name: 'Advisory' } });
+  await tea.page.goto(base + '/plans.html?date=2026-10-14');
+  const weld = (day) => tea.page.locator(`.plan-day[aria-label="${day}"] .pd-class:has(textarea[aria-label^="Hour 3 · Welding"])`);
+  await weld('Thursday, October 15').locator('textarea').waitFor();
+  assert.equal(await weld('Thursday, October 15').locator('button:has-text("Copy from last class")').isVisible(), false, 'nothing to copy yet');
+  await weld('Wednesday, October 14').locator('textarea').fill('Torch safety');
+  await weld('Wednesday, October 14').locator('.plan-state:has-text("Saved ✓")').waitFor();
+  await weld('Thursday, October 15').locator('button:has-text("Copy from last class")').waitFor({ state: 'visible' });
+  step('lesson plans: "Copy from last class" shows up on later boxes as soon as an earlier plan saves');
   // phone: the reach badge and the plan links are big enough to tap, and the links are small text
   await tea.page.setViewportSize({ width: 390, height: 844 });
   await tea.page.goto(base + '/plans.html?view=week'); await tea.page.waitForSelector('.reach-badge');
