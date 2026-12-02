@@ -20,6 +20,9 @@ if (process.env.NODE_ENV === 'production') fail('NODE_ENV is production. The dem
 for (const k of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET']) {
   if (String(process.env[k] || '').trim()) fail(`${k} is set. The demo only uses the built-in mock Google; unset it first.`);
 }
+// what the host (WebManager) sets for the real site: a demo started there would be a demo in production
+if (process.env.TRUST_PROXY === 'true') fail('TRUST_PROXY is true, as on the real site. The demo is for a developer computer only.');
+if (/^\s*https:/i.test(process.env.PUBLIC_URL || '')) fail('PUBLIC_URL is an https address, as on the real site. The demo is for a developer computer only.');
 function fail(msg) { console.error(`Demo refused: ${msg}`); process.exit(1); }
 
 const TZ = 'America/Chicago';
