@@ -22,8 +22,12 @@ const {
 } = require('./util');
 
 const PUBLIC_DIR = path.join(__dirname, '..', 'public');
-// The running release, as release-please wrote it into package.json (read once at start).
-const APP_VERSION = String(JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version || '');
+// The running release, as release-please wrote it into package.json (read once at start). A missing or
+// unreadable package.json must never stop the app from starting: the health check then says "unknown".
+function readVersion(file = path.join(__dirname, '..', 'package.json')) {
+  try { return String(JSON.parse(fs.readFileSync(file, 'utf8')).version || 'unknown'); } catch { return 'unknown'; }
+}
+const APP_VERSION = readVersion();
 const MB = 1024 * 1024;
 const MAX_FRIENDS = 150;
 const MAX_SESSIONS_PER_USER = 10;
@@ -1315,4 +1319,4 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   return { server, listen, close, config, state, db, google: !!google, runReminders: () => push.runReminders(), runMaintenance: maintain, pruneAudit, flush: () => db.flush() };
 }
 
-module.exports = { createApp };
+module.exports = { createApp, readVersion };
