@@ -79,7 +79,7 @@ module.exports = function plans(app) {
     const key = lastName(user);
     const counts = lastNameCounts();
     const out = {};
-    for (const block of bell.BLOCK_KEYS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {}, blocks: {} };
+    for (const block of bell.BLOCK_KEYS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {}, blocks: {}, renamed: {} };
     // the teacher's block for a class name (the first, when two sections share it)
     const blockOf = (name) => Object.keys(out).find((b) => norm(user.classes[b].name) === norm(name));
     for (const u of Object.values(state.users)) {
@@ -97,7 +97,15 @@ module.exports = function plans(app) {
         const c = hasOwn(u.classes, block) ? u.classes[block] : null;
         if (!c) continue;
         const same = norm(c.name) === norm(user.classes[block].name), tk = bell.teacherKey(c.teacher);
-        if (sameSection(c, user, user.classes[block].name, counts)) out[block].students++;
+        if (sameSection(c, user, user.classes[block].name, counts)) {
+          out[block].students++;
+          // seen, but under another name (one teacher with this last name, so the name isn't checked):
+          // usually just spelling, but it can be another of the teacher's classes in the wrong color
+          if (!same && norm(c.name)) {
+            const o = out[block].renamed[norm(c.name)] || (out[block].renamed[norm(c.name)] = { name: c.name, students: 0 });
+            o.students++;
+          }
+        }
         else if (same && !tk) out[block].noTeacher++;
         else if (!same && tk && tk === key && norm(c.name)) {
           const o = out[block].other[norm(c.name)] || (out[block].other[norm(c.name)] = { name: c.name, students: 0 });
@@ -109,7 +117,10 @@ module.exports = function plans(app) {
     for (const [block, r] of Object.entries(out)) {
       classes[block] = {
         students: r.students, noTeacher: r.noTeacher, otherNames: Object.values(r.other).sort((a, b) => b.students - a.students).slice(0, 3),
-        otherBlocks: Object.entries(r.blocks).map(([b, students]) => ({ block: b, students })).sort((a, b) => b.students - a.students)
+        otherBlocks: Object.entries(r.blocks).map(([b, students]) => ({ block: b, students })).sort((a, b) => b.students - a.students),
+        // what else the students who see these plans call the class; `yours`: another of the teacher's classes
+        namedDifferently: Object.values(r.renamed).sort((a, b) => b.students - a.students).slice(0, 3)
+          .map((o) => ({ ...o, ...(blockOf(o.name) && blockOf(o.name) !== block ? { yours: blockOf(o.name) } : {}) }))
       };
     }
     const shown = user.familyName || String(user.name || '').split(/\s+/).filter((w) => !/\.$/.test(w)).pop() || '';
