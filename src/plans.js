@@ -7,7 +7,13 @@
 // they have a class in the same block with the teacher's last name as its teacher (from Google, or the
 // last word of the teacher's display name). A teacher has one class per block, so that is enough; only
 // when two teachers share a last name must the class name match too.
-const MAX_PLANS = 20000;
+// Plans are kept from two months back (then removed) to a year ahead. The total fits about a hundred
+// teachers with six classes each planning two months back and a few weeks ahead, and stays well
+// inside the 12 MB restore limit; each teacher's share is capped so one account can't use it all up
+// (1,500 is more than six classes planned on every school day from two months back to a whole school
+// year ahead, about 1,330).
+const MAX_PLANS = 30000;
+const MAX_PER_TEACHER = 1500;
 const KEEP_DAYS = 60; // removed this long after their day
 
 module.exports = function plans(app) {
@@ -29,12 +35,12 @@ module.exports = function plans(app) {
     return norm(c.name) === norm(name) || (counts.get(k) || 0) <= 1;
   }
   // Does the plan's class meet that day? { meets, period }: not on a day off (also one added after the
-  // plan was written) or a day letter that skips that color. Before an admin sets the day letters
-  // nobody can tell, so it counts as meeting (with no period).
+  // plan was written) or a day letter that skips that color. Before an admin sets the day letters (or on a custom
+  // schedule with no hours) nobody can tell, so it counts as meeting (with no period).
   function meeting(p) {
     const info = cal.dayInfo(state.calendar, p.date);
     if (!info.schoolDay) return { meets: false, period: null };
-    if (!info.dayLetter) return { meets: true, period: null };
+    if (!bell.classHoursKnown(info, state.calendar.customTypes, p.block)) return { meets: true, period: null };
     const period = bell.blockPeriod(info, p.block, state.calendar.customTypes);
     return { meets: !!period, period };
   }
@@ -145,7 +151,8 @@ module.exports = function plans(app) {
     const name = user.classes[block].name;
     if (i >= 0) Object.assign(state.plans[i], { text, name, updated: Date.now() });
     else {
-      if (state.plans.length >= MAX_PLANS) throw bad('There are too many lesson plans right now');
+      if (state.plans.reduce((n, p) => n + (p.by === user.id), 0) >= MAX_PER_TEACHER) throw bad(`You have ${MAX_PER_TEACHER} lesson plans saved, the most one teacher can have. Clear some you don't need (plans go away by themselves two months after their day).`);
+      if (state.plans.length >= MAX_PLANS) throw bad('There are too many lesson plans on MHS Today right now. Tell an admin.');
       state.plans.push({ id: randomId(), by: user.id, block, name, date, text, updated: Date.now() });
     }
     db.save();
@@ -161,7 +168,7 @@ module.exports = function plans(app) {
       const { period } = meeting(p);
       return {
         uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, block: p.block, modified: p.updated,
-        title: `Plan · ${p.name}${period ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
+        title: `Plan · ${p.name}${period && Number.isInteger(period.hour) ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
         description: isTeacher(user) ? p.text : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${p.text}`
       };
     }); },
@@ -171,11 +178,14 @@ module.exports = function plans(app) {
     importData(data, users) {
       const out = [];
       const t = today();
+      const ids = new Set(), slots = new Set(), per = new Map(); // (sets: a big backup restores in moments)
       for (const p of Array.isArray(data.plans) ? data.plans.slice(0, MAX_PLANS) : []) {
-        if (!isPlainObject(p) || typeof p.id !== 'string' || !/^[0-9a-f]{16}$/.test(p.id) || out.some((x) => x.id === p.id)) continue;
+        if (!isPlainObject(p) || typeof p.id !== 'string' || !/^[0-9a-f]{16}$/.test(p.id) || ids.has(p.id)) continue;
         if (!hasOwn(users, p.by) || users[p.by].role !== 'teacher' || !bell.BLOCK_KEYS.includes(p.block) || !okDate(p.date, t)) continue;
-        const text = cleanPlanText(p.text), name = cleanText(p.name, 60);
-        if (text && name && !out.some((x) => x.by === p.by && x.block === p.block && x.date === p.date)) out.push({ id: p.id, by: p.by, block: p.block, name, date: p.date, text, updated: num(p.updated) });
+        const text = cleanPlanText(p.text), name = cleanText(p.name, 60), slot = `${p.by}|${p.block}|${p.date}`;
+        if (!text || !name || slots.has(slot) || (per.get(p.by) || 0) >= MAX_PER_TEACHER) continue;
+        ids.add(p.id); slots.add(slot); per.set(p.by, (per.get(p.by) || 0) + 1);
+        out.push({ id: p.id, by: p.by, block: p.block, name, date: p.date, text, updated: num(p.updated) });
       }
       state.plans = out;
       return {};

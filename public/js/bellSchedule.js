@@ -112,8 +112,10 @@
   const normClass = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   // Accents and apostrophes are dropped first ("Juárez" is "juarez", "O'Brien" is "obrien"): otherwise
   // the letters around them would be cut off and different names could match ("Pérez" and "Juárez").
+  // A hyphenated last name is one name ("Lopez-Wienke" is "lopezwienke"), so it never matches "Wienke".
   function teacherKey(t) {
-    let s = String(t || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/['’]/g, '').toLowerCase();
+    let s = String(t || '').normalize('NFD').replace(/\p{M}/gu, '').replace(/['’]/g, '')
+      .replace(/([a-z0-9])\s*[-‐‑–]\s*(?=[a-z0-9])/gi, '$1').toLowerCase();
     if (s.includes(',')) s = s.split(',')[0]; // "Smith, John"
     const words = s.replace(/[^a-z0-9]+/g, ' ').split(' ')
       .filter((w) => w.length > 1 && !['mr', 'mrs', 'ms', 'miss', 'mx', 'dr', 'coach', 'prof', 'sr', 'jr'].includes(w));
@@ -199,15 +201,26 @@
   // `info` is MHSCalendar.dayInfo(); `customTypes` the calendar's custom schedules.
   function blockPeriod(info, block, customTypes) {
     const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
-    const row = info && info.schoolDay ? own(ROTATION, info.dayLetter) : null;
-    const hour = row ? row.indexOf(block) + 1 : 0;
-    if (!hour) return null;
+    if (!info || !info.schoolDay) return null;
     const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
-    return schedule.periods.find((p) => p.hour === hour) || null;
+    // Advisory isn't a color: it meets on days whose schedule has an advisory period (any day letter)
+    if (block === ADVISORY) return schedule.periods.find((p) => p.hour === ADVISORY) || null;
+    const row = own(ROTATION, info.dayLetter);
+    const hour = row ? row.indexOf(block) + 1 : 0;
+    return hour ? schedule.periods.find((p) => p.hour === hour) || null : null;
+  }
+  // Can we tell whether `block` meets that school day? Not before the day letters are set (advisory
+  // needs none), nor on a custom schedule whose periods aren't linked to any hour (an admin who only
+  // typed the times).
+  function classHoursKnown(info, customTypes, block) {
+    const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
+    if (!info || !info.schoolDay || (block !== ADVISORY && !own(ROTATION, info.dayLetter))) return false;
+    const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
+    return schedule.periods.some((p) => Number.isInteger(p.hour) || p.hour === ADVISORY);
   }
 
   const api = {
-    blockPeriod,
+    blockPeriod, classHoursKnown,
     SCHEDULES, ADVISORY, classAt, timeToMinutes, minutesToTime, formatTime, getCurrentPeriod, useCustom, scheduleName,
     BLOCKS, BLOCK_KEYS, ROTATION, blockInfo, blockFor, meetings,
     LUNCH_HOUR, LUNCH_BLOCKS, LUNCH_NAMES, LUNCHES, lunchFor, lunchTimes, atLunch, sameClass, teacherKey, outOfSchool
