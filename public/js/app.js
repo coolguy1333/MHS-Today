@@ -80,10 +80,24 @@ function toast(message, kind) {
 const showError = (e) => toast(e && e.message ? e.message : 'Something went wrong', 'error');
 
 // Runs an async click/submit handler with the button disabled, reporting any error as a toast.
+// A disabled button loses keyboard focus to the page, so a keyboard user would start over at the top
+// after every save. When the button had focus, it gets it back afterwards (unless something else took
+// it, like a dialog); a dialog it opened gives focus back to it when it closes.
+let busyButton = null;
 async function busy(button, fn) {
+  const hadFocus = !!button && document.activeElement === button;
+  if (hadFocus) busyButton = button;
   if (button) button.disabled = true;
-  try { return await fn(); } catch (e) { showError(e); } finally { if (button) button.disabled = false; }
+  try { return await fn(); } catch (e) { showError(e); } finally {
+    if (button) button.disabled = false;
+    if (hadFocus && button.isConnected && lostFocus()) button.focus();
+  }
 }
+const lostFocus = () => !document.activeElement || document.activeElement === document.body;
+document.addEventListener('close', (e) => {
+  if (e.target.tagName !== 'DIALOG') return;
+  setTimeout(() => { if (busyButton && busyButton.isConnected && !busyButton.disabled && lostFocus()) busyButton.focus(); }, 0);
+}, true);
 
 async function copyText(text) {
   try {
