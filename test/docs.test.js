@@ -100,3 +100,16 @@ test('the About page has the teacher guide and says which calendar link to use',
   assert.deepEqual(rows.map((r) => r[0].replace(/ \(.*$/, '')), parts.map((p) => p.name));
   for (const { key } of parts.filter((p) => p.key)) assert.ok(rows.some((r) => r[0].includes(`-${key}.ics`)), `README row for -${key}.ics`);
 });
+
+test('CI: every job has a time limit, and Tests runs the syntax check, npm test and the browser test with axe', () => {
+  const dir = path.join(R, '.github/workflows');
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.yml'))) {
+    const yml = fs.readFileSync(path.join(dir, f), 'utf8');
+    const jobs = yml.slice(yml.indexOf('\njobs:\n')).split(/\n(?= {2}[\w-]+:\n)/).slice(1);
+    assert.ok(jobs.length, `${f} has jobs`);
+    for (const job of jobs) assert.match(job, /\n {4}timeout-minutes: \d+\n/, `${f}: job ${job.trim().split(':')[0]} has timeout-minutes`);
+  }
+  const tests = fs.readFileSync(path.join(dir, 'test.yml'), 'utf8');
+  for (const must of ['node --check', 'npm test', '@axe-core/playwright', 'npm run test:e2e', 'pull_request']) assert.ok(tests.includes(must), `test.yml: ${must}`);
+  assert.match(tests, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/, 'runs on main are never cancelled');
+});

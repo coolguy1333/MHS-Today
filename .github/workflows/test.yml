@@ -4,9 +4,16 @@ on:
   push:
     branches: [main]
   pull_request:
+# read-only token; a newer push to the same PR cancels the older run (main always runs to the end)
+permissions:
+  contents: read
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -19,6 +26,7 @@ jobs:
     # the real pages in Chromium against the real server (test/e2e.js), then every page as every kind of
     # person, phone and desktop, light and dark, checked with axe (test/a11y-sweep.js)
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
