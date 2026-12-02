@@ -419,6 +419,7 @@ const step = (m) => console.log('•', m);
   const calText = await text(sp, '#cal-body');
   assert.match(calText, /Option 1: one calendar with everything/);
   assert.match(calText, /Option 2: separate calendars instead.*but not together with option 1, or everything shows up twice/s);
+  assert.match(calText, /downloads them and keeps a copy.*doesn't delete the copy/s, 'honest about what the calendar app keeps');
   assert.deepEqual(await sp.locator('#cal-body .cal-link-row').evaluateAll((rows) => rows.map((r) => r.dataset.part)), ['all', 'school', 'classes', 'events']);
   assert.match(await text(sp, '#cal-body .cal-link-row[data-part="classes"]'), /Tests, quizzes and assignments for your classes/, 'what each calendar holds, from the server');
   const gHref = await sp.getAttribute('#cal-body .cal-link-row[data-part="classes"] a:has-text("Google")', 'href');

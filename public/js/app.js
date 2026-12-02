@@ -421,7 +421,7 @@ function calendarLinksEl(feeds) {
     h('p', { class: 'small' }, h('strong', null, 'Option 2: '), 'separate calendars instead, each with its own color and on/off switch. Add the ones you want, ',
       h('strong', null, 'but not together with option 1'), ', or everything shows up twice.'),
     CAL_PARTS.slice(1).map(row),
-    h('p', { class: 'small muted' }, 'These calendars show only what you can see in MHS Today, and adding one shares nothing with anyone. Keep the links private: anyone who has one can see what\'s in it. Calendar apps check for changes every few hours, and edits or deletions here show up there after that.'));
+    h('p', { class: 'small muted' }, 'These calendars show only what you can see in MHS Today. Your calendar app (Google, Apple…) downloads them and keeps a copy in your account there, so whoever you share that calendar with sees it too. Keep the links private: anyone who has one can see what\'s in it. Calendar apps check for changes every few hours, and edits or deletions here show up there after that; turning a link off stops the updates but doesn\'t delete the copy, so also remove the calendar in the app.'));
 }
 
 // ---- reporting something someone else posted ----
