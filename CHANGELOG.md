@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.1.1](https://github.com/coolguy1333/MHS-Today/compare/v2.1.0...v2.1.1) (2026-12-02)
+
+
+### Bug Fixes
+
+* copy package.json into the image so the app starts ([4742873](https://github.com/coolguy1333/MHS-Today/commit/4742873781787c5f5aa41bec95b59e743fd8f895))
+* copy package.json into the image so the app starts ([f873384](https://github.com/coolguy1333/MHS-Today/commit/f873384ea33e0b9be2861dfbc053d2151f6f5eef))
+
 ## [2.1.0](https://github.com/coolguy1333/MHS-Today/compare/v2.0.1...v2.1.0) (2026-12-02)
 
 
