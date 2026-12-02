@@ -877,6 +877,22 @@ body.agreeing .tabbar, body.agreeing .nav-wide { display: none !important; } bod
 .emoji-more { margin: 4px 0 8px; }
 .emoji-more summary { cursor: pointer; font-size: 0.9rem; font-weight: 600; color: var(--link); padding: 4px 0; }
 .plan-day { scroll-margin-top: 12px; }
+/* the line at the top: how much is planned, saved or not; Student view and Copy last week */
+.plan-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 12px; margin: 4px 0 10px; }
+.plan-status { margin: 0; }
+.plan-tools [hidden], .plan-tabs[hidden] { display: none; }
+#preview-btn[aria-pressed="true"] { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+/* the class being edited stands out */
+.pd-class:focus-within { box-shadow: 0 0 0 2px var(--gold-edge); border-radius: 6px; }
+.plan-day .pd-class { padding: 2px; }
+.pd-time { margin-top: -2px; }
+.pd-note { margin: 0; }
+.day-kind { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.75rem; font-weight: 600; color: var(--text); }
+/* Student view: what students get instead of the box */
+.plan-preview { display: grid; gap: 4px; padding: 8px; border: 1px dashed var(--border); border-radius: 6px; background: var(--card); }
+.plan-preview.empty { border-style: dotted; }
+.pv-cal-title { font-weight: 600; color: var(--text); }
+.empty-state { display: grid; justify-items: start; gap: 8px; }
 
 /* ---- the theme picker (footer, Profile) ---- */
 .theme-btn { font-size: inherit; }
