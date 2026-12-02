@@ -324,9 +324,9 @@ dialog.profile-card::backdrop { background: rgba(0, 0, 0, 0.5); }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .group-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .group-card { display: flex; flex-direction: column; gap: 6px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); }
-.group-card h3 { margin: 0; font-size: 1.05rem; }
-.group-card h3 a { color: inherit; text-decoration: none; }
-.group-card h3 a:hover { text-decoration: underline; }
+.group-card h2 { margin: 0; font-size: 1.05rem; }
+.group-card h2 a { color: inherit; text-decoration: none; }
+.group-card h2 a:hover { text-decoration: underline; }
 .group-card .row { margin-top: auto; }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
 .filters input[type=search] { flex: 1 1 200px; width: auto; }

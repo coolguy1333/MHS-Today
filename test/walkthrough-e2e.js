@@ -117,8 +117,12 @@ async function walkthrough({ browser, mock, step }) {
     await s.page.waitForSelector('[data-block="yellow"][data-field="name"]');
     await s.page.fill('[data-block="yellow"][data-field="name"]', 'Bio'); // spelled differently: block + teacher is what counts
     await s.page.fill('[data-block="yellow"][data-field="teacher"]', 'Ms. Vale');
-    await s.page.click('#save-btn');
+    // by keyboard: after saving, focus is back on Save, not at the top of the page
+    await s.page.focus('#save-btn');
+    await s.page.keyboard.press('Enter');
     await s.page.waitForSelector('.toast:has-text("Schedule saved")');
+    await s.page.waitForFunction(() => !document.querySelector('#save-btn').disabled);
+    assert.equal(await s.page.evaluate(() => document.activeElement && document.activeElement.id), 'save-btn', 'focus stays on Save');
 
     // the teacher sees that one student gets the Yellow plans
     await t.page.reload();
@@ -138,9 +142,11 @@ async function walkthrough({ browser, mock, step }) {
     assert.equal((await json(s, `/api/plans?from=${monday}&to=${week[4]}`)).length, yellow.length, 'only the Yellow section');
     step(`walkthrough: a student with "Ms. Vale" in Yellow sees today's plan on Today and all ${yellow.length} on the Calendar page`);
 
-    // every calendar link, from the "Add to Google Calendar" dialog, read like a calendar app would
-    await s.page.click('#google-cal');
+    // every calendar link, from the "Add to Google Calendar" dialog (opened by keyboard), read like a calendar app would
+    await s.page.focus('#google-cal');
+    await s.page.keyboard.press('Enter');
     await s.page.waitForSelector('dialog .cal-link-row');
+    assert.ok(await s.page.evaluate(() => !!document.activeElement.closest('dialog[open]')), 'focus moves into the dialog');
     const links = await s.page.locator('dialog .cal-link-row a[href^="webcal:"]').evaluateAll((as) => as.map((a) => a.getAttribute('href').replace(/^webcal:/, 'http:')));
     assert.equal(links.length, 4, 'all-in-one plus three parts');
     const feeds = [];
@@ -157,7 +163,10 @@ async function walkthrough({ browser, mock, step }) {
       assert.equal(parts.flatMap((f) => f.events).filter((e) => e.SUMMARY.includes(p.text)).length, 1, `${p.date} in exactly one part`);
     }
     await s.page.keyboard.press('Escape');
-    step('walkthrough: the student\'s four calendar links parse as RFC 5545 and hold each plan once, on its day');
+    await s.page.waitForFunction(() => !document.querySelector('dialog'));
+    await s.page.waitForFunction(() => document.activeElement && document.activeElement.id === 'google-cal', null, { timeout: 2000 })
+      .catch(() => { throw new Error('closing the dialog should put focus back on "Add to Google Calendar"'); });
+    step('walkthrough: the student\'s four calendar links parse as RFC 5545 and hold each plan once, on its day; keyboard focus comes back after Save and the dialog');
 
     // a classmate with another teacher for Yellow: none of it, anywhere
     const other = await person('student one', byKey.student.identity);
