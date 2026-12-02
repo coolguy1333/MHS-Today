@@ -35,15 +35,15 @@ module.exports = function icalendar(app) {
         ? 'Events of the groups you advise, and events you made or were invited to.'
         : 'Events you made, signed up for or were invited to, and your groups\' events. Other school events stay on the Calendar page until you sign up.'
     };
-    if (part) return text[part];
-    const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1).replace(/\.$/, '');
-    return `Everything: ${lower(text.school)}; ${lower(text.classes)}; ${lower(text.events.split('. ')[0])}.`;
+    return part ? text[part] : `School days, ${teacher ? 'lesson plans' : 'classes & assignments'}, and events & clubs, all in one calendar.`;
   }
+  // a teacher's classes calendar has only their lesson plans, so it is called that
+  const partName = (u, part) => (part === 'classes' && isTeacher(u) ? 'MHS Today · Lesson plans' : PARTS[part].name);
   const feedUrl = (u, part) => (u.calendarToken ? `${config.publicUrl}/cal/${u.calendarToken}${part ? `-${part}` : ''}.ics` : null);
   const feeds = (u) => (u.calendarToken
     ? {
       url: feedUrl(u), name: 'MHS Today', contains: contains(u, null),
-      parts: Object.fromEntries(Object.entries(PARTS).map(([k, p]) => [k, { url: feedUrl(u, k), name: p.name, contains: contains(u, k) }]))
+      parts: Object.fromEntries(Object.keys(PARTS).map((k) => [k, { url: feedUrl(u, k), name: partName(u, k), contains: contains(u, k) }]))
     }
     : { url: null, parts: null });
   // an archived account (graduated) has no calendar until it's restored
@@ -168,7 +168,7 @@ module.exports = function icalendar(app) {
   function build(user, part = null) {
     const now = Date.now();
     const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MHS Today//Calendar//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
-      `X-WR-CALNAME:${esc(part ? PARTS[part].name : 'MHS Today')}`,
+      `X-WR-CALNAME:${esc(part ? partName(user, part) : 'MHS Today')}`,
       `X-WR-CALDESC:${esc(`${contains(user, part)} Private: anyone with this link can see it. Manage it in MHS Today on Profile → Notifications & calendar.`)}`,
       `X-WR-TIMEZONE:${config.tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H'];
     const t = today();

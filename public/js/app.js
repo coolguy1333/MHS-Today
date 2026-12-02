@@ -405,8 +405,9 @@ const CAL_PARTS = [['', 'Everything in one calendar', 'School days, classes and 
 // Google gets the https link: given webcal:// it fetches over plain http, sending the private link unencrypted.
 const googleCalUrl = (url) => `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(url)}`;
 function calendarLinksEl(feeds) {
-  const row = ([key, name, fallback]) => {
+  const row = ([key, label, fallback]) => {
     const f = key ? feeds.parts[key] : feeds;
+    const name = key && f.name ? f.name.replace(/^MHS Today · /, '') : label; // a teacher's is "Lesson plans"
     return h('div', { class: 'cal-link-row' + (key ? '' : ' all'), 'data-part': key || 'all' },
       h('div', null, h('strong', null, name), h('div', { class: 'small muted' }, f.contains || fallback)),
       h('div', { class: 'row nowrap' },
