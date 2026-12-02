@@ -35,7 +35,7 @@
     const shown = groups.filter((g) => (!kind || g.kind === kind) && (!$('mine').checked || ['leader', 'member', 'advisor'].includes(g.myRole))
       && (!q || `${g.name} ${g.description}`.toLowerCase().includes(q)));
     fill($('groups'), shown.length ? shown.map((g) => h('div', { class: 'group-card' },
-      h('h3', null, h('a', { href: groupLink(g) }, g.name)),
+      h('h2', null, h('a', { href: groupLink(g) }, g.name)),
       h('div', { class: 'small muted' }, `${GROUP_KINDS[g.kind]} · ${g.memberCount} member${g.memberCount === 1 ? '' : 's'}`,
         g.approved ? null : [' · ', h('span', { class: 'badge vis' }, 'Waiting for approval')]),
       g.myRole === 'invited' ? h('p', { class: 'small' }, h('span', { class: 'badge' }, 'Invitation'), ' Its leaders asked you to be the advisor.') : null,

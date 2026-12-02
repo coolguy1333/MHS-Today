@@ -1,7 +1,8 @@
 'use strict';
 // Part of test/e2e.js: every page as every kind of person, on a phone (390 px) and a desktop (1280 px),
 // in light and dark. Fails on serious or critical axe violations, pages wider than the screen, tap targets
-// smaller than 24 x 24 px (WCAG 2.5.8, with its inline-link and spacing exceptions) and console errors.
+// smaller than 24 x 24 px (WCAG 2.5.8, with its inline-link and spacing exceptions), console errors, and
+// headings that skip a level or a page without exactly one h1 and one <main>.
 // The people and data come from test/seed.js (the same made-up school as `npm run demo`).
 const { loadConfig } = require('../src/config');
 const { createApp } = require('../src/app');
@@ -62,6 +63,20 @@ function smallTargets() {
     }
   }
   return out;
+}
+
+// In the page: heading and landmark structure axe leaves to "best practice": one visible h1, no skipped
+// heading levels (h1 -> h3), one <main>, and a language on <html>.
+function structure() {
+  const shown = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && !el.closest('[hidden], dialog:not([open])');
+  const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(shown).map((el) => Number(el.tagName[1]));
+  const out = [];
+  const h1 = levels.filter((l) => l === 1).length;
+  if (h1 !== 1) out.push(`${h1} visible h1 headings (want 1)`);
+  for (let i = 1; i < levels.length; i++) if (levels[i] > levels[i - 1] + 1) out.push(`heading skips h${levels[i - 1]} -> h${levels[i]}`);
+  if (document.querySelectorAll('main').length !== 1) out.push(`${document.querySelectorAll('main').length} <main> elements`);
+  if (!document.documentElement.lang) out.push('no lang on <html>');
+  return [...new Set(out)];
 }
 
 async function sweep({ browser, mock, step }) {
@@ -125,6 +140,7 @@ async function sweep({ browser, mock, step }) {
           const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
           if (over > 1) failures.push(`${where(key)} page is ${over}px wider than the screen`);
           for (const t of await page.evaluate(smallTargets)) failures.push(`${where(key)} tap target under 24x24: ${t}`);
+          for (const t of await page.evaluate(structure)) failures.push(`${where(key)} ${t}`);
           checked++;
         }
       } catch (e) {
@@ -133,7 +149,7 @@ async function sweep({ browser, mock, step }) {
     }
     const queue = combos.slice();
     await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await runCombo(queue.shift()); }));
-    step(`accessibility sweep: ${checked} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark) with axe, overflow, tap targets and console`);
+    step(`accessibility sweep: ${checked} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark) with axe, overflow, tap targets, headings and console`);
   } finally {
     await app.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -141,4 +157,4 @@ async function sweep({ browser, mock, step }) {
   return [...new Set(failures)];
 }
 
-module.exports = { sweep, smallTargets, PAGES, ROLES };
+module.exports = { sweep, smallTargets, structure, PAGES, ROLES };
