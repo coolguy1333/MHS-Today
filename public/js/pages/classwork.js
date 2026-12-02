@@ -196,7 +196,7 @@
         h('div', { class: 'small muted' }, `added by ${i.by}`)),
       h('div', { class: 'row nowrap small row-actions' },
         onMyList(i) ? h('span', { class: 'muted' }, 'On my list ✓') : h('button', {
-          class: 'linklike', type: 'button', 'aria-label': `Add ${i.title} to my to-do list`,
+          class: 'linklike', type: 'button', 'aria-label': `Add to my list: ${i.title}`,
           onclick: (e) => busy(e.currentTarget, async () => {
             await api('POST', '/api/todos', { title: todoTitle(i), due: i.due, block: i.block, notes: i.notes });
             toast('Added to your to-do list');

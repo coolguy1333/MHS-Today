@@ -1,6 +1,6 @@
-// Browser end-to-end check (manual; not part of `npm test`). Drives the real pages in Chromium against the
+// Browser end-to-end check (not part of `npm test`; CI runs it as "Tests / browser"). Drives the real pages in Chromium against the
 // real server and a mock Google, with the server's clock pinned to a school morning so the live countdown is
-// predictable. Needs Playwright:   npm i --no-save playwright && npx playwright install chromium
+// predictable. Needs Playwright and axe:   npm i --no-save playwright @axe-core/playwright && npx playwright install chromium
 //   node test/e2e.js            (set CHROMIUM_PATH to use an existing Chromium; screenshots go to $TMPDIR/mhs-e2e)
 let chromium;
 try { ({ chromium } = require('playwright')); } catch {
@@ -670,7 +670,13 @@ const step = (m) => console.log('•', m);
   await sp.keyboard.press('Tab');
   assert.equal(await sp.evaluate(() => document.activeElement.className), 'skip-link');
 
+  // every page x every kind of person x phone/desktop x light/dark: axe, overflow, tap targets, console
+  const a11y = process.env.E2E_SKIP_SWEEP === '1' ? [] : await require('./a11y-sweep').sweep({ browser, mock, step });
   await browser.close(); await ctx.close(); await mock.close();
+  if (a11y.length) {
+    console.log(`\nACCESSIBILITY SWEEP (${a11y.length}):\n` + a11y.join('\n'));
+    process.exitCode = 1;
+  }
   const real = problems.filter((p) => !/Failed to load resource: the server responded with a status of (401|403|404|429)/.test(p));
   console.log(`Screenshots: ${SHOTS}`);
   console.log(real.length ? '\nPROBLEMS:\n' + real.join('\n') : '\nNo console errors, page errors or CSP violations.');
