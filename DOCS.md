@@ -114,7 +114,7 @@ What each item is, which feed has it, and for how long (`UID` is `<prefix>@mhs-h
 | School day (`school`) | `-school` | everyone | 2 weeks back to 6 months ahead | `day-<date>` |
 | Day off (`school`) | `-school` | everyone | from 30 days back | `noschool-<date>` |
 | Test, quiz, assignment, project (`classwork`) | `-classes` | people with that class (same name and teacher) | until the due day | `cw-<id>` |
-| Lesson plan (`plan`) | `-classes` | the teacher who wrote it, and students matched to it (see Lesson plans) | from 2 weeks back | `plan-<id>` |
+| Lesson plan (`plan`) | `-classes` | the teacher who wrote it, and any student who lists that teacher on that block (matched by what students type, not a roster; see Lesson plans) | from 2 weeks back | `plan-<id>` |
 | Study session (`study`) | `-classes` | people who said they're going | until its day | `study-<id>` |
 | To-do with a due date (`todo`) | `-classes` | only its owner; open ones | from 2 weeks back | `todo-<id>` |
 | Event (`event`) / group event (`group`) | `-events` | events the person made, signed up for or was invited to, and their groups' events (one hidden by reports stays only in its author's) | until cleanup; each meeting of a repeating event 2 weeks back to 6 months ahead | `ev-<id>` or `ev-<id>-<date>` |

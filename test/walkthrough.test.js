@@ -53,7 +53,8 @@ const at = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 6
 // what any subscriber's links must satisfy, whoever they are
 function checkLinks(who, f) {
   assert.equal(f.all.props['X-WR-CALNAME'], 'MHS Today', who);
-  for (const p of PARTS) assert.equal(f[p].props['X-WR-CALNAME'], NAMES[p], `${who} ${p}`);
+  // (a teacher's classes calendar may be named for what it holds: "MHS Today · Lesson plans")
+  for (const p of PARTS) assert.ok([NAMES[p], ...(p === 'classes' ? ['MHS Today · Lesson plans'] : [])].includes(f[p].props['X-WR-CALNAME']), `${who} ${p}`);
   for (const k of ['all', ...PARTS]) assert.equal(f[k].props['X-WR-TIMEZONE'], 'America/Chicago');
   // the parts split the all-in-one feed exactly: nothing lost, nothing in two parts, same UIDs
   const uids = (k) => f[k].events.map((e) => e.UID);
