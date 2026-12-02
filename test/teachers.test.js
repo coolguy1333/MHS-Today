@@ -317,3 +317,25 @@ test('lesson plans reach: with one teacher of that last name, a student who call
   assert.deepEqual(r.classes.yellow.namedDifferently, [{ name: 'English 11', students: 1, yours: 'red' }]);
   assert.deepEqual(r.classes.red.otherBlocks, [{ block: 'yellow', students: 1 }]);
 });
+
+test('lesson plans: a teacher can plan their advisory; their advisory students see it', async () => {
+  const ctx = await startApp({ mock });
+  const t = await teacher(ctx, 5);
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const max = await as(ctx, 3, { given_name: 'Max' });
+  await t.put('/api/classes', { red: { name: 'Machine Tool I' }, advisory: { name: 'Advisory' } });
+  await kim.put('/api/classes', { advisory: { name: 'Advisory', teacher: 'Mr. Wienke', room: '119' } });
+  await max.put('/api/classes', { advisory: { name: 'Advisory', teacher: 'Smith' } });
+  const day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  const p = await t.put('/api/plans', { block: 'advisory', date: day, text: 'College application talk' });
+  assert.equal(p.status, 200);
+  assert.equal(p.data.block, 'advisory');
+  assert.deepEqual((await kim.get('/api/plans')).data.map((x) => [x.block, x.text]), [['advisory', 'College application talk']]);
+  assert.deepEqual((await max.get('/api/plans')).data, [], "another teacher's advisory");
+  assert.ok((await kim.get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'plan' && i.title === 'Advisory: College application talk'));
+  assert.equal((await t.get('/api/plans/reach')).data.classes.advisory.students, 1);
+  // only their own advisory
+  const t2 = await teacher(ctx, 6, { family_name: 'Ortiz' });
+  await t2.put('/api/classes', { red: { name: 'Art' } });
+  assert.equal((await t2.put('/api/plans', { block: 'advisory', date: day, text: 'x' })).status, 400, 'no advisory class');
+});
