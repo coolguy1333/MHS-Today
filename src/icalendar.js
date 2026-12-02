@@ -11,7 +11,7 @@
 const crypto = require('node:crypto');
 
 module.exports = function icalendar(app) {
-  const { route, state, db, config, HttpError, limiter, today, cal, bell, features, isTeacher, hasOwn } = app;
+  const { route, state, db, config, HttpError, limiter, today, cal, bell, features, isTeacher } = app;
 
   // One link with everything, and one per part, so each can be its own calendar in Google
   // Calendar (its own name, color and on/off switch): /cal/<token>.ics, /cal/<token>-school.ics …
@@ -49,27 +49,17 @@ module.exports = function icalendar(app) {
   // an archived account (graduated) has no calendar until it's restored
   const userByToken = (t) => (/^[0-9a-f]{48}$/.test(t) ? Object.values(state.users).find((u) => u.calendarToken === t && !u.archived) || null : null);
 
-  // Where a color block meets on a date, in school time: { time, endTime, hour, letter }; { letter }
-  // alone when the block doesn't meet on that day letter (each day skips two colors); null on a day off.
-  function blockTime(date, block) {
-    if (!bell.BLOCK_KEYS.includes(block) || cal.parseDate(date) === null) return null;
-    const c = state.calendar;
-    const info = cal.dayInfo(c, date);
-    if (!info.schoolDay || !hasOwn(bell.ROTATION, info.dayLetter)) return null;
-    const hour = bell.ROTATION[info.dayLetter].indexOf(block) + 1;
-    const periods = ((hasOwn(c.customTypes, info.scheduleType) && c.customTypes[info.scheduleType]) || bell.SCHEDULES[info.scheduleType] || bell.SCHEDULES.daily).periods;
-    const p = hour ? periods.find((x) => x.hour === hour) : null;
-    return p ? { time: p.start, endTime: p.end, hour, letter: info.dayLetter } : { letter: info.dayLetter };
-  }
   // Items for one class (tests, lesson plans, to-dos) come with its block instead of a time: they go
   // at that class's time that day, or stay all-day (saying why) when it doesn't meet then.
   function withBlockTime(it) {
-    if (it.time || !it.block) return it;
-    const t = blockTime(it.date, it.block);
-    if (!t) return it;
+    if (it.time || !it.block || !bell.BLOCK_KEYS.includes(it.block) || cal.parseDate(it.date) === null) return it;
+    const info = cal.dayInfo(state.calendar, it.date);
+    const p = bell.blockPeriod(info, it.block, state.calendar.customTypes);
     const color = bell.blockInfo(it.block).label;
-    const where = t.time ? `${color}, Hour ${t.hour} on Day ${t.letter}` : `${color} doesn't meet on Day ${t.letter}`;
-    return { ...it, ...(t.time ? { time: t.time, endTime: t.endTime } : {}), where }; // `where` starts the feed's description
+    const where = p ? `${color}, Hour ${p.hour} on Day ${info.dayLetter}`
+      : !info.schoolDay ? (info.reason === 'weekend' ? '' : `No school that day${info.label ? ` (${info.label})` : ''}`)
+        : info.dayLetter ? `${color} doesn't meet on Day ${info.dayLetter}` : ''; // no day letters set yet: unknown
+    return { ...it, ...(p ? { time: p.start, endTime: p.end } : {}), where }; // `where` starts the feed's description
   }
   const itemsFor = (user, opts) => features.flatMap((f) => (f.calendarItems ? f.calendarItems(user, opts) : [])).map(withBlockTime);
 

@@ -28,15 +28,27 @@ module.exports = function plans(app) {
     if (!c || !k || bell.teacherKey(c.teacher) !== k) return false;
     return norm(c.name) === norm(name) || (counts.get(k) || 0) <= 1;
   }
-  // does `user` (a student) have the class this plan is for?
+  // Does the plan's class meet that day? { meets, period }: not on a day off (also one added after the
+  // plan was written) or a day letter that skips that color. Before an admin sets the day letters
+  // nobody can tell, so it counts as meeting (with no period).
+  function meeting(p) {
+    const info = cal.dayInfo(state.calendar, p.date);
+    if (!info.schoolDay) return { meets: false, period: null };
+    if (!info.dayLetter) return { meets: true, period: null };
+    const period = bell.blockPeriod(info, p.block, state.calendar.customTypes);
+    return { meets: !!period, period };
+  }
+  // does `user` (a student) have the class this plan is for, on a day it meets?
   function forStudent(user, p, counts) {
     const t = getUser(p.by);
-    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts);
+    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts) && meeting(p).meets;
   }
   const visible = (user, p, counts) => (isTeacher(user) ? p.by === user.id : forStudent(user, p, counts));
+  // `meets` (false: students don't see it) and the hour it meets in that day (null when unknown)
   const view = (p) => {
     const t = getUser(p.by);
-    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text, teacher: t ? t.name : 'Former teacher', updated: p.updated };
+    const { meets, period } = meeting(p);
+    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text, teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null };
   };
   // each line cleaned on its own, so line breaks survive
   const cleanPlanText = (t) => (typeof t === 'string' ? t.split(/\r?\n/) : []).map((l) => cleanText(l, 600)).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
@@ -124,13 +136,15 @@ module.exports = function plans(app) {
   });
 
   return {
-    // at the class's time that day (src/icalendar.js finds it from the block); students see whose plan it is
+    // at the class's time that day (src/icalendar.js finds it from the block), titled "Plan · English 10,
+    // Hour 2: Poetry unit…" so two sections of a class tell apart; students see whose plan it is
     calendarItems: (user) => { const counts = lastNameCounts(); return state.plans.filter((p) => p.date >= cal.addDays(today(), -14) && visible(user, p, counts)).map((p) => {
       const first = Array.from(p.text.split('\n')[0]);
       const t = getUser(p.by);
+      const { period } = meeting(p);
       return {
         uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, block: p.block, modified: p.updated,
-        title: `${p.name}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
+        title: `Plan · ${p.name}${period ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
         description: isTeacher(user) ? p.text : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${p.text}`
       };
     }); },
