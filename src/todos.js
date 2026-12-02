@@ -89,7 +89,10 @@ module.exports = function todos(app) {
     // for the evening-before reminder: what's on `user`'s list for `date`
     todosDueOn: (user, date) => state.todos.filter((t) => t.by === user.id && !t.done && t.due === date).map((t) => t.title),
     calendarItems: (user) => state.todos.filter((t) => t.by === user.id && !t.done && t.due && t.due >= cal.addDays(today(), -14))
-      .map((t) => ({ uid: `todo-${t.id}`, kind: 'todo', date: t.due, time: null, title: `To do: ${t.title}`, description: t.notes })),
+      .map((t) => {
+        const c = t.block && hasOwn(user.classes, t.block) ? user.classes[t.block] : null; // at that class's time
+        return { uid: `todo-${t.id}`, kind: 'todo', date: t.due, time: null, block: c ? t.block : null, title: `To do: ${t.title}${c ? ` (${c.name})` : ''}`, description: t.notes };
+      }),
     userData: (user) => ({ todoList: mine(user).sort(order).map((t) => ({ title: t.title, due: t.due, notes: t.notes, done: !!t.done })) }),
     status: () => ({ todos: state.todos.length }),
     exportData: () => ({ todos: state.todos }),

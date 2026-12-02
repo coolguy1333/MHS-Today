@@ -312,7 +312,7 @@
       return;
     }
     fill(box,
-      h('p', { class: 'small muted' }, 'Add everything as one calendar, or each part as its own (its own color, and you can turn each one on or off).'),
+      h('p', { class: 'small muted' }, 'Your MHS Today calendar in Google, iPhone or any calendar app. Pick one of the two options below.'),
       calendarLinksEl(feeds),
       h('details', { class: 'small' }, h('summary', null, 'Using Google Calendar?'),
         h('ul', null,
@@ -321,7 +321,7 @@
             ' choose ', h('em', null, 'Other calendars → + → From URL'), ' and paste a copied link.'),
           h('li', null, 'It then shows up in the Google Calendar app on your phone (if not, open the app\'s settings and turn on sync for "MHS Today").'),
           h('li', null, 'Google checks for changes every few hours, so new classwork or events can take a while to appear. Apple Calendar updates more often.'))),
-      h('p', { class: 'small muted' }, 'Keep these links private: anyone with one can see what is in it. Any other calendar app works too: "subscribe" or "add from URL" with a copied link. ',
+      h('p', { class: 'small muted' }, 'Any other calendar app works too: "subscribe" or "add from URL" with a copied link. Shared a link by mistake? Make new ones: the old links stop working. ',
         h('button', {
           class: 'linklike', type: 'button',
           onclick: (e) => { if (confirm('Make new links? The old ones stop working, so calendars using them stop updating.')) busy(e.currentTarget, async () => renderCalendar(await api('POST', '/api/me/calendar', {}))); }
