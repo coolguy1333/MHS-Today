@@ -96,6 +96,16 @@ GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=... ADMIN_EMAILS=you@example.com node 
 
 Data goes to `./data/` (set `DATA_DIR` to change). `SCHOOL_TZ` (default `America/Chicago`) is the school's time zone; it is only configurable outside WebManager.
 
+### Try it without Google: the demo
+
+`npm run demo` starts the real app on `http://127.0.0.1:3110` with a stand-in for Google sign-in, a temporary data folder (removed when you stop it) and one made-up account for each kind of person: owner, admin, student, verified student, group leader, a new student who hasn't accepted the terms, an approved teacher with classes and lesson plans, a teacher with no classes yet, a teacher waiting for approval, and a senior archived after graduation. It also adds groups, events, tests, a study session, a report and a photo waiting for an admin, day letters and days off. It prints a sign-in link for each person (all of them are listed at `http://127.0.0.1:3111/demo`).
+
+- `DEMO_PORT=4110` changes the port (sign-in links use the next one).
+- `DEMO_TIME=mid-hour` pins the server's clock to a moment in a demo week. Presets: `before-school`, `mid-hour`, `passing`, `a-lunch`, `b-lunch`, `c-lunch`, `advisory`, `early-release`, `custom`, `after-school`, `weekend`, `no-school`, `after-graduation`. A time also works: `2026-10-05T10:00` (school time zone) or `2026-10-05T15:00:00Z`.
+- `DEMO_KEEP=1` keeps the data folder; `DEMO_LOG=1` shows the server log.
+
+It refuses to start with `NODE_ENV=production` or with `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` set, and the stand-in sign-in lives only in `test/`: the real server has no such route.
+
 ## Tests
 
 `npm test` runs the unit and integration tests (no dependencies, no network, Google is mocked). `npm run test:e2e` drives the real pages in Chromium (needs Playwright: `npm i --no-save playwright && npx playwright install chromium`). Both run on every push and pull request. More detail on how the app works is in [`DOCS.md`](./DOCS.md).

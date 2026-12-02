@@ -3,7 +3,8 @@
 const http = require('node:http');
 const crypto = require('node:crypto');
 
-async function startMockGoogle() {
+// port: 0 (default) picks a free one; the demo (test/demo.js) asks for a fixed one.
+async function startMockGoogle({ port = 0 } = {}) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const other = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }); // for "wrong signature" tests
   const kid = 'test-key-1';
@@ -23,6 +24,7 @@ async function startMockGoogle() {
     // tweaks applied to the next id_token (wrong aud, expired, ...)
     claimOverrides: {},
     denyNext: false,
+    extraRoute: null, // (req, res, url) => true when it answered the request (test/demo.js)
     // connecting Google Tasks: the scope Google says was granted (null = what was asked for), and
     // whether to leave out the refresh token
     grantScope: null,
@@ -71,6 +73,7 @@ async function startMockGoogle() {
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, origin);
+    if (mock.extraRoute && mock.extraRoute(req, res, url)) return; // the demo's "sign in as" links
     if (url.pathname === '/auth') {
       const q = url.searchParams;
       const redirectUri = q.get('redirect_uri');
@@ -174,7 +177,7 @@ async function startMockGoogle() {
     });
   }
 
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(port, '127.0.0.1', resolve); });
   origin = `http://127.0.0.1:${server.address().port}`;
   return mock;
 }
