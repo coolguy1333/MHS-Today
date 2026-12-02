@@ -34,7 +34,7 @@ module.exports = function plans(app) {
   function meeting(p) {
     const info = cal.dayInfo(state.calendar, p.date);
     if (!info.schoolDay) return { meets: false, period: null };
-    if (!bell.classHoursKnown(info, state.calendar.customTypes)) return { meets: true, period: null };
+    if (!bell.classHoursKnown(info, state.calendar.customTypes, p.block)) return { meets: true, period: null };
     const period = bell.blockPeriod(info, p.block, state.calendar.customTypes);
     return { meets: !!period, period };
   }
@@ -147,7 +147,7 @@ module.exports = function plans(app) {
       const { period } = meeting(p);
       return {
         uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, block: p.block, modified: p.updated,
-        title: `Plan · ${p.name}${period ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
+        title: `Plan · ${p.name}${period && Number.isInteger(period.hour) ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
         description: isTeacher(user) ? p.text : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${p.text}`
       };
     }); },

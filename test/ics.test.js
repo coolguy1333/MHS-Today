@@ -391,3 +391,20 @@ test('feeds: on a custom schedule, plans follow its hours; with no hours linked,
   assert.deepEqual([testing.allDay, testing.description], [true, 'Lesson plan from Jason W.:\nTesting day'], 'all day, no "doesn\'t meet" note');
   assert.equal(one(f.school, (e) => e.uid === `day-${tue}@mhs-hub`, 'testing day').summary, 'Day B · State testing');
 });
+
+test('bellSchedule.blockPeriod: colors follow the day letter; advisory meets on days with an advisory period, at its time', () => {
+  const bell = require('../public/js/bellSchedule.js');
+  const day = (scheduleType, dayLetter, schoolDay = true) => ({ schoolDay, dayLetter, scheduleType });
+  assert.deepEqual(bell.blockPeriod(day('daily', 'A'), 'red', {}), bell.SCHEDULES.daily.periods[1], 'Red is Hour 2 on Day A');
+  assert.equal(bell.blockPeriod(day('daily', 'A'), 'blue', {}), null, 'Blue skips Day A');
+  assert.equal(bell.blockPeriod(day('daily', 'A', false), 'red', {}), null, 'no school');
+  const adv = bell.blockPeriod(day('advisory', 'C'), bell.ADVISORY, {});
+  assert.deepEqual([adv.start, adv.end], ['10:36', '11:06'], 'advisory period on an advisory day');
+  assert.equal(bell.blockPeriod(day('advisory', null), bell.ADVISORY, {}).start, '10:36', 'no day letter needed');
+  assert.equal(bell.blockPeriod(day('daily', 'A'), bell.ADVISORY, {}), null, 'no advisory on a regular day');
+  const custom = { 'x-pep': { label: 'Pep', periods: [{ label: 'Advisory', hour: 'advisory', start: '07:30', end: '08:00' }, { label: 'Rally', hour: null, start: '08:05', end: '09:00' }] } };
+  assert.equal(bell.blockPeriod(day('x-pep', 'B'), bell.ADVISORY, custom).start, '07:30', 'a custom schedule\'s advisory period');
+  assert.equal(bell.classHoursKnown(day('x-pep', 'B'), custom, 'red'), true, 'it links an hour, so Red not meeting is known');
+  assert.equal(bell.classHoursKnown(day('advisory', null), {}, 'red'), false, 'no day letters: unknown for colors');
+  assert.equal(bell.classHoursKnown(day('advisory', null), {}, bell.ADVISORY), true, 'but known for advisory');
+});
