@@ -1,7 +1,8 @@
 'use strict';
 // Part of test/e2e.js: every page as every kind of person, on a phone (390 px) and a desktop (1280 px),
 // in light and dark. Fails on serious or critical axe violations, pages wider than the screen, tap targets
-// smaller than 24 x 24 px (WCAG 2.5.8, with its inline-link and spacing exceptions) and console errors.
+// smaller than 24 x 24 px (WCAG 2.5.8, with its inline-link and spacing exceptions), console errors, and
+// headings that skip a level or a page without exactly one h1 and one <main>.
 // The people and data come from test/seed.js (the same made-up school as `npm run demo`).
 const { loadConfig } = require('../src/config');
 const { createApp } = require('../src/app');
@@ -9,12 +10,18 @@ const cal = require('../public/js/calendar.js');
 const { seed, DOMAIN } = require('./seed');
 const { freePort } = require('./helpers');
 
-const PAGES = ['/', '/simple.html', '/schedule.html', '/classwork.html', '/calendar.html', '/events.html', '/groups.html',
+const PAGES = ['/', '/simple.html', '/simple.html?schedule=1', '/schedule.html', '/classwork.html', '/calendar.html', '/events.html', '/groups.html',
   '/group.html?id=GROUP', '/friends.html', '/lunch.html', '/links.html', '/plans.html', '/account.html', '/feedback.html',
   '/about.html', '/terms.html', '/admin.html', '/login.html', '/offline.html', '/no-such-page'];
 const ROLES = ['signedout', 'newstudent', 'student', 'verified', 'leader', 'pending', 'teacher', 'teacher2', 'admin', 'owner', 'senior'];
 const SIZES = [{ name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true }, { name: 'desktop', width: 1280, height: 900 }];
 const SCHEMES = ['light', 'dark'];
+// Layouts change with the clock (finished periods, a weekend week, an advisory day), so a smaller set of
+// people and pages is checked again at other moments of the seeded week (test/seed.js: Monday is Day A,
+// Wednesday advisory). Times are school time; `day` counts from that Monday.
+const PHASES = [{ name: 'advisory afternoon', day: 2, time: '13:30' }, { name: 'weekend', day: 5, time: '11:00' }];
+const PHASE_ROLES = ['signedout', 'student', 'teacher', 'admin'];
+const PHASE_PAGES = ['/', '/simple.html?schedule=1', '/schedule.html', '/classwork.html', '/calendar.html', '/plans.html'];
 // Resource errors the pages expect (signed-out API calls, the 404 page itself, rate limits).
 const EXPECTED = /Failed to load resource: the server responded with a status of (401|403|404|429)/;
 
@@ -64,6 +71,30 @@ function smallTargets() {
   return out;
 }
 
+// In the page: heading and landmark structure axe leaves to "best practice": one visible h1, no skipped
+// heading levels (h1 -> h3), one <main>, and a language on <html>.
+function structure() {
+  const shown = (el) => !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length) && !el.closest('[hidden], dialog:not([open])');
+  const levels = [...document.querySelectorAll('h1, h2, h3, h4, h5, h6')].filter(shown).map((el) => Number(el.tagName[1]));
+  const out = [];
+  const h1 = levels.filter((l) => l === 1).length;
+  if (h1 !== 1) out.push(`${h1} visible h1 headings (want 1)`);
+  for (let i = 1; i < levels.length; i++) if (levels[i] > levels[i - 1] + 1) out.push(`heading skips h${levels[i - 1]} -> h${levels[i]}`);
+  if (document.querySelectorAll('main').length !== 1) out.push(`${document.querySelectorAll('main').length} <main> elements`);
+  if (!document.documentElement.lang) out.push('no lang on <html>');
+  return [...new Set(out)];
+}
+
+// 'YYYY-MM-DD' + 'HH:MM' in the school's time zone -> epoch ms (tries the two US offsets)
+function zoned(date, time, tz) {
+  for (const off of [5, 6]) {
+    const ms = Date.parse(`${date}T${time}:00Z`) + off * 3600e3;
+    const local = cal.schoolNow(tz, new Date(ms));
+    if (local.date === date && Math.round(local.minutes) === Number(time.slice(0, 2)) * 60 + Number(time.slice(3))) return ms;
+  }
+  throw new Error(`no such school time ${date} ${time}`);
+}
+
 async function sweep({ browser, mock, step }) {
   let AxeBuilder;
   try { AxeBuilder = require('@axe-core/playwright').default; } catch {
@@ -95,10 +126,10 @@ async function sweep({ browser, mock, step }) {
     const combos = [];
     for (const role of ROLES) for (const size of SIZES) for (const scheme of SCHEMES) combos.push({ role, size, scheme });
     let checked = 0;
-    async function runCombo({ role, size, scheme }) {
+    async function runCombo({ role, size, scheme, pages = PAGES, phase = '' }) {
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: !!size.isMobile, hasTouch: !!size.hasTouch, colorScheme: scheme });
       const page = await context.newPage();
-      const where = (p) => `[${role} ${size.width} ${scheme}] ${p}`;
+      const where = (p) => `[${role} ${size.width} ${scheme}${phase ? ` ${phase}` : ''}] ${p}`;
       let current = '';
       page.on('pageerror', (e) => failures.push(`${where(current)} pageerror: ${e.message}`));
       page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) failures.push(`${where(current)} console.error: ${m.text().slice(0, 200)}`); });
@@ -106,7 +137,7 @@ async function sweep({ browser, mock, step }) {
       try {
         if (role !== 'signedout') await signIn(page, role);
         const seen = new Set();
-        for (const p of PAGES) {
+        for (const p of pages) {
           current = p.replace('GROUP', groupId);
           await page.goto(base + current);
           await page.waitForLoadState('networkidle');
@@ -125,15 +156,33 @@ async function sweep({ browser, mock, step }) {
           const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
           if (over > 1) failures.push(`${where(key)} page is ${over}px wider than the screen`);
           for (const t of await page.evaluate(smallTargets)) failures.push(`${where(key)} tap target under 24x24: ${t}`);
+          for (const t of await page.evaluate(structure)) failures.push(`${where(key)} ${t}`);
           checked++;
         }
       } catch (e) {
         failures.push(`${where(current)} could not finish: ${e.message.split('\n')[0]}`);
       } finally { await context.close(); }
     }
-    const queue = combos.slice();
-    await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await runCombo(queue.shift()); }));
-    step(`accessibility sweep: ${checked} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark) with axe, overflow, tap targets and console`);
+    const run = async (list) => { const queue = list.slice(); await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await runCombo(queue.shift()); })); };
+    await run(combos);
+    // the same checks at other moments: the server's clock is moved (pages read the time from it)
+    const pinned = Date.now;
+    const { mondayOf, addDays } = require('./seed');
+    const monday = mondayOf(cal.schoolNow(config.tz).date);
+    let phaseViews = 0;
+    try {
+      for (const ph of PHASES) {
+        const target = zoned(addDays(monday, ph.day), ph.time, config.tz);
+        const offset = target - pinned();
+        Date.now = () => pinned() + offset;
+        const before = checked;
+        const list = [];
+        for (const role of PHASE_ROLES) for (const size of SIZES) for (const scheme of SCHEMES) list.push({ role, size, scheme, pages: PHASE_PAGES, phase: ph.name });
+        await run(list);
+        phaseViews += checked - before;
+      }
+    } finally { Date.now = pinned; }
+    step(`accessibility sweep: ${checked - phaseViews} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark), plus ${phaseViews} at ${PHASES.map((p) => p.name).join(' and ')}, with axe, overflow, tap targets, headings and console`);
   } finally {
     await app.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -141,4 +190,4 @@ async function sweep({ browser, mock, step }) {
   return [...new Set(failures)];
 }
 
-module.exports = { sweep, smallTargets, PAGES, ROLES };
+module.exports = { sweep, smallTargets, structure, PAGES, ROLES };

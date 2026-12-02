@@ -96,7 +96,8 @@
         h('button', { class: 'linklike', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, '×')),
       h('p', { class: 'small muted' }, 'Pick one of the two options. Google opens in a new tab: click Add there (on a computer; the Google Calendar phone app can\'t add a calendar from a link).'),
       calendarLinksEl(feeds),
-      h('p', { class: 'small muted' }, 'Manage or turn off these links in ', h('a', { href: 'account.html#alerts' }, 'Profile → Notifications & calendar'), '.'));
+      h('p', { class: 'small muted' }, 'Not sure which? ', h('a', { href: 'about.html#calendar-links' }, 'What each calendar has'),
+        '. Manage or turn off these links in ', h('a', { href: 'account.html#alerts' }, 'Profile → Notifications & calendar'), '.'));
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg);
     dlg.showModal();
