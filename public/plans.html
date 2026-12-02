@@ -29,7 +29,7 @@
     <div class="card" id="plan-panel" role="tabpanel">
       <div class="plan-classes" id="class-pick" hidden role="group" aria-label="Class"></div>
       <div id="reach" hidden></div>
-      <div class="row between month-head">
+      <div class="row between month-head" id="plan-head">
         <h2 id="range-title">This week</h2>
         <div class="row nowrap">
           <button class="btn small secondary" type="button" id="range-prev" aria-label="Earlier">←</button>
@@ -37,6 +37,14 @@
           <button class="btn small secondary" type="button" id="range-next" aria-label="Later">→</button>
         </div>
       </div>
+      <div class="plan-tools" id="plan-tools">
+        <p class="small plan-status" id="plan-status" role="status"></p>
+        <div class="row nowrap">
+          <button class="btn small secondary" type="button" id="copy-week" hidden title="Last week's plans, class by class, into this week's empty boxes">Copy last week</button>
+          <button class="btn small secondary" type="button" id="preview-btn" aria-pressed="false" aria-controls="plans">Student view</button>
+        </div>
+      </div>
+      <p class="notice small" id="preview-note" hidden>Student view: exactly what your students see. On their Today page each plan shows under the class (by the name they typed for it); on their calendar it's an entry for that day.</p>
       <div id="plans"><p class="muted">Loading…</p></div>
     </div>
     <details class="card plan-help">
