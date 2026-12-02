@@ -21,19 +21,49 @@ module.exports = function plans(app) {
   if (!Array.isArray(state.plans)) state.plans = [];
 
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // what a plan can be for: a color block, or the teacher's advisory (on days that have one)
+  const PLAN_BLOCKS = [...bell.BLOCK_KEYS, bell.ADVISORY];
   const lastName = (t) => bell.teacherKey(t.familyName) || bell.teacherKey(t.name);
-  // how many teachers have each last name (two "Smith"s need the class name to tell them apart)
+  // how many teachers have each last name (two "Smith"s need the class name to tell them apart), and who
+  // they are (`counts.teachers`: last name -> approved teachers)
   function lastNameCounts() {
     const n = new Map();
-    for (const u of Object.values(state.users)) if (approvedTeacher(u) && !u.archived) { const k = lastName(u); if (k) n.set(k, (n.get(k) || 0) + 1); }
+    n.teachers = new Map();
+    for (const u of Object.values(state.users)) {
+      if (!approvedTeacher(u) || u.archived) continue;
+      const k = lastName(u);
+      if (!k) continue;
+      n.set(k, (n.get(k) || 0) + 1);
+      n.teachers.set(k, [...(n.teachers.get(k) || []), u]);
+    }
     return n;
   }
-  // is the student's class `c` (in the plan's block) the teacher's class named `name`?
-  function sameSection(c, teacher, name, counts) {
-    const k = lastName(teacher);
-    if (!c || !k || bell.teacherKey(c.teacher) !== k) return false;
-    return norm(c.name) === norm(name) || (counts.get(k) || 0) <= 1;
+  // Does a student's teacher field ("Ms. Amy Wienke", "A. Wienke", "Wienke, Amy") name this teacher's
+  // first name or first initial?
+  function namesFirst(field, t) {
+    const first = norm(t.givenName || String(t.name || '').split(/\s+/)[0]).split(' ')[0];
+    if (!first) return false;
+    const words = norm(field).split(' ');
+    return words.includes(first) || words.includes(first[0]);
   }
+  // other teachers with this last name who also have a class by this name in `block` (every advisory is
+  // "Advisory"): then the class name can't tell the two apart
+  const rivals = (teacher, block, className, counts) => (counts.teachers.get(lastName(teacher)) || [])
+    .filter((o) => o.id !== teacher.id && isPlainObject(o.classes) && hasOwn(o.classes, block) && norm(o.classes[block].name) === norm(className));
+  // How the student's class `c` (in `block`) relates to the teacher's class there named `name`:
+  // 'yes' (it is theirs), 'unsure' (their last name and class name, but another teacher with that last
+  // name has a class of that name there too, and the student's teacher field doesn't say which), or 'no'.
+  function section(c, teacher, name, counts, block) {
+    const k = lastName(teacher);
+    if (!c || !k || bell.teacherKey(c.teacher) !== k) return 'no';
+    if ((counts.get(k) || 0) <= 1) return 'yes';
+    if (norm(c.name) !== norm(name)) return 'no';
+    const others = rivals(teacher, block, name, counts);
+    if (!others.length) return 'yes';
+    const me = namesFirst(c.teacher, teacher), them = others.some((o) => namesFirst(c.teacher, o));
+    return me && !them ? 'yes' : them && !me ? 'no' : 'unsure';
+  }
+  const sameSection = (c, teacher, name, counts, block) => section(c, teacher, name, counts, block) === 'yes';
   // Does the plan's class meet that day? { meets, period }: not on a day off (also one added after the
   // plan was written) or a day letter that skips that color. Before an admin sets the day letters (or on a custom
   // schedule with no hours) nobody can tell, so it counts as meeting (with no period).
@@ -47,7 +77,7 @@ module.exports = function plans(app) {
   // does `user` (a student) have the class this plan is for, on a day it meets?
   function forStudent(user, p, counts) {
     const t = getUser(p.by);
-    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts) && meeting(p).meets
+    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts, p.block) && meeting(p).meets
       && reports.visible('plan', p.id, p.by, user); // hidden from students while reports are reviewed, like anything else
   }
   const visible = (user, p, counts) => (isTeacher(user) ? p.by === user.id : forStudent(user, p, counts));
@@ -81,22 +111,22 @@ module.exports = function plans(app) {
     if (to < from || cal.parseDate(to) - cal.parseDate(from) > 100 * 86400e3) throw bad('Pick up to about three months');
     const counts = lastNameCounts();
     return state.plans.filter((p) => p.date >= from && p.date <= to && visible(user, p, counts))
-      .sort((a, b) => a.date.localeCompare(b.date) || bell.BLOCK_KEYS.indexOf(a.block) - bell.BLOCK_KEYS.indexOf(b.block)).map(view);
+      .sort((a, b) => a.date.localeCompare(b.date) || PLAN_BLOCKS.indexOf(a.block) - PLAN_BLOCKS.indexOf(b.block)).map(view);
   });
   // Who a teacher's plans reach, per class: how many students see them (the block with the teacher's
   // last name); and, to fix mismatches, how many have the class in that block with no teacher, and,
   // when another teacher shares the last name, what else students call the class. Counts only.
   // class names students typed are shown to the teacher (as suggestions): only ones that pass the word filter
-  const fit = (name) => { try { checkWords(name); return true; } catch { return false; } };
+  const passesFilter = (name) => { try { checkWords(name); return true; } catch { return false; } };
   route('GET', '/api/plans/reach', { auth: 'user' }, ({ user }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
     if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
     const key = lastName(user);
     const counts = lastNameCounts();
     const out = {};
-    for (const block of bell.BLOCK_KEYS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {}, blocks: {} };
+    for (const block of PLAN_BLOCKS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, unsure: 0, other: {}, blocks: {}, renamed: {} };
     // the teacher's block for a class name (the first, when two sections share it)
-    const blockOf = (name) => Object.keys(out).find((b) => norm(user.classes[b].name) === norm(name));
+    const blockOf = (name) => Object.keys(out).find((b) => b !== bell.ADVISORY && norm(user.classes[b].name) === norm(name));
     for (const u of Object.values(state.users)) {
       if (isTeacher(u) || u.archived || !isPlainObject(u.classes)) continue;
       // one of this teacher's classes (by name) put in another color: the student (or the teacher)
@@ -112,9 +142,19 @@ module.exports = function plans(app) {
         const c = hasOwn(u.classes, block) ? u.classes[block] : null;
         if (!c) continue;
         const same = norm(c.name) === norm(user.classes[block].name), tk = bell.teacherKey(c.teacher);
-        if (sameSection(c, user, user.classes[block].name, counts)) out[block].students++;
+        const fit = section(c, user, user.classes[block].name, counts, block);
+        if (fit === 'unsure') out[block].unsure++;
+        else if (fit === 'yes') {
+          out[block].students++;
+          // seen, but under another name (one teacher with this last name, so the name isn't checked):
+          // usually just spelling, but it can be another of the teacher's classes in the wrong color
+          if (!same && norm(c.name) && passesFilter(c.name)) { // (a name typed before the word filter ran is left out)
+            const o = out[block].renamed[norm(c.name)] || (out[block].renamed[norm(c.name)] = { name: c.name, students: 0 });
+            o.students++;
+          }
+        }
         else if (same && !tk) out[block].noTeacher++;
-        else if (!same && tk && tk === key && norm(c.name) && fit(c.name)) { // (a name typed before the word filter ran is left out)
+        else if (!same && tk && tk === key && norm(c.name) && passesFilter(c.name)) {
           const o = out[block].other[norm(c.name)] || (out[block].other[norm(c.name)] = { name: c.name, students: 0 });
           o.students++;
         }
@@ -123,18 +163,21 @@ module.exports = function plans(app) {
     const classes = {};
     for (const [block, r] of Object.entries(out)) {
       classes[block] = {
-        students: r.students, noTeacher: r.noTeacher, otherNames: Object.values(r.other).sort((a, b) => b.students - a.students).slice(0, 3),
-        otherBlocks: Object.entries(r.blocks).map(([b, students]) => ({ block: b, students })).sort((a, b) => b.students - a.students)
+        students: r.students, noTeacher: r.noTeacher, unsure: r.unsure, otherNames: Object.values(r.other).sort((a, b) => b.students - a.students).slice(0, 3),
+        otherBlocks: Object.entries(r.blocks).map(([b, students]) => ({ block: b, students })).sort((a, b) => b.students - a.students),
+        // what else the students who see these plans call the class; `yours`: another of the teacher's classes
+        namedDifferently: Object.values(r.renamed).sort((a, b) => b.students - a.students).slice(0, 3)
+          .map((o) => ({ ...o, ...(blockOf(o.name) && blockOf(o.name) !== block ? { yours: blockOf(o.name) } : {}) }))
       };
     }
     const shown = user.familyName || String(user.name || '').split(/\s+/).filter((w) => !/\.$/.test(w)).pop() || '';
-    return { lastName: key ? shown : '', classes };
+    return { lastName: key ? shown : '', firstName: user.givenName || '', classes };
   });
   // Rename one of the teacher's classes (to match what their students call it); their plans for it follow.
   route('PUT', '/api/plans/class-name', { auth: 'user' }, ({ user, body }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
     if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
-    const block = typeof body.block === 'string' && bell.BLOCK_KEYS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
+    const block = typeof body.block === 'string' && PLAN_BLOCKS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
     if (!block) throw bad('Pick one of your classes');
     // the same budget as saving My Schedule (PUT /api/classes): a rename is a schedule change, and
     // trying many names would be a way to probe what students call their classes
@@ -152,7 +195,7 @@ module.exports = function plans(app) {
   route('PUT', '/api/plans', { auth: 'user' }, ({ user, body }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers add lesson plans');
     if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
-    const block = typeof body.block === 'string' && bell.BLOCK_KEYS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
+    const block = typeof body.block === 'string' && PLAN_BLOCKS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
     if (!block) throw bad('Pick one of your classes');
     const date = typeof body.date === 'string' ? body.date : '';
     if (!okDate(date, today())) throw bad('Pick a day within the next year');
@@ -196,7 +239,7 @@ module.exports = function plans(app) {
       const ids = new Set(), slots = new Set(), per = new Map(); // (sets: a big backup restores in moments)
       for (const p of Array.isArray(data.plans) ? data.plans.slice(0, MAX_PLANS) : []) {
         if (!isPlainObject(p) || typeof p.id !== 'string' || !/^[0-9a-f]{16}$/.test(p.id) || ids.has(p.id)) continue;
-        if (!hasOwn(users, p.by) || users[p.by].role !== 'teacher' || !bell.BLOCK_KEYS.includes(p.block) || !okDate(p.date, t)) continue;
+        if (!hasOwn(users, p.by) || users[p.by].role !== 'teacher' || !PLAN_BLOCKS.includes(p.block) || !okDate(p.date, t)) continue;
         const text = cleanPlanText(p.text), name = cleanText(p.name, 60), slot = `${p.by}|${p.block}|${p.date}`;
         if (!text || !name || slots.has(slot) || (per.get(p.by) || 0) >= MAX_PER_TEACHER) continue;
         ids.add(p.id); slots.add(slot); per.set(p.by, (per.get(p.by) || 0) + 1);
