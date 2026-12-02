@@ -895,6 +895,9 @@ body.agreeing .tabbar, body.agreeing .nav-wide { display: none !important; } bod
 .plan-preview.empty { border-style: dotted; }
 .pv-cal-title { font-weight: 600; color: var(--text); }
 .empty-state { display: grid; justify-items: start; gap: 8px; }
+.plan-unseen { padding: 6px 8px; border: 1px dashed var(--gold-edge); border-radius: 6px; }
+.plan-unseen p { margin: 0 0 2px; }
+.plan-unseen .linklike { min-height: 24px; }
 
 /* ---- the theme picker (footer, Profile) ---- */
 .theme-btn { font-size: inherit; }

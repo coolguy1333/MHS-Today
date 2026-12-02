@@ -626,11 +626,19 @@ const step = (m) => console.log('•', m);
   assert.equal(await tea.page.getAttribute('#preview-btn', 'aria-pressed'), 'true');
   assert.equal(await tea.page.locator('.plan-day textarea').count(), 0);
   assert.equal(await day('Monday, September 28').locator('.plan-preview .plan-line').innerText(), 'In class: Lathe safety quiz');
-  assert.equal(await day('Monday, September 28').locator('.pv-cal-title').innerText(), 'Machine Tool I: Lathe safety quiz');
+  assert.equal(await day('Monday, September 28').locator('.pv-cal-title').innerText(), 'Plan · Machine Tool I, Hour 2: Lathe safety quiz', "the calendar entry's title");
   assert.match(await day('Thursday, October 1').locator('.plan-preview').innerText(), /No plan/);
   assert.equal(await tea.page.locator('#copy-week').isVisible(), false);
   await tea.page.screenshot({ path: path.join(SHOTS, 'plans-student-view.png'), fullPage: true });
   await tea.page.click('#preview-btn'); await tea.page.waitForSelector('.plan-day textarea');
+  // a plan for a day the class doesn't meet (Tue: Day C has no Red): said plainly, and can be removed
+  const put = (u, url, body) => u.page.evaluate(([x, b]) => fetch(x, { method: 'PUT', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), [url, body]);
+  await put(tea, '/api/plans', { block: 'red', date: '2026-09-29', text: 'Stray plan' });
+  await tea.page.reload(); await tea.page.waitForSelector('.plan-day textarea');
+  assert.match(await text(tea.page, '.plan-day[aria-label="Tuesday, September 29"] .plan-unseen'), /Students won't see your Machine Tool I plan for this day: the class doesn't meet that day/);
+  assert.equal((await mo.page.evaluate(() => fetch('/api/plans?from=2026-09-29&to=2026-09-29').then((r) => r.json()))).length, 0, 'and indeed the student does not get it');
+  await tea.page.click('.plan-day[aria-label="Tuesday, September 29"] .plan-unseen button:has-text("Remove it")');
+  await tea.page.waitForFunction(() => !document.querySelector('.plan-unseen'));
   // next week (a break, then early release): "Copy last week" fills the empty boxes, class by class
   await tea.page.click('#range-next'); await tea.page.waitForSelector('.plan-day[aria-label="Friday, October 9"] textarea');
   assert.equal(await text(tea.page, '.plan-day[aria-label="Friday, October 9"] .day-kind'), 'Early release');
@@ -663,7 +671,7 @@ const step = (m) => console.log('•', m);
   await tea.page.goto(base + '/calendar.html'); await tea.page.waitForSelector('.cal-cell');
   assert.match(tea.page.url(), /calendar\.html$/, 'teachers stay on the Calendar page');
   assert.deepEqual(await tea.page.locator('#cal-filters button').allInnerTexts(), ['My lesson plans', 'My groups', 'Days off']);
-  assert.match(await text(tea.page, '#cal-grid'), /Machine Tool I: Lathe safety quiz/);
+  assert.match(await text(tea.page, '#cal-grid'), /Plan · Machine Tool I, Hour 2: Lathe safety quiz/);
   assert.match(await text(tea.page, '#cal-intro'), /Your lesson plans, the events of the groups you advise/);
   step('teacher: Calendar page with their own plans, groups and days off');
   // the teacher's advisory gets a plan box on advisory days, and their advisory students see it
