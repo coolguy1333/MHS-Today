@@ -610,6 +610,20 @@ const step = (m) => console.log('•', m);
   await tea.page.goto(base + '/plans.html?view=class&class=red'); await tea.page.waitForSelector('.reach-panel');
   assert.match(await text(tea.page, '.reach-panel'), /1 student has Machine Tool I with you in Blue, not Red, so they don't see these plans/);
   step('lesson plans: planned/saved status, day schedules and times, Student view, Copy last week, wrong-color hint');
+  // a club asks the teacher to be its advisor: Today says so and leads to the invitation
+  const call = (u, method, url, body) => u.page.evaluate(([m, x, b]) => fetch(x, { method: m, headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), [method, url, body]);
+  const teaId = (await call(tea, 'GET', '/api/me')).user.id;
+  const club = await call(mo, 'POST', '/api/groups', { name: 'Lathe Club', kind: 'club', joinPolicy: 'open' });
+  await call(admin, 'PUT', `/api/admin/groups/${club.id}`, { approved: true });
+  await call(mo, 'POST', `/api/groups/${club.id}/advisor-invites`, { id: teaId });
+  await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#advisor-invites');
+  assert.match(await text(tea.page, '#advisor-invites'), /Lathe Club asked you to be its advisor/);
+  await tea.page.click('#advisor-invites a'); await tea.page.waitForURL(/groups\.html/);
+  await tea.page.click('.list-row:has-text("Lathe Club") button:has-text("Be the advisor"), button:has-text("Be the advisor")');
+  await tea.page.waitForSelector('.toast:has-text("You\'re the advisor of Lathe Club")');
+  await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#schedule-body tr');
+  assert.equal(await tea.page.locator('#advisor-invites').count(), 0, 'gone once accepted');
+  step('teacher: an advisor invitation shows on Today and is accepted from Groups');
 
   // ---------------------------------------------------------------- look & feel: dark mode + keyboard
   const dark = await newUser('dark', { sub: 's1', email: 'ann@school.test', given_name: 'Ann', family_name: 'Lee' }, { colorScheme: 'dark' });
