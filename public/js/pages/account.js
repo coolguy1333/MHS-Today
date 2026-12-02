@@ -328,7 +328,10 @@
         }, 'Make new links'), ' · ',
         h('button', {
           class: 'linklike danger', type: 'button',
-          onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', '/api/me/calendar'); toast('Calendar links turned off'); renderCalendar({ url: null }); })
+          onclick: (e) => {
+            if (!confirm('Turn off your calendar links? Calendars that use them stop updating (what they already show stays until you remove them there). You can get new links any time.')) return;
+            busy(e.currentTarget, async () => { await api('DELETE', '/api/me/calendar'); toast('Calendar links turned off'); renderCalendar({ url: null }); });
+          }
         }, 'Turn off')));
   }
   api('GET', '/api/me/calendar').then(renderCalendar).catch((e) => fill($('cal-body'), h('p', { class: 'notice error' }, e.message)));
