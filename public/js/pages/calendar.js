@@ -96,7 +96,8 @@
         h('button', { class: 'linklike', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, '×')),
       h('p', { class: 'small muted' }, 'Pick everything as one calendar, or add each part as its own, with its own color, that you can turn on or off. Google opens in a new tab: click Add there. It checks for changes every few hours.'),
       calendarLinksEl(feeds),
-      h('p', { class: 'small muted' }, 'Manage or turn off these links in ', h('a', { href: 'account.html#alerts' }, 'Profile → Notifications & calendar'), '.'));
+      h('p', { class: 'small muted' }, 'Not sure which? ', h('a', { href: 'about.html#calendar-links' }, 'What each calendar has'),
+        '. Manage or turn off these links in ', h('a', { href: 'account.html#alerts' }, 'Profile → Notifications & calendar'), '.'));
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg);
     dlg.showModal();
