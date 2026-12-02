@@ -20,6 +20,10 @@
   }
   const { addDays, dayInfo } = MHSCalendar;
   const { BLOCKS, ROTATION, SCHEDULES, ADVISORY, blockInfo, formatTime, scheduleName } = MHSBell;
+  // a color block, or the teacher's advisory (planned like a class, on days that have advisory)
+  const ADV = { key: ADVISORY, label: 'Advisory', color: '' };
+  const binfo = (k) => blockInfo(k) || ADV;
+  const hourName = (hour) => (hour === ADVISORY ? 'Advisory' : `Hour ${hour}`);
   const VIEW_KEY = 'mhs-plan-view';
   const S = {
     info: null, classes: {}, reach: null, plans: {}, // plans: 'date|block' -> text
@@ -35,7 +39,7 @@
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   // a prep or duty period: nothing for students to see, so no plan box
   const free = (name) => /\b(prep|planning|plan period|duty|office hours?)\b/i.test(name || '');
-  const plannable = () => BLOCKS.filter((b) => S.classes[b.key] && !free(S.classes[b.key].name));
+  const plannable = () => [...BLOCKS, ADV].filter((b) => S.classes[b.key] && !free(S.classes[b.key].name));
   const weeks = () => (S.view === 'class' ? 4 : 1);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const weekdays = (start, n) => Array.from({ length: n * 7 }, (_, i) => addDays(start, i)).filter((d) => { const wd = utcDate(d).getUTCDay(); return wd > 0 && wd < 6; });
@@ -57,16 +61,12 @@
       const period = periods.find((p) => p.hour === i + 1);
       (period ? out.list : out.skipped).push({ block, hour: i + 1, period });
     });
+    const adv = S.classes[ADVISORY] && periods.find((p) => p.hour === ADVISORY); // advisory days: the advisory too, in time order
+    if (adv) out.list.push({ block: ADVISORY, hour: ADVISORY, period: adv });
+    out.list.sort((a, b) => a.period.start.localeCompare(b.period.start));
     return out;
   }
   const meetsOn = (d, b) => meetingOn(dayInfo(S.info.calendar, d)).list.find((x) => x.block === b) || null;
-  // the teacher's advisory, on a day that has one
-  function advisoryOn(di) {
-    const c = S.classes[ADVISORY];
-    const p = c && di.schoolDay && scheduleOf(di).periods.find((x) => x.hour === ADVISORY);
-    return p ? h('div', { class: 'pd-class small muted' }, h('span', null, h('strong', null, c.name || 'Advisory'), ` · ${times(p)}`)) : null;
-  }
-
   // ---- saving
   async function savePlan(d, b, text) {
     await api('PUT', '/api/plans', { block: b, date: d, text });
@@ -162,7 +162,7 @@
     const r = S.reach && S.reach.classes[b];
     const who = !r ? null : r.students ? `${plural(r.students, 'student sees', 'students see')} this.` : 'No students see this yet.';
     if (!text) return h('div', { class: 'plan-preview empty small muted' }, 'No plan: students just see the class, with nothing under it.');
-    const c = S.classes[b], bi = blockInfo(b);
+    const c = S.classes[b], bi = binfo(b);
     return h('div', { class: 'plan-preview' },
       h('div', { class: 'pv-today' },
         h('div', null, colorDot(bi.color), h('strong', null, c.name)),
@@ -185,7 +185,7 @@
   }
   function reachPanel(block) {
     const r = S.reach && S.reach.classes[block];
-    const c = S.classes[block], b = blockInfo(block);
+    const c = S.classes[block], b = binfo(block);
     if (!r) return null;
     const last = S.reach.lastName || 'your last name';
     const lines = [];
@@ -212,7 +212,7 @@
         }, `Rename my class to "${o.name}"`)));
     }
     for (const o of r.otherBlocks || []) {
-      const other = blockInfo(o.block);
+      const other = binfo(o.block);
       lines.push(h('p', null, colorDot(other.color),
         h('span', null, h('strong', null, `${plural(o.students, 'student has', 'students have')} ${c.name} with you in ${other.label}, not ${b.label},`),
           ` so they don't see these plans. If ${b.label} is right, they need to fix the color on their My classes page; if they're right, change yours on `,
@@ -221,7 +221,7 @@
     for (const o of r.namedDifferently || []) {
       const who = `${plural(o.students, 'student who sees', 'students who see')} these plans ${o.students === 1 ? 'calls' : 'call'} the class "${o.name}"`;
       if (o.yours) {
-        const mine = blockInfo(o.yours);
+        const mine = binfo(o.yours);
         lines.push(h('p', { class: 'reach-fix' }, h('span', null, h('strong', null, `${who}, the name of your ${mine.label} class.`),
           ` Plans are matched by color and your last name, so ${o.students === 1 ? 'that student probably put it' : 'they probably put it'} in ${b.label} by mistake and ${o.students === 1 ? 'sees' : 'see'} your ${c.name} plans instead. Ask them to move it to ${mine.label} on My classes.`)));
       } else {
@@ -250,15 +250,15 @@
         body = [
           di.scheduleType === 'early_release' ? h('p', { class: 'small muted pd-note' }, 'Early release: every class is shorter.') : null,
           list.map(({ block, hour, period }) => {
-            const b = blockInfo(block);
-            const label = `Hour ${hour} · ${S.classes[block].name}`;
+            const b = binfo(block);
+            const name = S.classes[block].name;
+            const label = hour === ADVISORY && norm(name) === 'advisory' ? 'Advisory' : `${hourName(hour)} · ${name}`;
             const when = h('span', { class: 'small muted pd-time' }, times(period));
             if (free(S.classes[block].name)) return h('div', { class: 'pd-class small muted' }, h('span', null, colorDot(b.color), label), when);
             return h('div', { class: 'pd-class' }, h('div', { class: 'pd-label' }, h('span', { class: 'small' }, colorDot(b.color), h('strong', null, label)), reachBadge(block)), when, planBox(d, block, label));
           }),
-          skipped.filter(({ block }) => !free(S.classes[block].name)).map(({ block, hour }) => h('p', { class: 'small muted' }, colorDot(blockInfo(block).color),
+          skipped.filter(({ block }) => !free(S.classes[block].name)).map(({ block, hour }) => h('p', { class: 'small muted' }, colorDot(binfo(block).color),
             `Hour ${hour} · ${S.classes[block].name}: doesn't meet on the ${kind || 'special'} schedule.`)),
-          advisoryOn(di),
           !list.length && !skipped.length ? h('p', { class: 'small muted' }, 'None of your classes meet today.') : null
         ];
       }
@@ -266,7 +266,7 @@
     }));
   }
   function renderClass(days) {
-    const block = S.block, c = S.classes[block], b = blockInfo(block), t = today();
+    const block = S.block, c = S.classes[block], b = binfo(block), t = today();
     const rows = [];
     for (const d of days) {
       const di = dayInfo(S.info.calendar, d);
@@ -282,10 +282,10 @@
         continue; // this class doesn't meet that day
       }
       const kind = dayKind(di);
-      const when = at ? [`Day ${di.dayLetter} · Hour ${at.hour}`, h('br'), times(at.period), kind ? [' · ', h('span', { class: 'day-kind' }, kind)] : null] : 'Day letter not set yet';
+      const when = at ? [`Day ${di.dayLetter} · ${hourName(at.hour)}`, h('br'), times(at.period), kind ? [' · ', h('span', { class: 'day-kind' }, kind)] : null] : 'Day letter not set yet';
       rows.push(h('div', { class: 'plan-row' + (d === t ? ' today' : '') + (d < t ? ' past' : '') },
         h('div', { class: 'pr-date' }, h('strong', null, d === t ? `Today · ${fmtShortDay(d)}` : fmtShortDay(d)), h('div', { class: 'small muted' }, when)),
-        at ? h('div', { class: 'pd-class' }, planBox(d, block, `${c.name} (${b.label})`)) : h('p', { class: 'small muted' }, 'Plans can be added once an admin sets the day letter.')));
+        at ? h('div', { class: 'pd-class' }, planBox(d, block, b.key === ADVISORY ? c.name : `${c.name} (${b.label})`)) : h('p', { class: 'small muted' }, 'Plans can be added once an admin sets the day letter.')));
     }
     return [reachPanel(block), rows.length ? h('div', { class: 'plan-rows' }, rows) : h('p', { class: 'muted' }, `${c.name} doesn't meet in these weeks.`)];
   }
@@ -343,7 +343,7 @@
     fill(pick, mine.map((b) => h('button', {
       class: 'plan-class-btn' + (b.key === S.block ? ' on' : ''), type: 'button', 'aria-pressed': String(b.key === S.block),
       onclick: () => { S.block = b.key; render(); }
-    }, colorDot(b.color), S.classes[b.key].name, h('span', { class: 'small muted' }, ` ${b.label}`))));
+    }, colorDot(b.color), S.classes[b.key].name, norm(S.classes[b.key].name) === norm(b.label) ? null : h('span', { class: 'small muted' }, ` ${b.label}`))));
 
     if (none) {
       fill($('plans'), h('div', { class: 'empty-state' },

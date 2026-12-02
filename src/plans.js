@@ -21,6 +21,8 @@ module.exports = function plans(app) {
   if (!Array.isArray(state.plans)) state.plans = [];
 
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  // what a plan can be for: a color block, or the teacher's advisory (on days that have one)
+  const PLAN_BLOCKS = [...bell.BLOCK_KEYS, bell.ADVISORY];
   const lastName = (t) => bell.teacherKey(t.familyName) || bell.teacherKey(t.name);
   // how many teachers have each last name (two "Smith"s need the class name to tell them apart)
   function lastNameCounts() {
@@ -68,7 +70,7 @@ module.exports = function plans(app) {
     if (to < from || cal.parseDate(to) - cal.parseDate(from) > 100 * 86400e3) throw bad('Pick up to about three months');
     const counts = lastNameCounts();
     return state.plans.filter((p) => p.date >= from && p.date <= to && visible(user, p, counts))
-      .sort((a, b) => a.date.localeCompare(b.date) || bell.BLOCK_KEYS.indexOf(a.block) - bell.BLOCK_KEYS.indexOf(b.block)).map(view);
+      .sort((a, b) => a.date.localeCompare(b.date) || PLAN_BLOCKS.indexOf(a.block) - PLAN_BLOCKS.indexOf(b.block)).map(view);
   });
   // Who a teacher's plans reach, per class: how many students see them (the block with the teacher's
   // last name); and, to fix mismatches, how many have the class in that block with no teacher, and,
@@ -79,9 +81,9 @@ module.exports = function plans(app) {
     const key = lastName(user);
     const counts = lastNameCounts();
     const out = {};
-    for (const block of bell.BLOCK_KEYS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {}, blocks: {}, renamed: {} };
+    for (const block of PLAN_BLOCKS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {}, blocks: {}, renamed: {} };
     // the teacher's block for a class name (the first, when two sections share it)
-    const blockOf = (name) => Object.keys(out).find((b) => norm(user.classes[b].name) === norm(name));
+    const blockOf = (name) => Object.keys(out).find((b) => b !== bell.ADVISORY && norm(user.classes[b].name) === norm(name));
     for (const u of Object.values(state.users)) {
       if (isTeacher(u) || u.archived || !isPlainObject(u.classes)) continue;
       // one of this teacher's classes (by name) put in another color: the student (or the teacher)
@@ -130,7 +132,7 @@ module.exports = function plans(app) {
   route('PUT', '/api/plans/class-name', { auth: 'user' }, ({ user, body }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
     if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
-    const block = typeof body.block === 'string' && bell.BLOCK_KEYS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
+    const block = typeof body.block === 'string' && PLAN_BLOCKS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
     if (!block) throw bad('Pick one of your classes');
     // the same budget as saving My Schedule (PUT /api/classes): a rename is a schedule change, and
     // trying many names would be a way to probe what students call their classes
@@ -148,7 +150,7 @@ module.exports = function plans(app) {
   route('PUT', '/api/plans', { auth: 'user' }, ({ user, body }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers add lesson plans');
     if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
-    const block = typeof body.block === 'string' && bell.BLOCK_KEYS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
+    const block = typeof body.block === 'string' && PLAN_BLOCKS.includes(body.block) && hasOwn(user.classes, body.block) ? body.block : null;
     if (!block) throw bad('Pick one of your classes');
     const date = typeof body.date === 'string' ? body.date : '';
     if (!okDate(date, today())) throw bad('Pick a day within the next year');
@@ -192,7 +194,7 @@ module.exports = function plans(app) {
       const ids = new Set(), slots = new Set(), per = new Map(); // (sets: a big backup restores in moments)
       for (const p of Array.isArray(data.plans) ? data.plans.slice(0, MAX_PLANS) : []) {
         if (!isPlainObject(p) || typeof p.id !== 'string' || !/^[0-9a-f]{16}$/.test(p.id) || ids.has(p.id)) continue;
-        if (!hasOwn(users, p.by) || users[p.by].role !== 'teacher' || !bell.BLOCK_KEYS.includes(p.block) || !okDate(p.date, t)) continue;
+        if (!hasOwn(users, p.by) || users[p.by].role !== 'teacher' || !PLAN_BLOCKS.includes(p.block) || !okDate(p.date, t)) continue;
         const text = cleanPlanText(p.text), name = cleanText(p.name, 60), slot = `${p.by}|${p.block}|${p.date}`;
         if (!text || !name || slots.has(slot) || (per.get(p.by) || 0) >= MAX_PER_TEACHER) continue;
         ids.add(p.id); slots.add(slot); per.set(p.by, (per.get(p.by) || 0) + 1);
