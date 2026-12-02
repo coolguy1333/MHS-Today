@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.2.0](https://github.com/coolguy1333/MHS-Today/compare/v2.1.1...v2.2.0) (2026-12-02)
+
+
+### Features
+
+* clearer teacher setup and lesson plans ([db749b0](https://github.com/coolguy1333/MHS-Today/commit/db749b0a360034062d12f6eaa439a0ddc745f234))
+
+
+### Bug Fixes
+
+* calendar feeds: block times, no duplicates, valid iCalendar ([7ebceeb](https://github.com/coolguy1333/MHS-Today/commit/7ebceeb22013b7635c8fa60b87ce4e4b9f2989df))
+* finished periods in Simple mode and past plan rows keep readable contrast ([ec9b517](https://github.com/coolguy1333/MHS-Today/commit/ec9b51725eef8bfbfc8f9d06d6afd4703ee412f3))
+* say that calendar apps keep a copy of a subscribed calendar ([5ce31b6](https://github.com/coolguy1333/MHS-Today/commit/5ce31b6a042877a53ef9cbad4e5cd542882f35e3))
+* students see a lesson plan only on a day its class meets ([e4cd193](https://github.com/coolguy1333/MHS-Today/commit/e4cd193b25e23048d9d99ea1346863ee68efe9b7))
+* tighter privacy for plans and calendar feeds ([5a1bd03](https://github.com/coolguy1333/MHS-Today/commit/5a1bd03245ea849b7f71f5d952b81f8dac3aa056))
+
 ## [2.1.1](https://github.com/coolguy1333/MHS-Today/compare/v2.1.0...v2.1.1) (2026-12-02)
 
 
