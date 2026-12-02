@@ -12,12 +12,13 @@ const DEMO = path.join(__dirname, 'demo.js');
 test.afterEach(closeAll);
 
 function refused(env) {
-  const r = spawnSync(process.execPath, [DEMO], { env: { ...process.env, GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', NODE_ENV: '', ...env }, encoding: 'utf8', timeout: 20000 });
+  const r = spawnSync(process.execPath, [DEMO], { env: { ...process.env, GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', NODE_ENV: '', TRUST_PROXY: '', PUBLIC_URL: '', ...env }, encoding: 'utf8', timeout: 20000 });
   return { code: r.status, err: r.stderr };
 }
 
 test('the demo refuses to run with production settings or a real Google client', () => {
-  for (const env of [{ NODE_ENV: 'production' }, { GOOGLE_CLIENT_ID: 'real-id.apps.googleusercontent.com' }, { GOOGLE_CLIENT_SECRET: 'x' }, { DEMO_TIME: 'someday' }, { DEMO_PORT: '80' }]) {
+  for (const env of [{ NODE_ENV: 'production' }, { GOOGLE_CLIENT_ID: 'real-id.apps.googleusercontent.com' }, { GOOGLE_CLIENT_SECRET: 'x' }, { DEMO_TIME: 'someday' }, { DEMO_PORT: '80' },
+    { TRUST_PROXY: 'true' }, { PUBLIC_URL: 'https://example.org' }]) {
     const r = refused(env);
     assert.equal(r.code, 1, JSON.stringify(env));
     assert.match(r.err, /Demo refused/, JSON.stringify(env));
@@ -29,7 +30,7 @@ async function startDemo(env) {
   for (let tries = 0; tries < 20; tries++) { // busy machines (several test runs at once) can take the next port
     const port = await freePort();
     if (port > 65000) continue;
-    const child = spawn(process.execPath, [DEMO], { env: { ...process.env, GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', NODE_ENV: '', DEMO_PORT: String(port), ...env } });
+    const child = spawn(process.execPath, [DEMO], { env: { ...process.env, GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '', NODE_ENV: '', TRUST_PROXY: '', PUBLIC_URL: '', DEMO_PORT: String(port), ...env } });
     let out = ''; let err = '';
     child.stdout.on('data', (d) => { out += d; });
     child.stderr.on('data', (d) => { err += d; });
