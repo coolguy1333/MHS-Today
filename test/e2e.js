@@ -554,7 +554,7 @@ const step = (m) => console.log('•', m);
   assert.deepEqual(await tea.page.locator('.nav-wide a').allInnerTexts(), ['Today', 'Lesson plans', 'Calendar', 'Groups']);
   // a new teacher account waits for an admin before it can write lesson plans
   await tea.page.goto(base + '/index.html'); await tea.page.waitForSelector('#day-head #teacher-waiting');
-  assert.match(await text(tea.page, '#teacher-waiting'), /An MHS Today admin \(the people who run the site\) checks[\s\S]*nothing else you need to do[\s\S]*Send the admins a note/, 'who approves and what happens next');
+  assert.match(await text(tea.page, '#teacher-waiting'), /waiting for an MHS Today admin to approve it[\s\S]*The admins \(the people who run the site\) check[\s\S]*nothing else you need to do[\s\S]*Send the admins a note/, 'who approves and what happens next');
   assert.equal(await tea.page.locator('#setup-card').innerText().then((t) => /Write your first lesson plan/.test(t)), false, 'no plan step while waiting');
   await tea.page.goto(base + '/plans.html'); await tea.page.waitForSelector('#plans .notice:has-text("waiting for an MHS Today admin")');
   assert.equal(await tea.page.locator('.plan-day textarea, .plan-row textarea').count(), 0);

@@ -38,7 +38,7 @@
     }
     if (S.me && S.me.teacherPending) {
       notes.push(h('div', { class: 'notice', id: 'teacher-waiting' },
-        h('p', null, h('strong', null, 'Your teacher account is waiting for approval.'), ' An MHS Today admin (the people who run the site) checks that each new teacher account is really staff, then approves it. There is nothing else you need to do.'),
+        h('p', null, h('strong', null, 'Your teacher account is waiting for an MHS Today admin to approve it.'), ' The admins (the people who run the site) check that each new teacher account is really staff. There is nothing else you need to do.'),
         h('p', null, 'Meanwhile you can set up ', h('a', { href: 'schedule.html' }, 'the classes you teach'), '. Lesson plans and advising groups open once you\'re approved: this page will say so. Waiting a while? ',
           h('a', { href: 'feedback.html' }, 'Send the admins a note'), '.')));
     }
