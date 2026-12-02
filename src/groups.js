@@ -644,7 +644,7 @@ module.exports = function groups(app) {
     calendarItems: (user, { all = false } = {}) => state.events.filter((e) => canSee(e, user) && reports.visible('event', e.id, e.by, user) && (all ? !isTeacher(user) || (e.groupId && findGroup(e.groupId) && roleIn(findGroup(e.groupId), user)) : mineForCalendar(e, user))).flatMap((e) => {
       const g = e.groupId ? findGroup(e.groupId) : null;
       const item = (date, uid) => ({
-        uid, kind: g ? 'group' : 'event', category: e.category, group: g ? g.name : null, mine: !!mineForCalendar(e, user), details: e.description,
+        uid, kind: g ? 'group' : 'event', modified: e.edited || e.created, category: e.category, group: g ? g.name : null, mine: !!mineForCalendar(e, user), details: e.description,
         date, time: e.time || null, endDate: e.endDate, endTime: e.endTime, title: e.title, location: e.location,
         description: [g ? g.name : '', e.description].filter(Boolean).join(': ')
       });

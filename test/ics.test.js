@@ -1,0 +1,257 @@
+'use strict';
+// The private calendar feeds (/cal/<token>.ics and the -school, -classes and -events parts): valid
+// RFC 5545 (checked by test/icscheck.js), class items at their block's time in school time, each item
+// in exactly one part, updates and removals, and what each calendar says it holds.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const cal = require('../public/js/calendar.js');
+const { startApp, closeAll, user } = require('./helpers');
+const { startMockGoogle } = require('./mock-google');
+const { checkIcs, events, calendarProp } = require('./icscheck');
+
+let mock;
+test.before(async () => { mock = await startMockGoogle(); });
+test.after(async () => { await mock.close(); });
+test.afterEach(closeAll);
+
+const TZ = 'America/Chicago';
+async function as(ctx, n, extra, opts) {
+  const c = ctx.client();
+  assert.equal((await c.signIn(mock, user(n, extra), undefined, opts)).status, 302);
+  return c;
+}
+const owner = (ctx) => as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
+async function teacher(ctx, n, extra) {
+  const t = await as(ctx, n, { given_name: 'Jason', family_name: 'Wienke', ...extra }, { role: 'teacher' });
+  const boss = await owner(ctx);
+  assert.equal((await boss.put(`/api/admin/users/${(await t.me()).id}`, { teacherApproved: true })).status, 200);
+  return t;
+}
+const today = () => cal.schoolNow(TZ).date;
+const weekday = (d) => new Date(cal.parseDate(d)).getUTCDay();
+// the next Monday at least two days away, so every day of that week is in the future
+function nextMonday() {
+  let d = cal.addDays(today(), 2);
+  while (weekday(d) !== 1) d = cal.addDays(d, 1);
+  return d;
+}
+// UTC milliseconds -> 'YYYY-MM-DD HH:MM' in school time
+function local(ms) {
+  const n = cal.schoolNow(TZ, new Date(ms));
+  return `${n.date} ${String(Math.floor(n.minutes / 60)).padStart(2, '0')}:${String(Math.round(n.minutes % 60)).padStart(2, '0')}`;
+}
+async function getFeed(ctx, url) {
+  const res = await ctx.client().raw('GET', new URL(url).pathname, { xhr: false });
+  assert.equal(res.status, 200);
+  return { text: await res.text(), headers: res.headers };
+}
+// every feed of a person: { all, school, classes, events } as text, each checked against RFC 5545
+async function allFeeds(ctx, c) {
+  const f = (await c.get('/api/me/calendar')).data.url ? (await c.get('/api/me/calendar')).data : (await c.post('/api/me/calendar')).data;
+  const out = { all: (await getFeed(ctx, f.url)).text };
+  for (const k of Object.keys(f.parts)) out[k] = (await getFeed(ctx, f.parts[k].url)).text;
+  for (const [k, text] of Object.entries(out)) assert.deepEqual(checkIcs(text), [], `the ${k} feed is valid iCalendar`);
+  return out;
+}
+const find = (text, pred) => events(text).filter(pred);
+const one = (text, pred, what) => { const l = find(text, pred); assert.equal(l.length, 1, `exactly one ${what}`); return l[0]; };
+
+// A week: Monday is Day A (regular), Tuesday Day B (early release), Wednesday Day C (advisory day).
+async function setupWeek(ctx, boss) {
+  const mon = nextMonday();
+  const tue = cal.addDays(mon, 1), wed = cal.addDays(mon, 2);
+  assert.equal((await boss.put('/api/admin/calendar', { anchorDate: mon, anchorLetter: 'A', types: { [tue]: 'early_release', [wed]: 'advisory' } })).status, 200);
+  return { mon, tue, wed };
+}
+
+test('feeds: tests, lesson plans and to-dos are at their class\'s time that day (school time), not all day', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const { mon, tue, wed } = await setupWeek(ctx, boss);
+  const t = await teacher(ctx, 5); // Jason Wienke
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  await t.put('/api/classes', { red: { name: 'English 10' }, blue: { name: 'English 11' } });
+  await kim.put('/api/classes', { red: { name: 'English 10', teacher: 'Mr. Wienke' }, blue: { name: 'English 11', teacher: 'Wienke' } });
+  // Red is Hour 2 on Days A and B; Blue doesn't meet on Day A
+  await t.put('/api/plans', { block: 'red', date: mon, text: 'Poetry unit: read pp. 40-52\nAnnotate two poems' });
+  await t.put('/api/plans', { block: 'red', date: tue, text: 'Silent reading' });
+  await t.put('/api/plans', { block: 'blue', date: mon, text: 'Essay outline' });
+  await t.put('/api/plans', { block: 'blue', date: wed, text: 'Peer review' });
+  assert.equal((await kim.post('/api/classwork', { block: 'red', kind: 'quiz', title: 'Figurative language', due: tue })).status, 200);
+  assert.equal((await kim.post('/api/todos', { title: 'Bring the novel', due: mon, block: 'red' })).status, 200);
+  assert.equal((await kim.post('/api/todos', { title: 'Permission slip', due: mon })).status, 200);
+
+  const f = await allFeeds(ctx, kim);
+  const span = (e) => [local(e.start), local(e.end)];
+  const plan = one(f.classes, (e) => e.summary.startsWith('English 10: Poetry unit'), 'Monday plan');
+  assert.equal(plan.allDay, false, 'a lesson plan has a time');
+  assert.deepEqual(span(plan), [`${mon} 08:37`, `${mon} 09:39`], 'Hour 2 on a regular day');
+  assert.match(plan.description, /Red, Hour 2 on Day A/);
+  assert.match(plan.description, /Poetry unit: read pp\. 40-52\nAnnotate two poems/);
+  assert.deepEqual(span(one(f.classes, (e) => e.summary === 'English 10: Silent reading', 'early-release plan')), [`${tue} 08:18`, `${tue} 09:01`], 'early release times');
+  assert.deepEqual(span(one(f.classes, (e) => e.summary === 'English 11: Peer review', 'advisory-day plan')), [`${wed} 08:32`, `${wed} 09:29`], 'Blue is Hour 2 on Day C, advisory-day times');
+  const noMeeting = one(f.classes, (e) => e.summary === 'English 11: Essay outline', 'plan for a day the class doesn\'t meet');
+  assert.deepEqual([noMeeting.allDay, noMeeting.start], [true, mon], 'Blue doesn\'t meet on Day A: all day');
+  assert.deepEqual(span(one(f.classes, (e) => e.summary === 'Quiz: Figurative language (English 10)', 'quiz')), [`${tue} 08:18`, `${tue} 09:01`]);
+  assert.deepEqual(span(one(f.classes, (e) => e.summary === 'To do: Bring the novel (English 10)', 'to-do for a class')), [`${mon} 08:37`, `${mon} 09:39`]);
+  assert.equal(one(f.classes, (e) => e.summary === 'To do: Permission slip', 'to-do with no class').allDay, true, 'no class: all day');
+
+  // the teacher's own feed: both classes at their own times
+  const tf = await allFeeds(ctx, t);
+  assert.deepEqual(span(one(tf.classes, (e) => e.summary.startsWith('English 10: Poetry unit'), 'teacher plan')), [`${mon} 08:37`, `${mon} 09:39`]);
+  assert.deepEqual(find(tf.classes, (e) => /Quiz|To do/.test(e.summary)), [], 'students\' quizzes and to-dos are not in the teacher\'s feed');
+
+  // the Calendar page gets the same times
+  const items = (await kim.get('/api/me/calendar/items')).data.items;
+  const it = items.find((i) => i.kind === 'plan' && i.date === mon && i.title.startsWith('English 10'));
+  assert.deepEqual([it.time, it.endTime], ['08:37', '09:39']);
+  assert.equal(items.find((i) => i.kind === 'plan' && i.title === 'English 11: Essay outline').time, null);
+});
+
+test('feeds: valid RFC 5545 with every kind of entry and awkward text, for a student and a teacher', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const { mon, tue } = await setupWeek(ctx, boss);
+  const t = await teacher(ctx, 5);
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const ben = await as(ctx, 2, { given_name: 'Ben' });
+  await t.put('/api/classes', { red: { name: 'English 10; Honors, \\ section' } });
+  await kim.put('/api/classes', { red: { name: 'English 10; Honors, \\ section', teacher: 'Wienke' }, yellow: { name: 'Chemistry', teacher: 'Mole' } });
+  await ben.put('/api/classes', { yellow: { name: 'Chemistry', teacher: 'Mole' } });
+  const long = '🧪 Lab safety, goggles; gloves \\ aprons — très important ' + 'ünïcödé 🎉 '.repeat(12);
+  await t.put('/api/plans', { block: 'red', date: mon, text: `${long}\nLine two, with; punctuation\n\nLine four` });
+  await ben.post('/api/classwork', { block: 'yellow', kind: 'test', title: long.slice(0, 90), due: tue, notes: 'Bring a calculator, pencil; eraser' });
+  await kim.post('/api/todos', { title: 'Read, then; write \\ reflect', due: tue, notes: 'Two pages\nDouble spaced' });
+  await kim.post('/api/study', { block: 'yellow', title: 'Moles, mass; molarity', date: tue, time: '15:15', place: 'Library, room 2', notes: long.slice(0, 200) });
+  await kim.post('/api/study', { block: 'yellow', title: 'No time set', date: tue });
+  const gid = (await kim.post('/api/groups', { name: 'Robotics, Inc; Team', kind: 'club', joinPolicy: 'open' })).data.id;
+  await boss.put(`/api/admin/groups/${gid}`, { approved: true });
+  await kim.post('/api/events', { title: 'Build night', date: mon, time: '18:00', endTime: '20:30', visibility: 'group', groupId: gid, location: 'Room 173, east wing', description: long });
+  await kim.post('/api/events', { title: 'Practice', date: mon, time: '15:30', endTime: '17:00', visibility: 'group', groupId: gid, repeat: { days: [1, 3], until: cal.addDays(mon, 14) } });
+  await kim.post('/api/events', { title: 'Trip', date: mon, endDate: cal.addDays(mon, 2), visibility: 'private' });
+  await kim.post('/api/events', { title: 'Overnight lock-in', date: tue, time: '20:00', endDate: cal.addDays(tue, 1), endTime: '07:00', visibility: 'private' });
+  await boss.put('/api/admin/calendar', { anchorDate: mon, anchorLetter: 'A', noSchool: { [cal.addDays(mon, 4)]: 'Fall break, day 1; no classes \\ office open' } });
+  const f = await allFeeds(ctx, kim);
+  await allFeeds(ctx, t);
+  // the escaped text comes back exactly
+  assert.ok(find(f.all, (e) => e.summary === 'To do: Read, then; write \\ reflect').length);
+  assert.ok(find(f.all, (e) => /Line two, with; punctuation\n\nLine four$/.test(e.description)).length, 'line breaks in a plan survive');
+  assert.ok(find(f.all, (e) => e.summary === 'No school: Fall break, day 1; no classes \\ office open').length);
+  assert.ok(find(f.all, (e) => e.location === 'Room 173, east wing').length);
+  const lockIn = one(f.all, (e) => e.summary === 'Overnight lock-in', 'overnight event');
+  assert.deepEqual([local(lockIn.start), local(lockIn.end)], [`${tue} 20:00`, `${cal.addDays(tue, 1)} 07:00`]);
+  const study = one(f.all, (e) => e.summary === 'Study: No time set (Chemistry)', 'study session without a time');
+  assert.equal(study.allDay, true);
+  assert.equal(calendarProp(f.all, 'X-WR-TIMEZONE'), TZ);
+});
+
+test('feeds: each item is in exactly one part, with the same UID as in the all-in-one feed; each calendar says what it holds', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const { mon, tue } = await setupWeek(ctx, boss);
+  const t = await teacher(ctx, 5);
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  await t.put('/api/classes', { red: { name: 'English 10' } });
+  await kim.put('/api/classes', { red: { name: 'English 10', teacher: 'Wienke' } });
+  await t.put('/api/plans', { block: 'red', date: mon, text: 'Poetry' });
+  await kim.post('/api/classwork', { block: 'red', kind: 'quiz', title: 'Poems', due: tue });
+  await kim.post('/api/todos', { title: 'Novel', due: tue });
+  await kim.post('/api/study', { block: 'red', title: 'Review', date: tue, time: '15:00' });
+  await kim.post('/api/events', { title: 'Party', date: mon, time: '18:00', visibility: 'private' });
+  await boss.put('/api/admin/calendar', { anchorDate: mon, anchorLetter: 'A', noSchool: { [cal.addDays(mon, 4)]: 'Break' } });
+  const f = await allFeeds(ctx, kim);
+  const uids = (text) => events(text).map((e) => e.uid);
+  const parts = ['school', 'classes', 'events'].flatMap((k) => uids(f[k]));
+  assert.equal(new Set(parts).size, parts.length, 'no item is in two parts');
+  assert.deepEqual([...parts].sort(), uids(f.all).sort(), 'the parts together are exactly the all-in-one feed');
+  for (const kind of ['plan-', 'cw-', 'todo-', 'study-', 'ev-', 'day-', 'noschool-']) assert.ok(parts.some((u) => u.startsWith(kind)), kind);
+
+  // names and descriptions: on the page and inside each calendar
+  const kf = (await kim.get('/api/me/calendar')).data;
+  assert.equal(kf.name, 'MHS Today');
+  assert.match(kf.contains, /^Everything: /);
+  assert.match(kf.parts.classes.contains, /Tests, quizzes and assignments.*lesson plans.*to-dos.*study sessions/);
+  assert.match(kf.parts.events.contains, /signed up for/);
+  assert.match(kf.parts.school.contains, /day letter/);
+  assert.equal(calendarProp(f.classes, 'X-WR-CALNAME'), 'MHS Today · Classes & assignments');
+  assert.match(calendarProp(f.classes, 'X-WR-CALDESC'), /^Tests, quizzes and assignments/);
+  assert.match(calendarProp(f.all, 'X-WR-CALDESC'), /^Everything: /);
+  assert.match(calendarProp(f.events, 'X-WR-CALDESC'), /Private: anyone with this link can see it/);
+  // a teacher's calendars describe a teacher's contents
+  const tf = (await t.post('/api/me/calendar')).data;
+  assert.match(tf.parts.classes.contains, /^Your lesson plans/);
+  assert.match(tf.parts.events.contains, /groups you advise/);
+  // each download has its own file name
+  const res = await getFeed(ctx, kf.parts.school.url);
+  assert.match(res.headers.get('content-disposition'), /filename="mhs-today-school\.ics"/);
+  assert.match((await getFeed(ctx, kf.url)).headers.get('content-disposition'), /filename="mhs-today\.ics"/);
+});
+
+test('feeds: a change updates the same entry (same UID, newer LAST-MODIFIED); a removal drops it', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const { mon } = await setupWeek(ctx, boss);
+  const t = await teacher(ctx, 5);
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  await t.put('/api/classes', { red: { name: 'English 10' } });
+  await kim.put('/api/classes', { red: { name: 'English 10', teacher: 'Wienke' } });
+  await t.put('/api/plans', { block: 'red', date: mon, text: 'Poetry' });
+  const ev = (await kim.post('/api/events', { title: 'Party', date: mon, time: '18:00', visibility: 'private' })).data;
+  let f = await allFeeds(ctx, kim);
+  const plan1 = one(f.all, (e) => e.uid.startsWith('plan-'), 'plan');
+  const ev1 = one(f.all, (e) => e.summary === 'Party', 'event');
+  assert.match(plan1.lastModified, /^\d{8}T\d{6}Z$/);
+  assert.match(ev1.lastModified, /^\d{8}T\d{6}Z$/);
+  await new Promise((r) => setTimeout(r, 1100));
+  await t.put('/api/plans', { block: 'red', date: mon, text: 'Short stories' });
+  await kim.put(`/api/events/${ev.id}`, { title: 'Party (moved)', date: mon, time: '19:00', visibility: 'private' });
+  f = await allFeeds(ctx, kim);
+  const plan2 = one(f.all, (e) => e.uid === plan1.uid, 'the same plan');
+  assert.equal(plan2.summary, 'English 10: Short stories');
+  assert.ok(plan2.lastModified > plan1.lastModified, 'LAST-MODIFIED moves forward');
+  const ev2 = one(f.all, (e) => e.uid === ev1.uid, 'the same event');
+  assert.deepEqual([ev2.summary, local(ev2.start).slice(-5)], ['Party (moved)', '19:00']);
+  assert.ok(ev2.lastModified > ev1.lastModified);
+  await t.put('/api/plans', { block: 'red', date: mon, text: '' });
+  await kim.del(`/api/events/${ev.id}`);
+  f = await allFeeds(ctx, kim);
+  assert.deepEqual(find(f.all, (e) => e.uid === plan1.uid || e.uid === ev1.uid), [], 'removed from the feed');
+});
+
+test('feeds: a study session hidden after a report leaves the calendars of the people going', async () => {
+  const ctx = await startApp({ mock });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const ben = await as(ctx, 2, { given_name: 'Ben' });
+  const others = [await as(ctx, 3, { given_name: 'Cy' }), await as(ctx, 4, { given_name: 'Dee' })];
+  for (const c of [kim, ben, ...others]) await c.put('/api/classes', { yellow: { name: 'Chemistry', teacher: 'Mole' } });
+  const s = (await kim.post('/api/study', { block: 'yellow', title: 'Silly title', date: cal.addDays(today(), 2), time: '15:00' })).data;
+  await ben.post(`/api/study/${s.id}/going`, { on: true });
+  assert.equal(find((await allFeeds(ctx, ben)).all, (e) => e.uid === `study-${s.id}@mhs-hub`).length, 1);
+  // three classmates report it: hidden until an admin looks
+  for (const c of [ben, ...others]) assert.equal((await c.post('/api/reports', { kind: 'study', ref: { id: s.id }, reason: 'inappropriate' })).status, 200);
+  assert.deepEqual((await ben.get('/api/study')).data, [], 'hidden on the Study list');
+  assert.deepEqual(find((await allFeeds(ctx, ben)).all, (e) => e.uid === `study-${s.id}@mhs-hub`), [], 'and in the feed');
+  assert.ok(!(await ben.get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'study'), 'and on the Calendar page');
+  assert.equal(find((await allFeeds(ctx, kim)).all, (e) => e.uid === `study-${s.id}@mhs-hub`).length, 1, 'its author still sees it');
+});
+
+test('feeds: a break is one all-day entry over the weekend, not one per day; weekend days off are left out', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  const mon = nextMonday();
+  const fri = cal.addDays(mon, 4);
+  const next = (n) => cal.addDays(mon, 7 + n);
+  await boss.put('/api/admin/calendar', {
+    anchorDate: mon, anchorLetter: 'A',
+    noSchool: { [fri]: 'Fall break', [next(0)]: 'Fall break', [next(1)]: 'Fall break', [next(2)]: 'Teacher day', [cal.addDays(mon, 12)]: 'Saturday thing', [next(14)]: '' }
+  });
+  const f = await allFeeds(ctx, kim);
+  const off = find(f.school, (e) => e.uid.startsWith('noschool-'));
+  assert.deepEqual(off.map((e) => [e.summary, e.start, e.end, e.transp]), [
+    ['No school: Fall break', fri, next(2), 'TRANSPARENT'],
+    ['No school: Teacher day', next(2), next(3), 'TRANSPARENT'],
+    ['No school', next(14), next(15), 'TRANSPARENT']
+  ]);
+  assert.equal(off[0].uid, `noschool-${fri}@mhs-hub`, 'a break keeps the UID of its first day');
+});
