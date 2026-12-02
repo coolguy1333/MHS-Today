@@ -107,6 +107,20 @@ Name search matches every typed word against the start of the person's Google fi
 
 **Calendar feed**: `/cal/<48 hex>.ics` has everything; `/cal/<token>-school.ics` (school days, days off), `-classes.ics` (class events, lesson plans, study sessions) and `-events.ics` (events, group events) are the same items split up, each with its own `X-WR-CALNAME`, so each can be its own Google calendar. Writing into someone's Google Calendar directly would need the Calendar API with a sensitive scope (and the district's approval, like Tasks), so the site offers subscribed calendars instead. Calendar apps can't sign in, so the token is the key; it can be replaced or turned off, and it stops working while the account is archived. Every school day from two weeks back to six months ahead is an event from 7:00 to that day's last bell (14:45, or 12:45 on early release), titled with the day letter (`Day B`, `Day C · Early release`, `Day D · Advisory day`), so admin changes to the calendar show up on the next sync. Timed items are converted from school time to UTC; lines are folded at 75 bytes.
 
+What each item is, which feed has it, and for how long (`UID` is `<prefix>@mhs-hub`, the same in the all-in-one feed and its part, so one calendar app never gets two copies from one link):
+
+| Item (`kind`) | Feed part | Whose | Window | UID |
+|---|---|---|---|---|
+| School day (`school`) | `-school` | everyone | 2 weeks back to 6 months ahead | `day-<date>` |
+| Day off (`school`) | `-school` | everyone | from 30 days back | `noschool-<date>` |
+| Test, quiz, assignment, project (`classwork`) | `-classes` | people with that class (same name and teacher) | until the due day | `cw-<id>` |
+| Lesson plan (`plan`) | `-classes` | the teacher who wrote it, and any student who lists that teacher on that block (matched by what students type, not a roster; see Lesson plans) | from 2 weeks back | `plan-<id>` |
+| Study session (`study`) | `-classes` | people who said they're going | until its day | `study-<id>` |
+| To-do with a due date (`todo`) | `-classes` | only its owner; open ones | from 2 weeks back | `todo-<id>` |
+| Event (`event`) / group event (`group`) | `-events` | events the person made, signed up for or was invited to, and their groups' events (one hidden by reports stays only in its author's) | until cleanup; each meeting of a repeating event 2 weeks back to 6 months ahead | `ev-<id>` or `ev-<id>-<date>` |
+
+Items tied to a class (tests and assignments, lesson plans, to-dos with a class) are placed at that class's block time that day in school time, with titles like `Plan · English 10, Hour 1: …`; a lesson plan on a day its block doesn't meet is left out. Teachers' feeds have school days, their own lesson plans (their classes calendar is named `MHS Today · Lesson plans`) and their groups' events. Feeds answer with `Cache-Control: private, max-age=300` and ask for a refresh every hour (`REFRESH-INTERVAL`); each link can be fetched 240 times an hour. Subscribing to both the all-in-one link and the parts shows items twice, because calendar apps keep separate calendars apart; the pages and the README say to pick one or the other.
+
 **Installable**: `manifest.webmanifest` plus `sw.js`, which goes to the network first and falls back to its copy offline (pages, scripts, and a few API answers such as your classes and the calendar). Signing out deletes the copy.
 
 **Word filter**: whole words only (so "assess" passes), with common disguises undone (`sh1t`, `$hit`, `f u c k`, `fuuuck`); a few words also catch any ending (`fucking`). It runs on what students type: profiles, events, study sessions, groups, posts, polls and tool ideas.

@@ -28,6 +28,30 @@ MHS Today is an independent, self-hosted student project. It is not run by, part
 - **Admin page**, in tabs: Overview (only what needs fixing, what's waiting, and **visitors**: people, not bots, each day for 30 days, counted without cookies or anything that says who), Review (reports and photos to approve), Calendar (click a day in the month to make it advisory, early release, a custom schedule like MukReady, or a day off; custom schedules can be pasted from Infinite Campus), People (search and filter, students or teachers; click someone to verify, make admin or teacher, edit, lock or remove), Announcements, Blocked words, Links & tools, Feedback (reply in the app), Audit log (owners only) and Backup.
 - **Audit log**, so the school or district can look into something if they need to (entries about a deleted account are removed after a year; everything else is kept): every sign-in and change, who did it and when, in `/data/audit.log`. Owners can search and filter it (kind of action, who, dates) and download it as a spreadsheet.
 
+## Teacher guide
+
+The same steps are on the site's About page (`about.html#teachers`).
+
+1. **Sign up**: sign in with the school Google account and pick **Teacher** when agreeing to the Privacy & Terms.
+2. **Wait for approval**: an admin approves new teacher accounts (Admin → Overview). Until then the teacher sees the schedule and their classes; lesson plans and advising open once approved.
+3. **Enter classes**: Profile → My classes, the name of the class taught in each color block (prep periods stay empty). Teachers enter names only, no room or teacher.
+4. **Write lesson plans**: Lesson plans → *By week* or *By class*. Typing saves by itself; an empty box removes that day's plan. *Copy from last class* and *Same for Hour …* copy plans.
+5. **Who sees them**: any student who puts the teacher's last name on the same color block in My classes (the class name only has to match when two teachers share a last name). There's no roster, so plans are written for the whole class: no student names, grades or other private information. Each class shows how many students see it. Students see the plan next to the class on Today, on the Calendar page and in their *Classes & assignments* calendar link.
+6. **Advising**: a group's student leader invites the teacher from the group page; the teacher accepts on Groups.
+
+## Which calendar link do I use?
+
+Profile → Notifications & calendar (or Calendar → Add to Google Calendar) gives four private links. Add **either** the all-in-one link **or** the three separate ones, not both, or everything shows twice. The About page (`about.html#calendar-links`) says the same for users.
+
+| Link | What it has | Who else can see each item |
+|---|---|---|
+| Everything in one calendar (`/cal/<token>.ics`) | All three below | As below |
+| School days (`-school.ics`) | Each school day 7:00 until the last bell, titled with the day letter (`Day B`, `Day C · Early release`), and days off | Everyone gets the same days |
+| Classes & assignments (`-classes.ics`) | Tests, quizzes, assignments and projects for your classes; lesson plans from your teachers (a teacher: their own plans); study sessions you're going to; your own to-dos with a due date | Class events and study sessions: people in that class. Lesson plans: the teacher, and students who list that teacher on that block. To-dos: only you |
+| Events & clubs (`-events.ics`) | Events you made, signed up for or were invited to, and your groups' events (not every school event: those are on the Calendar page) | Public events: anyone, even without signing in. Group events: the group's members. Private events: the person who made it and the friends they invited |
+
+Anyone with a link can see what's in it (calendar apps can't sign in). **Make new links** replaces all four (the old ones stop working); **Turn off** removes them. Google checks a subscribed calendar every few hours, Apple more often.
+
 It is a small Node app with no dependencies (`server.js`, `src/`, pages in `public/`). All data is one file, `db.json`.
 
 ## Set it up on WebManager
@@ -48,8 +72,9 @@ This repo is a WebManager **app** (`Dockerfile` + `webmanager.json`), so [app ho
    | `ADMIN_EMAILS` | yes | Comma-separated Google emails of the owners: they are always admins. Owners and other admins can make more admins on the Admin page. |
    | `ALLOWED_DOMAINS` | no | Comma-separated Google Workspace domains allowed to sign in, e.g. `masd.k12.wi.us`. Empty = any Google account. Personal Gmail accounts can't pass a domain filter. |
    | `MENU_DISTRICT`, `MENU_SITE`, `MENU_ID` | no | The lunch menu, from its page's address: `menus.healthepro.com/organizations/<DISTRICT>/sites/<SITE>/menus/<ID>`. Defaults: `2534`, `15466` and `133305` ([Mukwonago High School Lunch Menu](https://menus.healthepro.com/organizations/2534/sites/15466/menus/133305)). The site number is only used for the "full menu" link. `MENU_ID=off` hides the menu. |
-| `GOOGLE_TASKS` | no | `on` turns on Assignments from Google Tasks (needs the Google Tasks API, step 2). Off by default (students still have the built-in to-do list). |
-| `EVENT_POSTING` | no | `verified` (default: admins and people an admin verifies on the Admin page), `everyone`, or `admins`. |
+   | `GOOGLE_TASKS` | no | `on` turns on Assignments from Google Tasks (needs the Google Tasks API, step 2). Off by default (students still have the built-in to-do list). |
+   | `EVENT_POSTING` | no | `verified` (default: admins and people an admin verifies on the Admin page), `everyone`, or `admins`. |
+   | `AUDIT_KEEP_DELETED_DAYS` | no | Audit log entries about a deleted account are removed this many days after they happened. Default `365`; `0` keeps everything. |
 
 4. **First sign-in**: open the site, sign in with an admin email, open **Admin**, and set the day letter ("this date is Day B"), the weekday pattern if some weekdays are always Advisory/Early Release, and your no-school dates. The day letter then advances by itself on every school day. The Admin page's **Overview** points out anything missing (and only then).
 
@@ -84,7 +109,11 @@ If `db.json` is ever damaged the app refuses to start (rather than overwrite it)
 | "Sign-in has not been set up yet" | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` are empty. |
 | No Admin link after signing in | The Google email isn't in `ADMIN_EMAILS` (must match exactly, case doesn't matter). |
 | Wrong day letter | Admin → Day letter: pick a date and its letter. Add any missed holidays under *No school*. |
-| Friends can't see my classes | They must have accepted your request, and **Account → Let friends see my classes** must be on. |
+| Friends can't see my classes | They must have accepted your request, and **Profile → Privacy → Let friends see my schedule** must be on. |
+| A teacher can't write lesson plans | The account is waiting for approval: Admin → Overview → Approve. |
+| Students don't see a teacher's lesson plans | On My classes they need the teacher's last name as the teacher of that color block (Lesson plans shows how many students see each class). When two teachers share a last name the class names must match too. |
+| Everything shows twice in someone's calendar | They added the all-in-one link and the separate links: remove one or the other in the calendar app. |
+| A calendar link was shared by mistake | Profile → Notifications & calendar → **Make new links** (the old ones stop working) or **Turn off**. |
 
 ## Run it locally
 

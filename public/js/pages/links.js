@@ -22,7 +22,7 @@
     const sections = [
       tools.length ? section('Tools', tools.map((t) => card(t.name, t.url, t.description)), 'tools')
         : h('section', { class: 'card', id: 'tools' }, h('h2', null, 'Tools'), h('p', { class: 'muted' }, me.user && me.user.admin
-          ? ['No tools yet. Add some on the ', h('a', { href: 'admin.html#tools-card' }, 'Admin page'), '.']
+          ? ['No tools yet. Add some on the ', h('a', { href: 'admin.html#links' }, 'Admin page'), '.']
           : 'No tools yet. Suggest one below!')),
       ...[...groups].map(([category, items]) => section(category, items.map((l) => card(l.title, l.url, l.description))))
     ].filter(Boolean);

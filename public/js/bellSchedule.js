@@ -196,7 +196,20 @@
     return key && classes && Object.prototype.hasOwnProperty.call(classes, key) ? classes[key] : null;
   }
 
+  // The period a color block meets in on a day ({ hour, label, start, end }), or null when it doesn't
+  // meet: no school, the day letter skips that color, or the day's schedule has no such hour.
+  // `info` is MHSCalendar.dayInfo(); `customTypes` the calendar's custom schedules.
+  function blockPeriod(info, block, customTypes) {
+    const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
+    const row = info && info.schoolDay ? own(ROTATION, info.dayLetter) : null;
+    const hour = row ? row.indexOf(block) + 1 : 0;
+    if (!hour) return null;
+    const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
+    return schedule.periods.find((p) => p.hour === hour) || null;
+  }
+
   const api = {
+    blockPeriod,
     SCHEDULES, ADVISORY, classAt, timeToMinutes, minutesToTime, formatTime, getCurrentPeriod, useCustom, scheduleName,
     BLOCKS, BLOCK_KEYS, ROTATION, blockInfo, blockFor, meetings,
     LUNCH_HOUR, LUNCH_BLOCKS, LUNCH_NAMES, LUNCHES, lunchFor, lunchTimes, atLunch, sameClass, teacherKey, outOfSchool
