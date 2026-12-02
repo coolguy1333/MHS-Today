@@ -35,12 +35,12 @@ module.exports = function plans(app) {
     return norm(c.name) === norm(name) || (counts.get(k) || 0) <= 1;
   }
   // Does the plan's class meet that day? { meets, period }: not on a day off (also one added after the
-  // plan was written) or a day letter that skips that color. Before an admin sets the day letters
-  // nobody can tell, so it counts as meeting (with no period).
+  // plan was written) or a day letter that skips that color. Before an admin sets the day letters (or on a custom
+  // schedule with no hours) nobody can tell, so it counts as meeting (with no period).
   function meeting(p) {
     const info = cal.dayInfo(state.calendar, p.date);
     if (!info.schoolDay) return { meets: false, period: null };
-    if (!info.dayLetter) return { meets: true, period: null };
+    if (!bell.classHoursKnown(info, state.calendar.customTypes, p.block)) return { meets: true, period: null };
     const period = bell.blockPeriod(info, p.block, state.calendar.customTypes);
     return { meets: !!period, period };
   }
@@ -168,7 +168,7 @@ module.exports = function plans(app) {
       const { period } = meeting(p);
       return {
         uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, block: p.block, modified: p.updated,
-        title: `Plan · ${p.name}${period ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
+        title: `Plan · ${p.name}${period && Number.isInteger(period.hour) ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
         description: isTeacher(user) ? p.text : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${p.text}`
       };
     }); },
