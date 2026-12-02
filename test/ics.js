@@ -1,8 +1,10 @@
 'use strict';
-// A strict reader for the calendar feeds (RFC 5545): it throws on anything a picky calendar app could
-// reject, and returns the events with their times turned back into school time.
+// The calendar feeds as the walkthroughs read them: first validated by test/icscheck.js (the one RFC 5545
+// checker, also used by test/ics.test.js), then flattened into events with their times turned back into
+// school time. It throws on any problem, including a few stricter rules of its own (UTC times only).
 //   parseIcs(text, tz) -> { props: { NAME: value }, events: [{ UID, SUMMARY, start, end, allDay, ... }] }
 const cal = require('../public/js/calendar.js');
+const { checkIcs } = require('./icscheck');
 
 const NAME = /^[A-Z0-9-]+$/;
 const DATE = /^(\d{4})(\d{2})(\d{2})$/;
@@ -45,6 +47,8 @@ function when(v, isDate, tz, i) {
 }
 
 function parseIcs(text, tz = 'America/Chicago') {
+  const problems = typeof text === 'string' ? checkIcs(text) : ['not text'];
+  if (problems.length) fail(problems.slice(0, 5).join('; '));
   if (typeof text !== 'string' || !text.endsWith('\r\n')) fail('must end with CRLF');
   if (/[^\r]\n|\r(?!\n)/.test(text)) fail('every line must end with CRLF');
   const physical = text.slice(0, -2).split('\r\n');
