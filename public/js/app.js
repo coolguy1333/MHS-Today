@@ -394,23 +394,34 @@ function friendNowText(friend, live) {
 }
 // One event in a list: when, who can see it, its group, the sign-up list, and delete for organizers.
 // `reload` runs after a change.
-// ---- calendar links: everything in one, or school days / classes / events as separate calendars ----
-const CAL_PARTS = [['', 'Everything in one calendar', 'School days, tests and assignments, events and clubs together'],
-  ['school', 'School days', 'Each day\'s letter and hours, and days off'],
-  ['classes', 'Classes & assignments', 'Tests, quizzes, assignments, lesson plans and study sessions'],
-  ['events', 'Events & clubs', 'School events and your groups\' events']];
+// ---- calendar links: everything in one, OR school days / classes / events as separate calendars ----
+// Calendar apps never merge two calendars, so adding the all-in-one and the parts shows everything
+// twice: the links are offered as two options. What each holds comes from the server (it differs
+// for teachers); the texts here are only a fallback.
+const CAL_PARTS = [['', 'Everything in one calendar', 'School days, classes and assignments, events and clubs together.'],
+  ['school', 'School days', 'Each day\'s letter and hours, and days off.'],
+  ['classes', 'Classes & assignments', 'Tests, assignments, lesson plans, to-dos and study sessions.'],
+  ['events', 'Events & clubs', 'Your events and your groups\' events.']];
 // Google gets the https link: given webcal:// it fetches over plain http, sending the private link unencrypted.
 const googleCalUrl = (url) => `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(url)}`;
 function calendarLinksEl(feeds) {
-  return h('div', { class: 'cal-links' }, CAL_PARTS.map(([key, name, what]) => {
-    const url = key ? feeds.parts[key].url : feeds.url;
-    return h('div', { class: 'cal-link-row' + (key ? '' : ' all') },
-      h('div', null, h('strong', null, name), h('div', { class: 'small muted' }, what)),
+  const row = ([key, label, fallback]) => {
+    const f = key ? feeds.parts[key] : feeds;
+    const name = key && f.name ? f.name.replace(/^MHS Today · /, '') : label; // a teacher's is "Lesson plans"
+    return h('div', { class: 'cal-link-row' + (key ? '' : ' all'), 'data-part': key || 'all' },
+      h('div', null, h('strong', null, name), h('div', { class: 'small muted' }, f.contains || fallback)),
       h('div', { class: 'row nowrap' },
-        h('a', { class: 'btn small', href: googleCalUrl(url), target: '_blank', rel: 'noopener noreferrer' }, 'Google'),
-        h('a', { class: 'btn small secondary', href: url.replace(/^https?:/, 'webcal:') }, 'iPhone / Mac'),
-        h('button', { class: 'btn small secondary', type: 'button', 'aria-label': `Copy the ${name} link`, onclick: () => copyText(url) }, 'Copy link')));
-  }));
+        h('a', { class: 'btn small', href: googleCalUrl(f.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Google: add ${name}` }, 'Google'),
+        h('a', { class: 'btn small secondary', href: f.url.replace(/^https?:/, 'webcal:'), 'aria-label': `iPhone / Mac: add ${name}` }, 'iPhone / Mac'),
+        h('button', { class: 'btn small secondary', type: 'button', 'aria-label': `Copy the ${name} link`, onclick: () => copyText(f.url) }, 'Copy link')));
+  };
+  return h('div', { class: 'cal-links' },
+    h('p', { class: 'small' }, h('strong', null, 'Option 1: '), 'one calendar with everything (simplest).'),
+    row(CAL_PARTS[0]),
+    h('p', { class: 'small' }, h('strong', null, 'Option 2: '), 'separate calendars instead, each with its own color and on/off switch. Add the ones you want, ',
+      h('strong', null, 'but not together with option 1'), ', or everything shows up twice.'),
+    CAL_PARTS.slice(1).map(row),
+    h('p', { class: 'small muted' }, 'These calendars show only what you can see in MHS Today. Your calendar app (Google, Apple…) downloads them and keeps a copy in your account there, so whoever you share that calendar with sees it too. Keep the links private: anyone who has one can see what\'s in it. Calendar apps check for changes every few hours, and edits or deletions here show up there after that; turning a link off stops the updates but doesn\'t delete the copy, so also remove the calendar in the app.'));
 }
 
 // ---- reporting something someone else posted ----
