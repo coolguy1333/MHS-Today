@@ -40,12 +40,18 @@ module.exports = function icalendar(app) {
   // a teacher's classes calendar has only their lesson plans, so it is called that
   const partName = (u, part) => (part === 'classes' && isTeacher(u) ? 'MHS Today · Lesson plans' : PARTS[part].name);
   const feedUrl = (u, part) => (u.calendarToken ? `${config.publicUrl}/cal/${u.calendarToken}${part ? `-${part}` : ''}.ics` : null);
-  const feeds = (u) => (u.calendarToken
-    ? {
-      url: feedUrl(u), name: 'MHS Today', contains: contains(u, null),
-      parts: Object.fromEntries(Object.keys(PARTS).map((k) => [k, { url: feedUrl(u, k), name: partName(u, k), contains: contains(u, k) }]))
-    }
-    : { url: null, parts: null });
+  // When a calendar app last fetched each of someone's calendars, in memory only (gone on a restart):
+  // the page shows that a calendar works, and warns when the all-in-one AND a part are both in use
+  // (in the same app that shows everything twice).
+  const fetched = new Map(); // user id -> { all: ms, school: ms, classes: ms, events: ms }
+  const RECENT_MS = 3 * 86400e3;
+  const lastFetched = (u, k) => { const t = (fetched.get(u.id) || {})[k]; return t && Date.now() - t < RECENT_MS ? t : null; };
+  const feeds = (u) => {
+    if (!u.calendarToken) return { url: null, parts: null };
+    const parts = Object.fromEntries(Object.keys(PARTS).map((k) => [k, { url: feedUrl(u, k), name: partName(u, k), contains: contains(u, k), lastFetched: lastFetched(u, k) }]));
+    const all = lastFetched(u, 'all');
+    return { url: feedUrl(u), name: 'MHS Today', contains: contains(u, null), lastFetched: all, parts, bothInUse: !!all && Object.values(parts).some((p) => p.lastFetched) };
+  };
   // an archived account (graduated) has no calendar until it's restored
   const userByToken = (t) => (/^[0-9a-f]{48}$/.test(t) ? Object.values(state.users).find((u) => u.calendarToken === t && !u.archived) || null : null);
 
@@ -67,6 +73,7 @@ module.exports = function icalendar(app) {
   // Make a link, or replace the old one (the old link stops working).
   route('POST', '/api/me/calendar', { auth: 'user' }, ({ user }) => {
     user.calendarToken = crypto.randomBytes(24).toString('hex');
+    fetched.delete(user.id); // new links: nothing has fetched them yet
     db.save();
     return feeds(user);
   });
@@ -77,6 +84,7 @@ module.exports = function icalendar(app) {
   }));
   route('DELETE', '/api/me/calendar', { auth: 'user' }, ({ user }) => {
     delete user.calendarToken;
+    fetched.delete(user.id);
     db.save();
     return { url: null, parts: null };
   });
@@ -193,6 +201,9 @@ module.exports = function icalendar(app) {
     if (!user) throw new HttpError(404, 'Not found');
     if (!limiter.hit(`cal:${user.id}`, 240, 3600e3)) throw new HttpError(429, 'Too many requests');
     const body = build(user, m[2] || null);
+    const seen = fetched.get(user.id) || {};
+    seen[m[2] || 'all'] = Date.now();
+    fetched.set(user.id, seen);
     res.writeHead(200, {
       'Content-Type': 'text/calendar; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
       'Cache-Control': 'private, max-age=300', 'Content-Disposition': `inline; filename="mhs-today${m[2] ? `-${m[2]}` : ''}.ics"`
@@ -206,6 +217,6 @@ module.exports = function icalendar(app) {
     exportData: () => ({}),
     importData() {},
     maintain() {},
-    forgetUser() {}
+    forgetUser(id) { fetched.delete(id); }
   };
 };
