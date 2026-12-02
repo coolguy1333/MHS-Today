@@ -52,13 +52,13 @@ module.exports = function icalendar(app) {
   // Items for one class (tests, lesson plans, to-dos) come with its block instead of a time: they go
   // at that class's time that day, or stay all-day (saying why) when it doesn't meet then.
   function withBlockTime(it) {
-    if (it.time || !it.block || !bell.BLOCK_KEYS.includes(it.block) || cal.parseDate(it.date) === null) return it;
+    if (it.time || !it.block || !(bell.BLOCK_KEYS.includes(it.block) || it.block === bell.ADVISORY) || cal.parseDate(it.date) === null) return it;
     const info = cal.dayInfo(state.calendar, it.date);
     const p = bell.blockPeriod(info, it.block, state.calendar.customTypes);
-    const color = bell.blockInfo(it.block).label;
-    const where = p ? `${color}, Hour ${p.hour} on Day ${info.dayLetter}`
+    const color = it.block === bell.ADVISORY ? 'Advisory' : bell.blockInfo(it.block).label;
+    const where = p ? (Number.isInteger(p.hour) ? `${color}, Hour ${p.hour} on Day ${info.dayLetter}` : `${color} (${bell.formatTime(p.start)})`)
       : !info.schoolDay ? (info.reason === 'weekend' ? '' : `No school that day${info.label ? ` (${info.label})` : ''}`)
-        : bell.classHoursKnown(info, state.calendar.customTypes) ? `${color} doesn't meet on Day ${info.dayLetter}` : ''; // else unknown
+        : bell.classHoursKnown(info, state.calendar.customTypes, it.block) ? (it.block === bell.ADVISORY ? 'No advisory that day' : `${color} doesn't meet on Day ${info.dayLetter}`) : ''; // else unknown
     return { ...it, ...(p ? { time: p.start, endTime: p.end } : {}), where }; // `where` starts the feed's description
   }
   const itemsFor = (user, opts) => features.flatMap((f) => (f.calendarItems ? f.calendarItems(user, opts) : [])).map(withBlockTime);

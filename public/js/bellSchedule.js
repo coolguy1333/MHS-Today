@@ -199,19 +199,22 @@
   // `info` is MHSCalendar.dayInfo(); `customTypes` the calendar's custom schedules.
   function blockPeriod(info, block, customTypes) {
     const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
-    const row = info && info.schoolDay ? own(ROTATION, info.dayLetter) : null;
+    if (!info || !info.schoolDay) return null;
+    const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
+    // Advisory isn't a color: it meets on days whose schedule has an advisory period (any day letter)
+    if (block === ADVISORY) return schedule.periods.find((p) => p.hour === ADVISORY) || null;
+    const row = own(ROTATION, info.dayLetter);
     const hour = row ? row.indexOf(block) + 1 : 0;
-    if (!hour) return null;
-    const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
-    return schedule.periods.find((p) => p.hour === hour) || null;
+    return hour ? schedule.periods.find((p) => p.hour === hour) || null : null;
   }
-  // Can we tell which classes meet that school day? Not before the day letters are set, nor on a custom
-  // schedule whose periods aren't linked to any hour (an admin who only typed the times).
-  function classHoursKnown(info, customTypes) {
+  // Can we tell whether `block` meets that school day? Not before the day letters are set (advisory
+  // needs none), nor on a custom schedule whose periods aren't linked to any hour (an admin who only
+  // typed the times).
+  function classHoursKnown(info, customTypes, block) {
     const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
-    if (!info || !info.schoolDay || !own(ROTATION, info.dayLetter)) return false;
+    if (!info || !info.schoolDay || (block !== ADVISORY && !own(ROTATION, info.dayLetter))) return false;
     const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
-    return schedule.periods.some((p) => Number.isInteger(p.hour));
+    return schedule.periods.some((p) => Number.isInteger(p.hour) || p.hour === ADVISORY);
   }
 
   const api = {
