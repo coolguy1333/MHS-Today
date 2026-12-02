@@ -1,6 +1,7 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY --chown=node:node server.js ./
+# package.json: the health check reports the version in it
+COPY --chown=node:node server.js package.json ./
 COPY --chown=node:node src ./src
 COPY --chown=node:node public ./public
 # Whatever modes the build checkout had (WebManager's can be 0600/0700), the app must be readable by `node`.
