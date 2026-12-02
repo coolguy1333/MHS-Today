@@ -35,9 +35,9 @@ The same steps are on the site's About page (`about.html#teachers`).
 1. **Sign up**: sign in with the school Google account and pick **Teacher** when agreeing to the Privacy & Terms.
 2. **Wait for approval**: an admin approves new teacher accounts (Admin → Overview). Until then the teacher sees the schedule and their classes; lesson plans and advising open once approved.
 3. **Enter classes**: Profile → My classes, the name of the class taught in each color block (prep periods stay empty). Teachers enter names only, no room or teacher.
-4. **Write lesson plans**: Lesson plans → *By week* or *By class*. Typing saves by itself; an empty box removes that day's plan. *Copy from last class* and *Same for Hour …* copy plans.
-5. **Who sees them**: any student who puts the teacher's last name on the same color block in My classes (the class name only has to match when two teachers share a last name). There's no roster, so plans are written for the whole class: no student names, grades or other private information. Each class shows how many students see it. Students see the plan next to the class on Today, on the Calendar page and in their *Classes & assignments* calendar link.
-6. **Advising**: a group's student leader invites the teacher from the group page; the teacher accepts on Groups.
+4. **Write lesson plans**: Lesson plans → *By week* or *By class*. Typing saves by itself (a status line says whether everything is saved); an empty box removes that day's plan. *Copy from last class*, *Same for Hour …* and *Copy last week* copy plans. Advisory, early-release and custom days show each class's times. *Student view* shows exactly what students get (the "In class:" line on Today and the calendar entry).
+5. **Who sees them**: any student who puts the teacher's last name on the same color block in My classes (the class name only has to match when two teachers share a last name). There's no roster, so plans are written for the whole class: no student names, grades or other private information. Each class shows how many students see it, and the count opens who's missing and why (no teacher typed, or the class put in another color). Students see the plan next to the class on Today, on the Calendar page and in their *Classes & assignments* calendar link.
+6. **Advising**: a group's student leader invites the teacher from the group page; the invitation shows on the teacher's Today page and on Groups, where they accept it.
 
 ## Which calendar link do I use?
 
