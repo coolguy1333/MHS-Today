@@ -92,6 +92,7 @@ test('feeds: tests, lesson plans and to-dos are at their class\'s time that day 
   assert.deepEqual(span(one(f.classes, (e) => e.summary === 'English 11: Peer review', 'advisory-day plan')), [`${wed} 08:32`, `${wed} 09:29`], 'Blue is Hour 2 on Day C, advisory-day times');
   const noMeeting = one(f.classes, (e) => e.summary === 'English 11: Essay outline', 'plan for a day the class doesn\'t meet');
   assert.deepEqual([noMeeting.allDay, noMeeting.start], [true, mon], 'Blue doesn\'t meet on Day A: all day');
+  assert.match(noMeeting.description, /^Blue doesn't meet on Day A\n\nLesson plan from Jason W\.:\nEssay outline$/, 'and says why');
   assert.deepEqual(span(one(f.classes, (e) => e.summary === 'Quiz: Figurative language (English 10)', 'quiz')), [`${tue} 08:18`, `${tue} 09:01`]);
   assert.deepEqual(span(one(f.classes, (e) => e.summary === 'To do: Bring the novel (English 10)', 'to-do for a class')), [`${mon} 08:37`, `${mon} 09:39`]);
   assert.equal(one(f.classes, (e) => e.summary === 'To do: Permission slip', 'to-do with no class').allDay, true, 'no class: all day');

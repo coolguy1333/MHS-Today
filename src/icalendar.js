@@ -49,8 +49,8 @@ module.exports = function icalendar(app) {
   // an archived account (graduated) has no calendar until it's restored
   const userByToken = (t) => (/^[0-9a-f]{48}$/.test(t) ? Object.values(state.users).find((u) => u.calendarToken === t && !u.archived) || null : null);
 
-  // Where a color block meets on a date, in school time: { time, endTime, hour, letter }, or null when
-  // it's no school day or the block doesn't meet on that day letter (each day skips two colors).
+  // Where a color block meets on a date, in school time: { time, endTime, hour, letter }; { letter }
+  // alone when the block doesn't meet on that day letter (each day skips two colors); null on a day off.
   function blockTime(date, block) {
     if (!bell.BLOCK_KEYS.includes(block) || cal.parseDate(date) === null) return null;
     const c = state.calendar;
@@ -59,16 +59,17 @@ module.exports = function icalendar(app) {
     const hour = bell.ROTATION[info.dayLetter].indexOf(block) + 1;
     const periods = ((hasOwn(c.customTypes, info.scheduleType) && c.customTypes[info.scheduleType]) || bell.SCHEDULES[info.scheduleType] || bell.SCHEDULES.daily).periods;
     const p = hour ? periods.find((x) => x.hour === hour) : null;
-    return p ? { time: p.start, endTime: p.end, hour, letter: info.dayLetter } : null;
+    return p ? { time: p.start, endTime: p.end, hour, letter: info.dayLetter } : { letter: info.dayLetter };
   }
   // Items for one class (tests, lesson plans, to-dos) come with its block instead of a time: they go
-  // at that class's time that day, or stay all-day when it doesn't meet then.
+  // at that class's time that day, or stay all-day (saying why) when it doesn't meet then.
   function withBlockTime(it) {
     if (it.time || !it.block) return it;
     const t = blockTime(it.date, it.block);
     if (!t) return it;
-    const where = `${bell.blockInfo(it.block).label}, Hour ${t.hour} on Day ${t.letter}`;
-    return { ...it, time: t.time, endTime: t.endTime, description: [where, it.description].filter(Boolean).join('\n\n') };
+    const color = bell.blockInfo(it.block).label;
+    const where = t.time ? `${color}, Hour ${t.hour} on Day ${t.letter}` : `${color} doesn't meet on Day ${t.letter}`;
+    return { ...it, ...(t.time ? { time: t.time, endTime: t.endTime } : {}), description: [where, it.description].filter(Boolean).join('\n\n') };
   }
   const itemsFor = (user, opts) => features.flatMap((f) => (f.calendarItems ? f.calendarItems(user, opts) : [])).map(withBlockTime);
 
