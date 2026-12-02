@@ -100,7 +100,7 @@
     const dlg = h('dialog', { class: 'dialog', 'aria-labelledby': 'gc-title' },
       h('div', { class: 'dialog-head' }, h('h2', { id: 'gc-title' }, 'Add to your calendar'),
         h('button', { class: 'linklike', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, '×')),
-      h('p', { class: 'small muted' }, 'Pick everything as one calendar, or add each part as its own, with its own color, that you can turn on or off. Google opens in a new tab: click Add there. It checks for changes every few hours.'),
+      h('p', { class: 'small muted' }, 'Pick one of the two options. Google opens in a new tab: click Add there (on a computer; the Google Calendar phone app can\'t add a calendar from a link).'),
       calendarLinksEl(feeds),
       h('p', { class: 'small muted' }, 'Manage or turn off these links in ', h('a', { href: 'account.html#alerts' }, 'Profile → Notifications & calendar'), '.'));
     dlg.addEventListener('close', () => dlg.remove());

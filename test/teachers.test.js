@@ -20,6 +20,14 @@ async function as(ctx, n, extra, opts) {
   return c;
 }
 const owner = (ctx) => as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
+// The next school day: students only see a lesson plan on a day its class meets (with no day letters
+// set, as in these tests, any school day counts; test/ics.test.js covers the letters).
+function planDay() {
+  const c = cal.emptyCalendar();
+  let d = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  while (!cal.dayInfo(c, d).schoolDay) d = cal.addDays(d, 1);
+  return d;
+}
 // A teacher sign-up, approved by an owner (new teacher accounts wait for that; see the test below).
 async function teacher(ctx, n, extra) {
   const t = await as(ctx, n, { given_name: 'Jason', family_name: 'Wienke', ...extra }, { role: 'teacher' });
@@ -169,7 +177,7 @@ test('lesson plans: a teacher writes what each class is doing; their students (s
   await kim.put('/api/classes', { red: { name: 'Machine Tool I', teacher: 'Mr. Wienke' } });
   await lee.put('/api/classes', { red: { name: 'Machine Tool I', teacher: 'Smith' } });      // another teacher
   await max.put('/api/classes', { blue: { name: 'Machine Tool I', teacher: 'Wienke' } });    // another section (block)
-  const day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  const day = planDay();
   assert.equal((await kim.put('/api/plans', { block: 'red', date: day, text: 'x' })).status, 403, 'only teachers');
   assert.equal((await t.put('/api/plans', { block: 'blue', date: day, text: 'x' })).status, 400, 'one of their classes');
   assert.equal((await t.put('/api/plans', { block: 'red', date: '2020-01-01', text: 'x' })).status, 400);
@@ -181,7 +189,7 @@ test('lesson plans: a teacher writes what each class is doing; their students (s
   assert.deepEqual((await kim.get('/api/plans')).data.map((x) => [x.className, x.text, x.block]), [['Machine Tool I', 'Lathe safety quiz', 'red']]);
   assert.deepEqual((await lee.get('/api/plans')).data, []);
   assert.deepEqual((await max.get('/api/plans')).data, []);
-  assert.ok((await kim.get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'plan' && i.title === 'Machine Tool I: Lathe safety quiz'));
+  assert.ok((await kim.get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'plan' && i.title === 'Plan · Machine Tool I: Lathe safety quiz'));
   // empty text removes it
   await t.put('/api/plans', { block: 'red', date: day, text: '   ' });
   assert.deepEqual((await kim.get('/api/plans')).data, []);
@@ -201,7 +209,7 @@ test('lesson plans: students see them by block and teacher (the name only matter
   await max.put('/api/classes', { red: { name: 'Machine Tool I' } });                        // no teacher yet
   await ivy.put('/api/classes', { red: { name: 'Machine Tool I', teacher: 'Smith' } });      // someone else's section
   await zed.put('/api/classes', { blue: { name: 'Machine tool I', teacher: 'Wienke' } });     // the wrong color (he has no Blue class)
-  const day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  const day = planDay();
   await t.put('/api/plans', { block: 'pink', date: day, text: 'Bridge build' });
   assert.equal((await kim.get('/api/plans/reach')).status, 403, 'teachers only');
   let r = (await t.get('/api/plans/reach')).data;
@@ -245,7 +253,7 @@ test('new teacher accounts wait for an admin: no lesson plans or advising until 
   assert.equal((await fake.get('/api/friends')).status, 403, 'still no student features');
   await fake.put('/api/classes', { red: { name: 'Machine Tool I' } });
   await kim.put('/api/classes', { red: { name: 'Machine Tool I', teacher: 'Wienke' } });
-  const day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
+  const day = planDay();
   for (const [m, p, b] of [['PUT', '/api/plans', { block: 'red', date: day, text: 'Fake plan' }], ['GET', '/api/plans/reach'], ['PUT', '/api/plans/class-name', { block: 'red', name: 'X' }]]) {
     const r = await fake.call(m, p, b);
     assert.equal(r.status, 403, `${m} ${p}`);
