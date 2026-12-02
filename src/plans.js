@@ -61,9 +61,20 @@ module.exports = function plans(app) {
     const key = lastName(user);
     const counts = lastNameCounts();
     const out = {};
-    for (const block of bell.BLOCK_KEYS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {} };
+    for (const block of bell.BLOCK_KEYS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, other: {}, blocks: {} };
+    // the teacher's block for a class name (the first, when two sections share it)
+    const blockOf = (name) => Object.keys(out).find((b) => norm(user.classes[b].name) === norm(name));
     for (const u of Object.values(state.users)) {
       if (isTeacher(u) || u.archived || !isPlainObject(u.classes)) continue;
+      // one of this teacher's classes (by name) put in another color: the student (or the teacher)
+      // picked the wrong color, so that class's plans miss them
+      for (const b of bell.BLOCK_KEYS) {
+        const c = hasOwn(u.classes, b) ? u.classes[b] : null;
+        if (!c || !key || bell.teacherKey(c.teacher) !== key) continue;
+        if (hasOwn(user.classes, b) && norm(user.classes[b].name) === norm(c.name)) continue; // the right color
+        const mine = blockOf(c.name);
+        if (mine && mine !== b) out[mine].blocks[b] = (out[mine].blocks[b] || 0) + 1;
+      }
       for (const block of Object.keys(out)) {
         const c = hasOwn(u.classes, block) ? u.classes[block] : null;
         if (!c) continue;
@@ -78,7 +89,10 @@ module.exports = function plans(app) {
     }
     const classes = {};
     for (const [block, r] of Object.entries(out)) {
-      classes[block] = { students: r.students, noTeacher: r.noTeacher, otherNames: Object.values(r.other).sort((a, b) => b.students - a.students).slice(0, 3) };
+      classes[block] = {
+        students: r.students, noTeacher: r.noTeacher, otherNames: Object.values(r.other).sort((a, b) => b.students - a.students).slice(0, 3),
+        otherBlocks: Object.entries(r.blocks).map(([b, students]) => ({ block: b, students })).sort((a, b) => b.students - a.students)
+      };
     }
     const shown = user.familyName || String(user.name || '').split(/\s+/).filter((w) => !/\.$/.test(w)).pop() || '';
     return { lastName: key ? shown : '', classes };
