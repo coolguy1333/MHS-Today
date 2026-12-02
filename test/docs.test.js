@@ -91,7 +91,7 @@ test('the About page has the teacher guide and says which calendar link to use',
   };
   const guide = section('teachers');
   for (const step of [/pick Teacher/, /approves every new teacher account/, /Profile → My classes/, /By week/, /By class/,
-    /Copy from last class/, /Same for Hour/, /last name as the teacher/, /how many students see it/, /Today page/, /Groups/]) {
+    /Copy from last class/, /Same for Hour/, /lists you as the teacher/, /private information/, /how many students see it/, /Today page/, /Groups/]) {
     assert.match(guide, step);
   }
   // the names the app shows for the four links (public/js/app.js) and the feeds' own names (src/icalendar.js)
@@ -103,7 +103,7 @@ test('the About page has the teacher guide and says which calendar link to use',
   assert.equal(feedNames.length, 3);
   for (const { name } of parts) assert.ok(help.includes(name), `About explains "${name}"`);
   for (const name of feedNames) assert.ok(help.includes(name), `About names the "${name}" calendar`);
-  for (const must of [/either/, /twice/, /anyone with a link/i, /Make new links/, /Turn off/, /only you/]) assert.match(help, must);
+  for (const must of [/either/, /twice/, /anyone with a link/i, /Make new links/, /Turn off/, /only you/, /even without signing in/, /every student who lists that teacher/]) assert.match(help, must);
   // and the README says the same, with each feed's address
   const rows = table(README, '| Link |');
   assert.deepEqual(rows.map((r) => r[0].replace(/ \(.*$/, '')), parts.map((p) => p.name));

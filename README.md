@@ -36,7 +36,7 @@ The same steps are on the site's About page (`about.html#teachers`).
 2. **Wait for approval**: an admin approves new teacher accounts (Admin → Overview). Until then the teacher sees the schedule and their classes; lesson plans and advising open once approved.
 3. **Enter classes**: Profile → My classes, the name of the class taught in each color block (prep periods stay empty). Teachers enter names only, no room or teacher.
 4. **Write lesson plans**: Lesson plans → *By week* or *By class*. Typing saves by itself; an empty box removes that day's plan. *Copy from last class* and *Same for Hour …* copy plans.
-5. **Who sees them**: students who put the teacher's last name on the same color block in My classes (the class name only has to match when two teachers share a last name). Each class shows how many students see it. Students see the plan next to the class on Today, on the Calendar page and in their *Classes & assignments* calendar link.
+5. **Who sees them**: any student who puts the teacher's last name on the same color block in My classes (the class name only has to match when two teachers share a last name). There's no roster, so plans are written for the whole class: no student names, grades or other private information. Each class shows how many students see it. Students see the plan next to the class on Today, on the Calendar page and in their *Classes & assignments* calendar link.
 6. **Advising**: a group's student leader invites the teacher from the group page; the teacher accepts on Groups.
 
 ## Which calendar link do I use?
@@ -47,8 +47,8 @@ Profile → Notifications & calendar (or Calendar → Add to Google Calendar) gi
 |---|---|---|
 | Everything in one calendar (`/cal/<token>.ics`) | All three below | As below |
 | School days (`-school.ics`) | Each school day 7:00 until the last bell, titled with the day letter (`Day B`, `Day C · Early release`), and days off | Everyone gets the same days |
-| Classes & assignments (`-classes.ics`) | Tests, quizzes, assignments and projects for your classes; lesson plans from your teachers (a teacher: their own plans); study sessions you're going to; your own to-dos with a due date | Class events and study sessions: people in that class. Lesson plans: the teacher and their students. To-dos: only you |
-| Events & clubs (`-events.ics`) | Events you made, signed up for or were invited to, and your groups' events (not every school event: those are on the Calendar page) | Public events: everyone signed in. Group events: the group's members. Private events: the person who made it and the friends they invited |
+| Classes & assignments (`-classes.ics`) | Tests, quizzes, assignments and projects for your classes; lesson plans from your teachers (a teacher: their own plans); study sessions you're going to; your own to-dos with a due date | Class events and study sessions: people in that class. Lesson plans: the teacher, and students who list that teacher on that block. To-dos: only you |
+| Events & clubs (`-events.ics`) | Events you made, signed up for or were invited to, and your groups' events (not every school event: those are on the Calendar page) | Public events: anyone, even without signing in. Group events: the group's members. Private events: the person who made it and the friends they invited |
 
 Anyone with a link can see what's in it (calendar apps can't sign in). **Make new links** replaces all four (the old ones stop working); **Turn off** removes them. Google checks a subscribed calendar every few hours, Apple more often.
 
