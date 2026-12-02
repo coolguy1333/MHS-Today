@@ -194,18 +194,21 @@ test('lesson plans: students see them by block and teacher (the name only matter
   const lee = await as(ctx, 2, { given_name: 'Lee' });
   const max = await as(ctx, 3, { given_name: 'Max' });
   const ivy = await as(ctx, 4, { given_name: 'Ivy' });
+  const zed = await as(ctx, 7, { given_name: 'Zed' });
   await t.put('/api/classes', { red: { name: 'Machine Tool I' }, pink: { name: 'Engineering' } });
   await kim.put('/api/classes', { red: { name: 'Machine Tool I', teacher: 'Mr. Wienke' }, pink: { name: 'Engineering 1', teacher: 'Wienke' } });
   await lee.put('/api/classes', { red: { name: 'machine tool i', teacher: 'Wienke, Jason' }, pink: { name: 'Engineering 1', teacher: 'Wienke' } });
   await max.put('/api/classes', { red: { name: 'Machine Tool I' } });                        // no teacher yet
   await ivy.put('/api/classes', { red: { name: 'Machine Tool I', teacher: 'Smith' } });      // someone else's section
+  await zed.put('/api/classes', { blue: { name: 'Machine tool I', teacher: 'Wienke' } });     // the wrong color (he has no Blue class)
   const day = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
   await t.put('/api/plans', { block: 'pink', date: day, text: 'Bridge build' });
   assert.equal((await kim.get('/api/plans/reach')).status, 403, 'teachers only');
   let r = (await t.get('/api/plans/reach')).data;
   assert.equal(r.lastName, 'Wienke');
-  assert.deepEqual(r.classes.red, { students: 2, noTeacher: 1, otherNames: [] });
-  assert.deepEqual(r.classes.pink, { students: 2, noTeacher: 0, otherNames: [] }, '"Engineering 1" is still his Pink class');
+  assert.deepEqual(r.classes.red, { students: 2, noTeacher: 1, otherNames: [], otherBlocks: [{ block: 'blue', students: 1 }] }, 'Zed put it in Blue');
+  assert.deepEqual(r.classes.pink, { students: 2, noTeacher: 0, otherNames: [], otherBlocks: [] }, '"Engineering 1" is still his Pink class');
+  assert.deepEqual((await zed.get('/api/plans')).data, [], 'the wrong color: no plans');
   assert.equal(JSON.stringify(r).includes('Kim'), false, 'counts only, never who');
   assert.deepEqual((await kim.get('/api/plans')).data.map((x) => x.text), ['Bridge build']);
   assert.deepEqual((await ivy.get('/api/plans')).data, []);
@@ -214,7 +217,7 @@ test('lesson plans: students see them by block and teacher (the name only matter
   await t2.put('/api/classes', { pink: { name: 'Art' } });
   assert.deepEqual((await kim.get('/api/plans')).data, [], 'ambiguous: not seen');
   r = (await t.get('/api/plans/reach')).data;
-  assert.deepEqual(r.classes.pink, { students: 0, noTeacher: 0, otherNames: [{ name: 'Engineering 1', students: 2 }] });
+  assert.deepEqual(r.classes.pink, { students: 0, noTeacher: 0, otherNames: [{ name: 'Engineering 1', students: 2 }], otherBlocks: [] });
   // one click: use the students' name; the plan follows the class
   assert.equal((await kim.put('/api/plans/class-name', { block: 'pink', name: 'x' })).status, 403);
   assert.equal((await t.put('/api/plans/class-name', { block: 'blue', name: 'x' })).status, 400);
@@ -223,6 +226,12 @@ test('lesson plans: students see them by block and teacher (the name only matter
   assert.deepEqual((await kim.get('/api/plans')).data.map((x) => [x.className, x.text]), [['Engineering 1', 'Bridge build']]);
   assert.equal((await t.get('/api/plans/reach')).data.classes.pink.students, 2);
   assert.equal((await t2.get('/api/plans/reach')).data.classes.pink.students, 0, "the other Wienke's Art class isn't theirs");
+  // a student who put his Red class in Pink (where he teaches something else) is a wrong color too
+  const ann = await as(ctx, 8, { given_name: 'Ann' });
+  await ann.put('/api/classes', { pink: { name: 'Machine Tool I', teacher: 'Mr. Wienke' } });
+  r = (await t.get('/api/plans/reach')).data;
+  assert.deepEqual(r.classes.red.otherBlocks.find((o) => o.block === 'pink'), { block: 'pink', students: 1 });
+  assert.deepEqual(r.classes.pink.otherBlocks, [], 'his Pink students are in the right color');
 });
 
 test('new teacher accounts wait for an admin: no lesson plans or advising until approved; existing teachers stay approved', async () => {
