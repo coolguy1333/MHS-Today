@@ -89,7 +89,8 @@ module.exports = function photos(app) {
     if (!m || !viewer) throw new HttpError(404, 'Not found');
     const id = m[1];
     const owner = Object.values(state.users).find((u) => isPlainObject(u.photo) && (u.photo.approved === id || u.photo.pending === id));
-    const ok = owner && (owner.photo.approved === id || owner.id === viewer.id || isAdmin(viewer));
+    // an archived account (graduated) is hidden everywhere, its photo too; admins still see it
+    const ok = owner && ((owner.photo.approved === id && !owner.archived) || owner.id === viewer.id || isAdmin(viewer));
     if (!ok || !exists(id)) throw new HttpError(404, 'Not found');
     const body = fs.readFileSync(fileOf(id));
     res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': body.length, 'Cache-Control': 'private, max-age=86400' });
