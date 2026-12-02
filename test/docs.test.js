@@ -90,8 +90,8 @@ test('the About page has the teacher guide and says which calendar link to use',
     return m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
   };
   const guide = section('teachers');
-  for (const step of [/pick Teacher/, /approves every new teacher account/, /Profile → My classes/, /By week/, /By class/,
-    /Copy from last class/, /Same for Hour/, /Copy last week/, /Student view/, /another color/, /lists you as the teacher/, /private information/, /how many students see it/, /Today page/, /Groups/]) {
+  for (const step of [/pick Teacher/, /checks that every new teacher account is staff/, /Profile → My classes/, /By week/, /By class/,
+    /Copy from last class/, /Same for Hour/, /Copy last week/, /Student view/, /another color/, /You're approved as a teacher/, /Get set up/, /advisory/, /Calendar page shows your lesson plans/, /lists you as the teacher/, /private information/, /how many students see it/, /Today page/, /Groups/]) {
     assert.match(guide, step);
   }
   // the buttons and views the guide names are really on the Lesson plans page
