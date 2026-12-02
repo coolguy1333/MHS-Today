@@ -10,12 +10,18 @@ const cal = require('../public/js/calendar.js');
 const { seed, DOMAIN } = require('./seed');
 const { freePort } = require('./helpers');
 
-const PAGES = ['/', '/simple.html', '/schedule.html', '/classwork.html', '/calendar.html', '/events.html', '/groups.html',
+const PAGES = ['/', '/simple.html', '/simple.html?schedule=1', '/schedule.html', '/classwork.html', '/calendar.html', '/events.html', '/groups.html',
   '/group.html?id=GROUP', '/friends.html', '/lunch.html', '/links.html', '/plans.html', '/account.html', '/feedback.html',
   '/about.html', '/terms.html', '/admin.html', '/login.html', '/offline.html', '/no-such-page'];
 const ROLES = ['signedout', 'newstudent', 'student', 'verified', 'leader', 'pending', 'teacher', 'teacher2', 'admin', 'owner', 'senior'];
 const SIZES = [{ name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true }, { name: 'desktop', width: 1280, height: 900 }];
 const SCHEMES = ['light', 'dark'];
+// Layouts change with the clock (finished periods, a weekend week, an advisory day), so a smaller set of
+// people and pages is checked again at other moments of the seeded week (test/seed.js: Monday is Day A,
+// Wednesday advisory). Times are school time; `day` counts from that Monday.
+const PHASES = [{ name: 'advisory afternoon', day: 2, time: '13:30' }, { name: 'weekend', day: 5, time: '11:00' }];
+const PHASE_ROLES = ['signedout', 'student', 'teacher', 'admin'];
+const PHASE_PAGES = ['/', '/simple.html?schedule=1', '/schedule.html', '/classwork.html', '/calendar.html', '/plans.html'];
 // Resource errors the pages expect (signed-out API calls, the 404 page itself, rate limits).
 const EXPECTED = /Failed to load resource: the server responded with a status of (401|403|404|429)/;
 
@@ -79,6 +85,16 @@ function structure() {
   return [...new Set(out)];
 }
 
+// 'YYYY-MM-DD' + 'HH:MM' in the school's time zone -> epoch ms (tries the two US offsets)
+function zoned(date, time, tz) {
+  for (const off of [5, 6]) {
+    const ms = Date.parse(`${date}T${time}:00Z`) + off * 3600e3;
+    const local = cal.schoolNow(tz, new Date(ms));
+    if (local.date === date && Math.round(local.minutes) === Number(time.slice(0, 2)) * 60 + Number(time.slice(3))) return ms;
+  }
+  throw new Error(`no such school time ${date} ${time}`);
+}
+
 async function sweep({ browser, mock, step }) {
   let AxeBuilder;
   try { AxeBuilder = require('@axe-core/playwright').default; } catch {
@@ -110,10 +126,10 @@ async function sweep({ browser, mock, step }) {
     const combos = [];
     for (const role of ROLES) for (const size of SIZES) for (const scheme of SCHEMES) combos.push({ role, size, scheme });
     let checked = 0;
-    async function runCombo({ role, size, scheme }) {
+    async function runCombo({ role, size, scheme, pages = PAGES, phase = '' }) {
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: !!size.isMobile, hasTouch: !!size.hasTouch, colorScheme: scheme });
       const page = await context.newPage();
-      const where = (p) => `[${role} ${size.width} ${scheme}] ${p}`;
+      const where = (p) => `[${role} ${size.width} ${scheme}${phase ? ` ${phase}` : ''}] ${p}`;
       let current = '';
       page.on('pageerror', (e) => failures.push(`${where(current)} pageerror: ${e.message}`));
       page.on('console', (m) => { if (m.type() === 'error' && !EXPECTED.test(m.text())) failures.push(`${where(current)} console.error: ${m.text().slice(0, 200)}`); });
@@ -121,7 +137,7 @@ async function sweep({ browser, mock, step }) {
       try {
         if (role !== 'signedout') await signIn(page, role);
         const seen = new Set();
-        for (const p of PAGES) {
+        for (const p of pages) {
           current = p.replace('GROUP', groupId);
           await page.goto(base + current);
           await page.waitForLoadState('networkidle');
@@ -147,9 +163,26 @@ async function sweep({ browser, mock, step }) {
         failures.push(`${where(current)} could not finish: ${e.message.split('\n')[0]}`);
       } finally { await context.close(); }
     }
-    const queue = combos.slice();
-    await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await runCombo(queue.shift()); }));
-    step(`accessibility sweep: ${checked} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark) with axe, overflow, tap targets, headings and console`);
+    const run = async (list) => { const queue = list.slice(); await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await runCombo(queue.shift()); })); };
+    await run(combos);
+    // the same checks at other moments: the server's clock is moved (pages read the time from it)
+    const pinned = Date.now;
+    const { mondayOf, addDays } = require('./seed');
+    const monday = mondayOf(cal.schoolNow(config.tz).date);
+    let phaseViews = 0;
+    try {
+      for (const ph of PHASES) {
+        const target = zoned(addDays(monday, ph.day), ph.time, config.tz);
+        const offset = target - pinned();
+        Date.now = () => pinned() + offset;
+        const before = checked;
+        const list = [];
+        for (const role of PHASE_ROLES) for (const size of SIZES) for (const scheme of SCHEMES) list.push({ role, size, scheme, pages: PHASE_PAGES, phase: ph.name });
+        await run(list);
+        phaseViews += checked - before;
+      }
+    } finally { Date.now = pinned; }
+    step(`accessibility sweep: ${checked - phaseViews} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark), plus ${phaseViews} at ${PHASES.map((p) => p.name).join(' and ')}, with axe, overflow, tap targets, headings and console`);
   } finally {
     await app.close();
     fs.rmSync(dataDir, { recursive: true, force: true });
