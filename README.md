@@ -74,6 +74,7 @@ This repo is a WebManager **app** (`Dockerfile` + `webmanager.json`), so [app ho
    | `ALLOWED_DOMAINS` | no | Comma-separated Google Workspace domains allowed to sign in, e.g. `masd.k12.wi.us`. Empty = any Google account. Personal Gmail accounts can't pass a domain filter. |
    | `MENU_DISTRICT`, `MENU_SITE`, `MENU_ID` | no | The lunch menu, from its page's address: `menus.healthepro.com/organizations/<DISTRICT>/sites/<SITE>/menus/<ID>`. Defaults: `2534`, `15466` and `133305` ([Mukwonago High School Lunch Menu](https://menus.healthepro.com/organizations/2534/sites/15466/menus/133305)). The site number is only used for the "full menu" link. `MENU_ID=off` hides the menu. |
    | `GOOGLE_TASKS` | no | `on` turns on Assignments from Google Tasks (needs the Google Tasks API, step 2). Off by default (students still have the built-in to-do list). |
+   | `INTEGRATIONS_GOOGLE` | no | `on` turns on teachers' **Connected apps** (Google Calendar, Tasks, Classroom). Off by default: no Google permission is requested and nothing is sent to Google. Needs the district's approval first, see [docs/DISTRICT-APPROVAL.md](docs/DISTRICT-APPROVAL.md). |
    | `EVENT_POSTING` | no | `verified` (default: admins and people an admin verifies on the Admin page), `everyone`, or `admins`. |
    | `AUDIT_KEEP_DELETED_DAYS` | no | Audit log entries about a deleted account are removed this many days after they happened. Default `365`; `0` keeps everything. |
 
