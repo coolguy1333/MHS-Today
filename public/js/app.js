@@ -87,6 +87,7 @@ function planParts(plan, plain) {
     plan.assess ? ' ' : null,
     plan.objective ? h('div', { class: 'plan-goal' }, h('em', null, 'Goal: '), plan.objective) : null,
     plan.text ? h('span', null, plan.text) : null,
+    (plan.agenda || []).length ? h('ol', { class: 'plan-agenda-list' }, plan.agenda.map((x) => h('li', null, x))) : null,
     plan.homework ? h('div', { class: 'plan-hw' }, h('em', null, 'Homework: '), plan.homework) : null,
     links.length ? h('div', { class: 'plan-link-list small' }, links.map((l) => (plain
       ? h('div', null, `${l.label || host(l.url)}: ${l.url}`)

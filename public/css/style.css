@@ -957,3 +957,79 @@ summary { min-height: 24px; }
   .plan-assess { background: none; border: 1px solid #000; color: #000; }
   @page { size: landscape; margin: 10mm; }
 }
+
+/* ---- lesson plans, round 2: the week grid, the editing sheet, lessons, steps, menu ---- */
+.pg { display: grid; gap: 8px; }
+.pg-head, .pg-row { display: grid; grid-template-columns: minmax(7.5rem, 1.1fr) repeat(5, minmax(0, 1fr)); gap: 6px; align-items: stretch; }
+.pg-colhead { font-weight: 700; text-align: center; padding: 4px 2px; font-size: 0.9rem; }
+.pg-colhead.today { color: var(--link); text-decoration: underline; text-underline-offset: 4px; }
+.pg-class { display: grid; align-content: center; gap: 2px; padding: 6px 4px; min-width: 0; overflow-wrap: anywhere; }
+.pg-cell { font: inherit; color: var(--text); text-align: left; display: grid; align-content: start; gap: 2px; min-height: 64px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); cursor: pointer; min-width: 0; overflow: hidden; }
+button.pg-cell:hover { border-color: var(--primary); }
+button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offset: 2px; }
+.pg-cell.has { border-left: 4px solid var(--primary); }
+.pg-cell.today { box-shadow: inset 0 0 0 2px var(--gold-edge); }
+.pg-cell.off { background: var(--bg); cursor: default; min-height: 0; align-content: center; text-align: center; }
+.pg-line { font-size: 0.9rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.pg-add { color: var(--link); font-weight: 600; font-size: 0.9rem; }
+.pg-meta { color: var(--muted); }
+.pg-day { display: none; font-weight: 700; font-size: 0.85rem; color: var(--muted); }
+@media (max-width: 800px) {
+  .pg-head { display: none; }
+  .pg-row { display: block; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); }
+  .pg-class { grid-auto-flow: column; justify-content: start; align-items: center; gap: 4px 10px; padding: 0 0 8px; }
+  .pg-cell { margin-top: 8px; min-height: 72px; padding: 12px; width: 100%; box-sizing: border-box; }
+  .pg-cell.off { display: none; }
+  .pg-day { display: block; }
+  .pg-line, .pg-add { font-size: 1rem; }
+}
+/* the editing sheet */
+.plan-sheet { width: min(640px, 100%); max-height: 92vh; padding: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--card); color: var(--text); overflow: auto; }
+.plan-sheet::backdrop { background: rgba(0, 0, 0, 0.5); }
+.plan-sheet > * { margin: 0; padding: 12px 16px; }
+.sheet-head h2 { margin: 0; font-size: 1.2rem; }
+.sheet-foot { position: sticky; bottom: 0; background: var(--card); border-top: 1px solid var(--border); display: flex; justify-content: flex-end; }
+.sheet-foot .btn { min-height: 44px; min-width: 120px; }
+@media (max-width: 640px) { .plan-sheet { margin: auto 0 0; width: 100%; max-width: 100%; border-radius: 14px 14px 0 0; max-height: 95vh; } }
+.plan-sheet textarea { min-height: 7rem; font-size: 1rem; }
+.plan-sheet input[type="text"], .plan-sheet input[type="url"], .plan-sheet select { min-height: 44px; }
+.plan-moremenu { border-top: 1px solid var(--border); }
+.plan-moremenu summary { cursor: pointer; font-weight: 600; min-height: 36px; display: flex; align-items: center; }
+.plan-moreitems { display: grid; gap: 10px; padding-top: 6px; }
+.plan-moreitems .plan-actions { display: grid; gap: 4px; }
+.plan-moreitems .linklike { min-height: 36px; text-align: left; }
+.plan-sheet-preview { border-top: 1px solid var(--border); }
+.plan-tpl { display: grid; gap: 6px; }
+.plan-tpl-save { display: flex; flex-wrap: wrap; gap: 6px; }
+.plan-tpl-save input { flex: 1 1 10rem; }
+.plan-tpl-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.plan-google { display: grid; gap: 4px; padding-top: 6px; border-top: 1px dashed var(--border); }
+/* the toolbar menu */
+.plan-menu { position: relative; }
+.plan-menu summary { cursor: pointer; list-style: none; min-height: 36px; display: inline-flex; align-items: center; }
+.plan-menu summary::-webkit-details-marker { display: none; }
+.plan-menu-items { position: absolute; right: 0; z-index: 5; display: grid; gap: 2px; min-width: 15rem; padding: 6px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
+.plan-menu-items .linklike { text-align: left; min-height: 40px; padding: 4px 8px; }
+.plan-menu-items [hidden], .plan-menu[hidden] { display: none; }
+/* lessons */
+.plan-lesson { padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.plan-own { font-weight: 700; color: var(--link); }
+.plan-lesson[hidden] { display: none; }
+.plan-course { padding: 8px 0; border-bottom: 1px solid var(--border); }
+.plan-course-head { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.plan-lesson-list { margin: 6px 0 0; padding-left: 2rem; display: grid; gap: 4px; }
+.plan-lesson-list li { padding-left: 4px; }
+.plan-lesson-list li .plan-actions { display: inline-flex; gap: 6px; margin-left: 8px; }
+.plan-course-new { display: grid; gap: 8px; padding-top: 10px; }
+.plan-check { display: flex; align-items: center; gap: 6px; min-height: 36px; }
+.plan-check input { width: 22px; height: 22px; }
+/* steps */
+.plan-agenda { display: grid; gap: 4px; }
+.plan-steps-edit { display: grid; gap: 4px; }
+.plan-step { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto auto auto; gap: 4px; align-items: center; }
+.plan-step input { width: 100%; font: inherit; font-size: 0.9rem; min-height: 36px; box-sizing: border-box; }
+.plan-grip { cursor: grab; color: var(--muted); }
+.plan-mini { font: inherit; min-width: 36px; min-height: 36px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); cursor: pointer; }
+.plan-mini:disabled { opacity: 0.4; cursor: default; }
+.plan-agenda-list { margin: 2px 0; padding-left: 1.3rem; }
+@media print { body.print-plans dialog { display: none !important; } }
