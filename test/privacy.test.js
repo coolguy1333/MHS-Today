@@ -30,6 +30,8 @@ async function feed(ctx, c, part = '') {
   return res.text();
 }
 const day = (n) => cal.addDays(cal.schoolNow('America/Chicago').date, n);
+// the next school day (plans are only shown for weekdays, so a plan for "tomorrow" fails on Fridays)
+const nextSchoolDay = () => { let d = day(1); while ([0, 6].includes(new Date(d + 'T12:00:00Z').getUTCDay())) d = cal.addDays(d, 1); return d; };
 
 test('a teacher an admin sets back to waiting loses their advisor role (members, board, events, feed) until approved again', async () => {
   const ctx = await startApp({ mock });
@@ -91,7 +93,7 @@ test('an approved teacher with no last name from Google can\'t change the last n
   assert.equal(r.status, 403, 'taking another teacher\'s last name is refused');
   assert.match(r.data.error, /admin/);
   assert.equal((await t.me()).name, 'Mr. Wienke');
-  assert.equal((await t.put('/api/plans', { block: 'red', date: day(1), text: 'Not for you' })).status, 200);
+  assert.equal((await t.put('/api/plans', { block: 'red', date: nextSchoolDay(), text: 'Not for you' })).status, 200);
   assert.deepEqual((await kim.get('/api/plans')).data, [], 'Lopez\'s student never sees another teacher\'s plan');
   assert.equal((await t.get('/api/plans/reach')).data.classes.red.students, 0);
   // the rest of the name can change; an admin can change all of it
@@ -101,7 +103,7 @@ test('an approved teacher with no last name from Google can\'t change the last n
   // a teacher whose last name comes from Google can change the display name: plans use the Google name
   assert.equal((await lopez.put('/api/me', { name: 'Coach Ana' })).status, 200);
   await lopez.put('/api/classes', { red: { name: 'Biology' } });
-  await lopez.put('/api/plans', { block: 'red', date: day(1), text: 'Cells' });
+  await lopez.put('/api/plans', { block: 'red', date: nextSchoolDay(), text: 'Cells' });
   assert.deepEqual((await kim.get('/api/plans')).data.map((p) => p.text), ['Cells']);
 });
 
@@ -150,7 +152,7 @@ test('teacher last names with accents or apostrophes match only that name (plans
   const t = await as(ctx, 5, { given_name: 'Rosa', family_name: 'Juárez' }, { role: 'teacher' });
   await approve(ctx, t);
   await t.put('/api/classes', { red: { name: 'Spanish 2' } });
-  await t.put('/api/plans', { block: 'red', date: day(1), text: 'Capítulo 3' });
+  await t.put('/api/plans', { block: 'red', date: nextSchoolDay(), text: 'Capítulo 3' });
   const kim = await as(ctx, 1, { given_name: 'Kim' });
   const lee = await as(ctx, 2, { given_name: 'Lee' });
   await kim.put('/api/classes', { red: { name: 'Art', teacher: 'Mr. Pérez' } }); // a different teacher
@@ -193,7 +195,7 @@ test('teacher last names: a hyphenated name is one name, never matched by just i
   const t = await as(ctx, 5, { given_name: 'Ana', family_name: 'Lopez-Wienke' }, { role: 'teacher' });
   await approve(ctx, t);
   await t.put('/api/classes', { red: { name: 'Biology' } });
-  await t.put('/api/plans', { block: 'red', date: day(1), text: 'Cells' });
+  await t.put('/api/plans', { block: 'red', date: nextSchoolDay(), text: 'Cells' });
   const kim = await as(ctx, 1, { given_name: 'Kim' });
   const lee = await as(ctx, 2, { given_name: 'Lee' });
   await kim.put('/api/classes', { red: { name: 'Biology', teacher: 'Mr. Wienke' } }); // a different teacher

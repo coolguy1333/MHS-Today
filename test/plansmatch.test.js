@@ -68,8 +68,10 @@ test('lesson plans: with a unique last name, a student whose class in that color
   const { url } = (await kids.Dee.post('/api/me/calendar')).data;
   const ics = await (await ctx.client().raw('GET', new URL(url).pathname, { xhr: false })).text();
   assert.deepEqual(events(ics).filter((e) => e.uid.startsWith('plan-')), []);
-  // the teacher's reach: three see the Yellow plans; the one who calls it "English 11" is listed apart
+  // the teacher's reach: three see the Yellow plans; the one who calls it "English 11" is pointed to Red
   const reach = (await t.get('/api/plans/reach')).data.classes.yellow;
   assert.equal(reach.students, 3);
-  assert.deepEqual(reach.otherNames, [{ name: 'English 11', students: 1 }]);
+  assert.deepEqual(reach.otherNames, [], 'no rename prompt: English 11 is not a spelling of English 10');
+  assert.deepEqual(reach.differentClass, [{ name: 'English 11', students: 1, yours: 'red' }]);
+  assert.deepEqual(reach.namedDifferently.map((o) => o.name).sort(), ['Eng 10', 'English 10 Honors'], 'alike names still see it');
 });
