@@ -62,7 +62,7 @@ async function walkthrough({ browser, mock, step }) {
     await signUp(t, 'teacher');
     await t.page.goto(`${base}/index.html`);
     await t.page.waitForSelector('.notice:has-text("waiting for an MHS Today admin")');
-    await t.page.goto(`${base}/plans.html`);
+    await t.page.goto(`${base}/plans.html?view=week`);
     await t.page.waitForSelector('#plans .notice:has-text("waiting for an MHS Today admin")');
     assert.equal(await t.page.locator('#plans textarea').count(), 0, 'no plans before approval');
 
@@ -76,7 +76,7 @@ async function walkthrough({ browser, mock, step }) {
     step('walkthrough: a new teacher signs up, sees why plans are locked, and is approved from Admin → Overview');
 
     // ---------------------------------------------------------------- classes, then a week of plans
-    await t.page.goto(`${base}/plans.html`);
+    await t.page.goto(`${base}/plans.html?view=week`);
     await t.page.locator('#plans a[href="schedule.html"]').click(); // "add your classes first"
     await t.page.waitForSelector('[data-block="yellow"][data-field="name"]');
     // Biology in Yellow (Days A, C, D) and Pink (Days A, B, C): both meet on Monday (Day A)
@@ -84,7 +84,7 @@ async function walkthrough({ browser, mock, step }) {
     await t.page.fill('[data-block="pink"][data-field="name"]', 'Biology');
     await t.page.click('#save-btn');
     await t.page.waitForSelector('.toast:has-text("Schedule saved")');
-    await t.page.goto(`${base}/plans.html?date=${monday}`);
+    await t.page.goto(`${base}/plans.html?view=week&date=${monday}`);
     await t.page.waitForSelector('.plan-day textarea');
     const days = t.page.locator('.plan-day');
     assert.equal(await days.count(), 5, 'Monday to Friday');

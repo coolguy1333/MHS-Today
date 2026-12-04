@@ -582,7 +582,7 @@ const step = (m) => console.log('•', m);
   assert.match(await text(tea.page, '#setup-card'), /1 of 4 done/);
   assert.equal(await tea.page.locator('#friends-card').isVisible(), false);
   // a lesson plan for the first class that meets this week
-  await tea.page.goto(base + '/plans.html'); await tea.page.waitForSelector('.plan-day textarea');
+  await tea.page.goto(base + '/plans.html?view=week'); await tea.page.waitForSelector('.plan-day textarea');
   await tea.page.locator('.plan-day textarea').first().fill('Lathe safety quiz');
   await tea.page.waitForSelector('.plan-state:has-text("Saved")');
   assert.equal((await tea.page.evaluate(() => fetch('/api/plans').then((r) => r.json()))).length, 1);
@@ -669,6 +669,65 @@ const step = (m) => console.log('•', m);
     await tea.page.evaluate(() => fetch('/api/plans/bulk', { method: 'POST', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify({ plans: [{ block: 'red', date: '2026-10-01', text: '' }] }) }));
     step('lesson plans: goal, homework, quiz and https links; students see them; print week; undo');
   }
+  // the week grid is the main view: tap a cell for the pop-up; steps, templates; Google shown only when on
+  {
+    await tea.page.goto(base + '/plans.html?view=grid'); await tea.page.waitForSelector('.pg button.pg-cell');
+    assert.equal(await tea.page.getAttribute('#tab-grid', 'aria-selected'), 'true', 'the grid is the default');
+    assert.equal(await tea.page.locator('#plan-menu').isVisible(), true);
+    const cell = tea.page.locator('button.pg-cell[data-k="2026-10-01|red"]');
+    assert.match(await cell.innerText(), /\+ Plan/);
+    await cell.click(); await tea.page.waitForSelector('dialog.plan-sheet[open] textarea');
+    const sheet = tea.page.locator('dialog.plan-sheet[open]');
+    await sheet.locator('textarea').fill('Grid plan');
+    await sheet.locator('.plan-state:has-text("Saved ✓")').waitFor();
+    await sheet.locator('button[aria-expanded]').click();
+    await sheet.locator('button:has-text("+ Add a step")').click();
+    await sheet.locator('input[aria-label$="step 1"]').fill('Warm up');
+    await sheet.locator('button:has-text("+ Add a step")').click();
+    await sheet.locator('input[aria-label$="step 2"]').fill('Practice');
+    await sheet.locator('button[aria-label="Move step 2 up"]').click();
+    await sheet.locator('.plan-state:has-text("Saved ✓")').waitFor();
+    assert.deepEqual((await tea.page.evaluate(() => fetch('/api/plans?from=2026-10-01&to=2026-10-01').then((r) => r.json())))[0].agenda, ['Practice', 'Warm up'], 'steps reorder');
+    assert.match(await sheet.locator('.plan-sheet-preview').innerText(), /1\. Practice|Practice/, 'students see the steps');
+    assert.equal(await sheet.locator('.plan-google').count(), 0, 'no Google buttons while integrations are off');
+    // save it as a template, then use it on a later day
+    await sheet.locator('summary:has-text("More")').click();
+    await sheet.locator('input[aria-label="Name for this template"]').fill('Practice day');
+    await sheet.locator('button:has-text("Save as template")').click();
+    await tea.page.waitForFunction(() => document.querySelector('dialog.plan-sheet select option[value]:not([value=""])'));
+    await sheet.locator('button:has-text("Done")').first().click();
+    await tea.page.waitForFunction(() => !document.querySelector('dialog'));
+    await tea.page.waitForSelector('button.pg-cell.has[data-k="2026-10-01|red"]');
+    assert.match(await tea.page.locator('button.pg-cell[data-k="2026-10-01|red"]').innerText(), /Grid plan/, 'the cell shows the plan');
+    await tea.page.locator('button.pg-cell[data-k="2026-10-02|red"]').click();
+    await tea.page.waitForSelector('dialog.plan-sheet[open] textarea');
+    await tea.page.locator('dialog.plan-sheet[open] summary:has-text("More")').click();
+    await tea.page.locator('dialog.plan-sheet[open] select[aria-label="Use a template"]').selectOption({ label: 'Practice day' });
+    await tea.page.locator('dialog.plan-sheet[open] .plan-state:has-text("Saved ✓")').waitFor();
+    assert.equal(await tea.page.locator('dialog.plan-sheet[open] textarea').first().inputValue(), 'Grid plan');
+    await tea.page.screenshot({ path: path.join(SHOTS, 'plans-sheet.png') });
+    await tea.page.locator('dialog.plan-sheet[open] button:has-text("Done")').first().click();
+    await tea.page.waitForFunction(() => !document.querySelector('dialog'));
+    await tea.page.screenshot({ path: path.join(SHOTS, 'plans-grid.png'), fullPage: true });
+    // Google buttons appear only when the flag is on and a part is turned on (a stand-in for the server's answer)
+    const calls = [];
+    await tea.page.route('**/api/integrations', (r) => r.fulfill({ json: { enabled: true, connected: true, features: [{ id: 'calendar', on: true }, { id: 'tasks', on: true }, { id: 'classroom', on: true }] } }));
+    await tea.page.route('**/api/integrations/google/**', (r) => { calls.push(`${r.request().method()} ${new URL(r.request().url()).pathname} ${r.request().postData() || ''}`); r.fulfill({ json: { added: 1, skipped: 0, kind: 'announcement', state: 'DRAFT', created: 0, updated: 1 } }); });
+    await tea.page.reload(); await tea.page.waitForSelector('.pg button.pg-cell');
+    await tea.page.locator('button.pg-cell[data-k="2026-10-01|red"]').click();
+    await tea.page.waitForSelector('dialog.plan-sheet[open] textarea');
+    await tea.page.locator('dialog.plan-sheet[open] summary:has-text("More")').click();
+    assert.deepEqual(await tea.page.locator('dialog.plan-sheet[open] .plan-google button').allInnerTexts(), ['Send to Google Calendar', 'Add homework to Google Tasks', 'Post to Classroom (as a draft)']);
+    await tea.page.locator('dialog.plan-sheet[open] button:has-text("Post to Classroom")').click();
+    await tea.page.waitForFunction(() => /draft in Google Classroom/.test(document.body.innerText));
+    assert.ok(calls.some((c) => /classroom\/post/.test(c) && /"publish":false/.test(c) && /Grid plan/.test(c)), 'posted as a draft with the plan');
+    await tea.page.unroute('**/api/integrations'); await tea.page.unroute('**/api/integrations/google/**');
+    await tea.page.keyboard.press('Escape');
+    await tea.page.waitForFunction(() => !document.querySelector('dialog'));
+    await tea.page.evaluate(() => fetch('/api/plans/bulk', { method: 'POST', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify({ plans: [{ block: 'red', date: '2026-10-01', text: '' }, { block: 'red', date: '2026-10-02', text: '' }] }) }));
+    await tea.page.goto(base + '/plans.html?view=week'); await tea.page.waitForSelector('.plan-day textarea'); // the days view for the steps below
+    step('lesson plans: week grid, pop-up editor, steps reorder, day templates; Google buttons only when on');
+  }
   // a plan for a day the class doesn't meet (Tue: Day C has no Red): said plainly, and can be removed
   const put = (u, url, body) => u.page.evaluate(([x, b]) => fetch(x, { method: 'PUT', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), [url, body]);
   await put(tea, '/api/plans', { block: 'red', date: '2026-09-29', text: 'Stray plan' });
@@ -724,7 +783,7 @@ const step = (m) => console.log('•', m);
   step('teacher: Calendar page with their own plans, groups and days off');
   // the teacher's advisory gets a plan box on advisory days, and their advisory students see it
   await call(tea, 'PUT', '/api/classes', { red: { name: 'Machine Tool I' }, advisory: { name: 'Advisory' } });
-  await tea.page.goto(base + '/plans.html?date=2026-09-30');
+  await tea.page.goto(base + '/plans.html?view=week&date=2026-09-30');
   const advBox = tea.page.locator('.plan-day[aria-label="Wednesday, September 30"] textarea[aria-label^="Advisory"]');
   await advBox.waitFor();
   assert.match(await text(tea.page, '.plan-day[aria-label="Wednesday, September 30"]'), /Hour 2 · Machine Tool I[\s\S]*Advisory[\s\S]*10:36 AM – 11:06 AM/, 'in time order, with its time');
@@ -736,7 +795,7 @@ const step = (m) => console.log('•', m);
   step('teacher: Advisory planned on advisory days, seen by their advisory students');
   // a brand-new class: once its first plan saves, the next empty box offers "Copy from last class" (no reload)
   await call(tea, 'PUT', '/api/classes', { red: { name: 'Machine Tool I' }, pink: { name: 'Welding' }, advisory: { name: 'Advisory' } });
-  await tea.page.goto(base + '/plans.html?date=2026-10-14');
+  await tea.page.goto(base + '/plans.html?view=week&date=2026-10-14');
   const weld = (day) => tea.page.locator(`.plan-day[aria-label="${day}"] .pd-class:has(textarea[aria-label^="Hour 3 · Welding"])`);
   await weld('Thursday, October 15').locator('textarea').waitFor();
   assert.equal(await weld('Thursday, October 15').locator('button:has-text("Copy from last class")').isVisible(), false, 'nothing to copy yet');
