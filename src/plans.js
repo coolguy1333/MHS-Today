@@ -4,7 +4,7 @@
 // on Today and on the Calendar page (and in the classes calendar feed).
 //
 // A plan is { id, by: teacherId, block, name: the class name, date, text, objective, homework, assess, links }
-// (the last four are optional: older plans have only text; assess is 'quiz' or 'test'; links are https
+// (the last four, and `agenda`: an ordered list of up to 8 steps, are optional: older plans have only text; assess is 'quiz' or 'test'; links are https
 // addresses only, never uploads). A student sees it when
 // they have a class in the same block with the teacher's last name as its teacher (from Google, or the
 // last word of the teacher's display name), and the class name is that class's, typed any way that
@@ -22,6 +22,9 @@ const KEEP_DAYS = 60; // removed this long after their day
 module.exports = function plans(app) {
   const { route, state, db, HttpError, bad, getUser, cleanText, randomId, limiter, today, cal, bell, isPlainObject, hasOwn, num, checkWords, isTeacher, approvedTeacher, reports } = app;
   if (!Array.isArray(state.plans)) state.plans = [];
+  if (!Array.isArray(state.planTemplates)) state.planTemplates = [];
+  if (!Array.isArray(state.planCourses)) state.planCourses = []; // a course: one teacher's sections that share lessons
+  if (!Array.isArray(state.planLessons)) state.planLessons = []; // a course's shared lessons: { course, n, ...parts }
 
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   // what a plan can be for: a color block, or the teacher's advisory (on days that have one)
@@ -91,7 +94,7 @@ module.exports = function plans(app) {
   const view = (p) => {
     const t = getUser(p.by);
     const { meets, period } = meeting(p);
-    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text || '', objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [], teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null, hidden: reports.hidden('plan', p.id) };
+    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text || '', objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [], agenda: p.agenda || [], lesson: p.lesson || null, own: !!p.own, teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null, hidden: reports.hidden('plan', p.id) };
   };
   // Students can report a plan they see (Admin → Review); three reports hide it from students until an
   // admin keeps or removes it. The teacher who wrote it still sees it, marked hidden.
@@ -108,6 +111,8 @@ module.exports = function plans(app) {
   // ---- the structured part of a plan (all optional; older plans have only `text`)
   const ASSESS = ['quiz', 'test'];
   const MAX_LINKS = 3;
+  const MAX_STEPS = 8;
+  const cleanSteps = (v) => (Array.isArray(v) ? v : []).slice(0, MAX_STEPS).map((x) => cleanText(x, 120)).filter(Boolean);
   // a link a teacher attaches: https only, no sign-in details in it, a real host name (not an address
   // or "localhost"), so a student never taps something odd; null when it isn't one
   function planUrl(v) {
@@ -138,17 +143,18 @@ module.exports = function plans(app) {
       f.links = cleanLinks(body.links);
       if (f.links.length < given.length) throw bad('Links must be full https:// addresses (like https://example.com/page)');
     }
-    checkWords([f.text, f.objective, f.homework, ...(f.links || []).map((l) => l.label)].filter(Boolean).join('\n'));
+    if (body.agenda !== undefined) f.agenda = cleanSteps(body.agenda);
+    checkWords([f.text, f.objective, f.homework, ...(f.agenda || []), ...(f.links || []).map((l) => l.label)].filter(Boolean).join('\n'));
     return f;
   }
-  const isEmpty = (p) => !p.text && !p.objective && !p.homework && !p.assess && !(p.links && p.links.length);
+  const isEmpty = (p) => !p.text && !p.objective && !p.homework && !p.assess && !(p.links && p.links.length) && !(p.agenda && p.agenda.length);
   const okDate = (d, t) => cal.parseDate(d) !== null && d >= cal.addDays(t, -KEEP_DAYS) && d <= cal.addDays(t, 366);
   // the first line students see in a calendar title
-  const headline = (p) => (p.objective || p.text || p.homework || '').split('\n')[0];
+  const headline = (p) => (p.objective || p.text || p.homework || (p.agenda && p.agenda[0]) || '').split('\n')[0];
   const ASSESS_LABEL = { quiz: 'Quiz', test: 'Test' };
   // the whole plan as plain text (calendar entries, reports)
   const plain = (p) => [
-    p.assess ? `${ASSESS_LABEL[p.assess]} today` : '', p.objective ? `Goal: ${p.objective}` : '', p.text,
+    p.assess ? `${ASSESS_LABEL[p.assess]} today` : '', p.objective ? `Goal: ${p.objective}` : '', p.text, ...(p.agenda || []).map((x, i) => `${i + 1}. ${x}`),
     p.homework ? `Homework: ${p.homework}` : '', ...(p.links || []).map((l) => `${l.label || 'Link'}: ${l.url}`)
   ].filter(Boolean).join('\n');
 
@@ -255,9 +261,29 @@ module.exports = function plans(app) {
     if (!block) throw bad('Pick one of your classes');
     const date = typeof body.date === 'string' ? body.date : '';
     if (!okDate(date, today())) throw bad('Pick a day within the next year');
-    const r = applyPlan(user, block, date, planFields(body));
+    const f = planFields(body), x = lessonInput(body);
+    const r = atomic(user, () => applyWithLesson(user, block, date, f, x));
+    db.save();
     return r.deleted ? { deleted: true } : view(r.plan);
   });
+
+  // Runs `fn`; if it throws, this teacher's plans, lessons and courses go back exactly as they were
+  // (deep copies, since plans are changed in place), so a request is all done or not at all.
+  function atomic(user, fn) {
+    const mineP = (p) => p.by === user.id;
+    const courseIds = new Set(state.planCourses.filter((c) => c.by === user.id).map((c) => c.id));
+    const snap = {
+      plans: state.plans.filter(mineP).map((p) => structuredClone(p)),
+      courses: state.planCourses.filter((c) => c.by === user.id).map((c) => structuredClone(c)),
+      lessons: state.planLessons.filter((l) => courseIds.has(l.course)).map((l) => structuredClone(l))
+    };
+    try { return fn(); } catch (e) {
+      state.plans = [...state.plans.filter((p) => !mineP(p)), ...snap.plans];
+      state.planCourses = [...state.planCourses.filter((c) => c.by !== user.id), ...snap.courses];
+      state.planLessons = [...state.planLessons.filter((l) => !courseIds.has(l.course)), ...snap.lessons];
+      throw e;
+    }
+  }
   // Saves (or, when nothing is left in it, removes) one plan. A field the page didn't send keeps its
   // value, so an older page that sends only `text` doesn't wipe a plan's other parts.
   function applyPlan(user, block, date, f) {
@@ -270,10 +296,240 @@ module.exports = function plans(app) {
     if (i >= 0) { Object.assign(state.plans[i], f, { name, updated: Date.now() }); return { plan: state.plans[i] }; }
     if (state.plans.reduce((n, p) => n + (p.by === user.id), 0) >= MAX_PER_TEACHER) throw bad(`You have ${MAX_PER_TEACHER} lesson plans saved, the most one teacher can have. Clear some you don't need (plans go away by themselves two months after their day).`);
     if (state.plans.length >= MAX_PLANS) throw bad('There are too many lesson plans on MHS Today right now. Tell an admin.');
-    const plan = { id: randomId(), by: user.id, block, name, date, updated: Date.now(), ...f };
+    const plan = { id: randomId(), by: user.id, block, name, date, text: '', updated: Date.now(), ...f };
     state.plans.push(plan);
     return { plan };
   }
+
+
+  // ---- course lessons: a teacher with several sections of one course links them; each plan can then be
+  // "Lesson n" of the course, and every section on that lesson shows the same content (goal, activity,
+  // homework, links, quiz or test). A plan's `lesson` is its place in its own section's order of meeting
+  // days (so sections that skip different days still count their own); the shared content is kept in the
+  // course's lesson `n`. A plan with `own: true` keeps its own version ("only this class") until put back.
+  // Plans stay ordinary plans: students and feeds see them exactly as before.
+  const MAX_COURSES = 12, MAX_LESSON = 400;
+  const courseOf = (uid, block) => state.planCourses.find((c) => c.by === uid && c.blocks.includes(block));
+  const cardOf = (cid, n) => state.planLessons.find((l) => l.course === cid && l.n === n);
+  const partsOf = (p) => ({ text: (p && p.text) || '', objective: (p && p.objective) || '', homework: (p && p.homework) || '', assess: (p && p.assess) || '', links: ((p && p.links) || []).map((l) => ({ ...l })), agenda: [...((p && p.agenda) || [])] });
+  const findPlan = (uid, block, date) => state.plans.find((p) => p.by === uid && p.block === block && p.date === date);
+  function setCard(course, n, parts) {
+    let c = cardOf(course.id, n);
+    if (!c) {
+      if (state.planLessons.reduce((k, l) => k + (l.course === course.id), 0) >= MAX_LESSON) throw bad(`A course can have ${MAX_LESSON} lessons`);
+      c = { course: course.id, n };
+      state.planLessons.push(c);
+    }
+    Object.assign(c, partsOf(parts), { updated: Date.now() });
+  }
+  // put lesson n's shared content into the course's plans on it (not the ones kept as "only this class")
+  function refreshLesson(user, course, n, except) {
+    const c = cardOf(course.id, n);
+    const parts = partsOf(c);
+    for (const p of state.plans.slice()) {
+      if (p.by !== user.id || p.lesson !== n || p.own || !course.blocks.includes(p.block) || p === except) continue;
+      if (isEmpty(parts)) state.plans.splice(state.plans.indexOf(p), 1); else Object.assign(p, parts, { updated: Date.now() });
+    }
+  }
+  const refreshAll = (user, course) => {
+    const ns = new Set([...state.planLessons.filter((l) => l.course === course.id).map((l) => l.n), ...state.plans.filter((p) => p.by === user.id && p.lesson && course.blocks.includes(p.block)).map((p) => p.lesson)]);
+    for (const n of ns) refreshLesson(user, course, n);
+  };
+  // { lesson, own, useMine } from a request: undefined when it didn't say
+  function lessonInput(body) {
+    const out = {};
+    if (body.lesson !== undefined) {
+      if (body.lesson !== null && !(Number.isInteger(body.lesson) && body.lesson >= 1 && body.lesson <= MAX_LESSON)) throw bad(`Lesson numbers go from 1 to ${MAX_LESSON}`);
+      out.lesson = body.lesson;
+    }
+    if (body.own !== undefined) out.own = body.own === true;
+    if (body.useMine === true) out.useMine = true;
+    return out;
+  }
+  // applyPlan, aware of lessons. Editing a plan that is a shared lesson updates the lesson (and so every
+  // section on it); `own` keeps this one alone; a lesson number taken from another section brings its content.
+  function applyWithLesson(user, block, date, f, x) {
+    const course = courseOf(user.id, block);
+    const cur = findPlan(user.id, block, date);
+    if (!course) {
+      if (x.lesson || x.own) throw bad('Link this class with its other sections first (Lessons)');
+      return applyPlan(user, block, date, f);
+    }
+    const had = cur && cur.lesson ? cur.lesson : null;
+    const n = x.lesson === undefined ? had : x.lesson;
+    if (n === null) { // not a lesson (any more)
+      const r = applyPlan(user, block, date, f);
+      if (r.plan) { delete r.plan.lesson; delete r.plan.own; }
+      return r;
+    }
+    const own = x.own === undefined ? !!(cur && cur.own) : x.own;
+    const card = cardOf(course.id, n);
+    let parts = { ...partsOf(cur), ...f };
+    const assigning = n !== had;
+    if (!own && card && ((assigning && !x.useMine) || (cur && cur.own && x.own === false))) parts = partsOf(card); // takes the shared lesson
+    if (isEmpty(parts)) { // taking a day out: only this day's plan goes, the lesson stays for the others
+      if (assigning) throw bad('Write something for this lesson first');
+      return applyPlan(user, block, date, parts);
+    }
+    const r = applyPlan(user, block, date, parts);
+    r.plan.lesson = n;
+    if (own) r.plan.own = true; else delete r.plan.own;
+    if (!own) { setCard(course, n, parts); refreshLesson(user, course, n, r.plan); }
+    return r;
+  }
+  const courseView = (c) => ({
+    id: c.id, name: c.name, blocks: c.blocks.slice(),
+    lessons: state.planLessons.filter((l) => l.course === c.id).sort((a, b) => a.n - b.n).map((l) => ({ n: l.n, title: headline(l), ...partsOf(l) }))
+  });
+  const teacherOnly = (user) => {
+    if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
+    if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
+  };
+  const mineCourse = (user, id) => { const c = state.planCourses.find((x) => x.id === id && x.by === user.id); if (!c) throw new HttpError(404, 'Not found'); return c; };
+  route('GET', '/api/plans/courses', { auth: 'user' }, ({ user }) => {
+    if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
+    return state.planCourses.filter((c) => c.by === user.id).map(courseView);
+  });
+  // { name, blocks: [2 to 6 of your classes] }, and `id` to change one you made
+  route('POST', '/api/plans/courses', { auth: 'user' }, ({ user, body }) => {
+    teacherOnly(user);
+    const name = cleanText(body.name, 60);
+    if (!name) throw bad('Give the course a name');
+    checkWords(name);
+    const blocks = [...new Set(Array.isArray(body.blocks) ? body.blocks : [])];
+    if (blocks.length < 2 || blocks.length > bell.BLOCK_KEYS.length || blocks.some((b) => typeof b !== 'string' || !bell.BLOCK_KEYS.includes(b) || !hasOwn(user.classes, b))) throw bad('Pick two or more of your classes');
+    const edit = typeof body.id === 'string' ? mineCourse(user, body.id) : null;
+    for (const b of blocks) { const o = courseOf(user.id, b); if (o && o !== edit) throw bad(`${user.classes[b].name} is already in the course "${o.name}"`); }
+    if (!edit && state.planCourses.filter((c) => c.by === user.id).length >= MAX_COURSES) throw bad(`You have ${MAX_COURSES} courses, the most one teacher can have`);
+    if (!limiter.hit(`plan-course:${user.id}`, 60, 3600e3)) throw new HttpError(429, 'Slow down a little');
+    const c = edit || { id: randomId(), by: user.id };
+    if (edit) for (const p of state.plans) if (p.by === user.id && p.lesson && edit.blocks.includes(p.block) && !blocks.includes(p.block)) { delete p.lesson; delete p.own; } // left the course: keeps its content
+    Object.assign(c, { name, blocks });
+    if (!edit) state.planCourses.push(c);
+    db.save();
+    return courseView(c);
+  });
+  route('DELETE', '/api/plans/courses/:id', { auth: 'user' }, ({ user, params }) => {
+    const c = mineCourse(user, params.id);
+    for (const p of state.plans) if (p.by === user.id && p.lesson && c.blocks.includes(p.block)) { delete p.lesson; delete p.own; }
+    state.planLessons = state.planLessons.filter((l) => l.course !== c.id);
+    state.planCourses.splice(state.planCourses.indexOf(c), 1);
+    db.save();
+    return { deleted: true };
+  });
+  // What a class's next empty day gets: the lesson after the last one it has had before that day, and
+  // that lesson's shared content when another section already wrote it.
+  route('GET', '/api/plans/lessons/next', { auth: 'user' }, ({ user, url }) => {
+    teacherOnly(user);
+    const block = url.searchParams.get('block'), date = url.searchParams.get('date');
+    const course = courseOf(user.id, block);
+    if (!course || cal.parseDate(date) === null) return { course: null };
+    const n = 1 + state.plans.filter((p) => p.by === user.id && p.block === block && p.lesson && p.date < date).reduce((m, p) => Math.max(m, p.lesson), 0);
+    const card = n <= MAX_LESSON ? cardOf(course.id, n) : null;
+    return { course: course.id, n: Math.min(n, MAX_LESSON), lesson: card ? partsOf(card) : null };
+  });
+  // Put a new lesson at n for the whole course: later lessons are renumbered (n becomes n + 1...), and
+  // each section's days keep their numbers, so they now show what comes next.
+  route('POST', '/api/plans/lessons/insert', { auth: 'user' }, ({ user, body }) => {
+    teacherOnly(user);
+    const course = mineCourse(user, body.course);
+    if (!Number.isInteger(body.n) || body.n < 1 || body.n > MAX_LESSON) throw bad('Pick a lesson number');
+    const cards = state.planLessons.filter((l) => l.course === course.id && l.n >= body.n);
+    if (cards.some((l) => l.n + 1 > MAX_LESSON)) throw bad(`A course can have ${MAX_LESSON} lessons`);
+    atomic(user, () => { for (const l of cards) l.n++; refreshAll(user, course); });
+    db.save();
+    return courseView(course);
+  });
+  // Move lesson `from` to place `to`; the ones between shift by one. Days keep their numbers.
+  route('POST', '/api/plans/lessons/reorder', { auth: 'user' }, ({ user, body }) => {
+    teacherOnly(user);
+    const course = mineCourse(user, body.course);
+    for (const k of [body.from, body.to]) if (!Number.isInteger(k) || k < 1 || k > MAX_LESSON) throw bad('Pick lesson numbers');
+    const mine = state.planLessons.filter((l) => l.course === course.id);
+    const top = Math.max(body.from, body.to, ...mine.map((l) => l.n));
+    const slots = Array.from({ length: top }, (_, i) => mine.find((l) => l.n === i + 1) || null);
+    atomic(user, () => {
+      const [moved] = slots.splice(body.from - 1, 1);
+      slots.splice(body.to - 1, 0, moved);
+      slots.forEach((l, i) => { if (l) l.n = i + 1; });
+      refreshAll(user, course);
+    });
+    db.save();
+    return courseView(course);
+  });
+  // "No new lesson on this day" for one section (an assembly, a field trip): the day becomes an ordinary
+  // plan, and that section's later days count one lesson back, so it picks up where it left off.
+  route('POST', '/api/plans/lessons/skip', { auth: 'user' }, ({ user, body }) => {
+    teacherOnly(user);
+    const block = typeof body.block === 'string' && hasOwn(user.classes, body.block) ? body.block : null;
+    const course = block && courseOf(user.id, block);
+    if (!course) throw bad('Pick a class that is in a course');
+    if (typeof body.date !== 'string' || !okDate(body.date, today())) throw bad('Pick a day within the next year');
+    const later = atomic(user, () => {
+      const cur = findPlan(user.id, block, body.date);
+      if (cur && cur.lesson) { Object.assign(cur, partsOf({ text: 'No new lesson today' }), { updated: Date.now() }); delete cur.lesson; delete cur.own; }
+      else if (!cur) applyPlan(user, block, body.date, { text: 'No new lesson today' });
+      const later = state.plans.filter((p) => p.by === user.id && p.block === block && p.lesson && p.date > body.date).sort((a, b) => a.date.localeCompare(b.date));
+      for (const p of later) {
+        p.lesson--;
+        if (p.lesson < 1) { delete p.lesson; delete p.own; continue; }
+        const c = cardOf(course.id, p.lesson);
+        if (!p.own && c) Object.assign(p, partsOf(c), { updated: Date.now() });
+      }
+      return later;
+    });
+    db.save();
+    return { moved: later.length };
+  });
+
+  // ---- templates: a day's plan (any class) or a whole week (by class name, meeting by meeting) kept to
+  // use again on other days, weeks and sections. Only the parts of a plan, never dates or students.
+  const MAX_TEMPLATES = 30, MAX_TEMPLATE_ITEMS = 30;
+  const tplView = (t) => ({ id: t.id, name: t.name, kind: t.kind, ...(t.kind === 'day' ? { parts: t.parts } : { items: t.items }), updated: t.updated });
+  const tplParts = (x) => planFields({ objective: '', homework: '', assess: '', links: [], agenda: [], ...(isPlainObject(x) ? x : {}) });
+  route('GET', '/api/plans/templates', { auth: 'user' }, ({ user }) => {
+    if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
+    return state.planTemplates.filter((t) => t.by === user.id).sort((a, b) => b.updated - a.updated).map(tplView);
+  });
+  // { name, kind: 'day', parts } or { name, kind: 'week', items: [{ n: meeting number in the week (0 first), className, parts }] }
+  route('POST', '/api/plans/templates', { auth: 'user' }, ({ user, body }) => {
+    if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
+    if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
+    const name = cleanText(body.name, 60);
+    if (!name) throw bad('Give the template a name');
+    checkWords(name);
+    const kind = body.kind === 'week' ? 'week' : body.kind === 'day' ? 'day' : null;
+    if (!kind) throw bad('Pick day or week');
+    if (!limiter.hit(`plan-tpl:${user.id}`, 60, 3600e3)) throw new HttpError(429, 'You saved a lot of templates just now. Try again later.');
+    const mine = state.planTemplates.filter((t) => t.by === user.id);
+    const same = mine.find((t) => norm(t.name) === norm(name));
+    if (!same && mine.length >= MAX_TEMPLATES) throw bad(`You have ${MAX_TEMPLATES} templates, the most one teacher can have. Delete some you don't use.`);
+    const t = { id: same ? same.id : randomId(), by: user.id, name, kind, updated: Date.now() };
+    if (kind === 'day') {
+      t.parts = tplParts(body.parts);
+      if (isEmpty(t.parts)) throw bad('That day has nothing in it to save');
+    } else {
+      const list = Array.isArray(body.items) ? body.items.slice(0, MAX_TEMPLATE_ITEMS) : [];
+      t.items = list.map((i) => {
+        const className = isPlainObject(i) ? cleanText(i.className, 60) : '';
+        const n = isPlainObject(i) && Number.isInteger(i.n) && i.n >= 0 && i.n < 10 ? i.n : null;
+        const parts = tplParts(isPlainObject(i) ? i.parts : null);
+        return className && n !== null && !isEmpty(parts) ? { n, className, parts } : null;
+      }).filter(Boolean);
+      if (!t.items.length) throw bad('That week has no plans in it to save');
+    }
+    if (same) { delete same.parts; delete same.items; Object.assign(same, t); } else state.planTemplates.push(t);
+    db.save();
+    return tplView(t);
+  });
+  route('DELETE', '/api/plans/templates/:id', { auth: 'user' }, ({ user, params }) => {
+    const i = state.planTemplates.findIndex((t) => t.id === params.id && t.by === user.id);
+    if (i < 0) throw new HttpError(404, 'Not found');
+    state.planTemplates.splice(i, 1);
+    db.save();
+    return { deleted: true };
+  });
+
   // Several plans at once (copy a week, copy a day forward, "same for Hour 5", move): all checked first,
   // then all saved, so a copy is never half done. Each is { block, date, text, objective, ... }.
   route('POST', '/api/plans/bulk', { auth: 'user' }, ({ user, body }) => {
@@ -290,12 +546,11 @@ module.exports = function plans(app) {
       if (typeof x.date !== 'string' || !okDate(x.date, t)) throw bad('Pick a day within the next year');
       if (seen.has(`${block}|${x.date}`)) throw bad('Two plans for the same class and day');
       seen.add(`${block}|${x.date}`);
-      items.push({ block, date: x.date, f: planFields({ objective: '', homework: '', assess: '', links: [], ...x }) });
+      items.push({ block, date: x.date, f: planFields({ objective: '', homework: '', assess: '', links: [], agenda: [], ...x }) });
     }
-    const before = state.plans.slice();
     try {
-      return { plans: items.map(({ block, date, f }) => { const r = applyPlan(user, block, date, f); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) };
-    } catch (e) { state.plans = before; throw e; } finally { db.save(); }
+      return atomic(user, () => ({ plans: items.map(({ block, date, f }) => { const r = applyWithLesson(user, block, date, f, {}); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) }));
+    } finally { db.save(); }
   });
 
   return {
@@ -311,12 +566,13 @@ module.exports = function plans(app) {
         description: isTeacher(user) ? plain(p) : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${plain(p)}`
       };
     }); },
-    userData: (user) => ({ lessonPlans: state.plans.filter((p) => p.by === user.id).map((p) => ({ date: p.date, class: p.name, text: p.text, objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [] })) }),
+    userData: (user) => ({ planTemplates: state.planTemplates.filter((t) => t.by === user.id).map(tplView), lessonPlans: state.plans.filter((p) => p.by === user.id).map((p) => ({ date: p.date, class: p.name, text: p.text, objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [], agenda: p.agenda || [] })) }),
     status: () => ({ plans: state.plans.length }),
-    exportData: () => ({ plans: state.plans }),
+    exportData: () => ({ plans: state.plans, planTemplates: state.planTemplates, planCourses: state.planCourses, planLessons: state.planLessons }),
     importData(data, users) {
       // a restored plan keeps its parts; a link that isn't an acceptable https address is dropped
-      const importFields = (p) => ({ text: cleanPlanText(p.text), objective: cleanText(p.objective, 200), homework: cleanText(p.homework, 300), assess: ASSESS.includes(p.assess) ? p.assess : '', links: cleanLinks(p.links) });
+      const importFields = (p) => ({ text: cleanPlanText(p.text), objective: cleanText(p.objective, 200), homework: cleanText(p.homework, 300), assess: ASSESS.includes(p.assess) ? p.assess : '', links: cleanLinks(p.links), agenda: cleanSteps(p.agenda) });
+      const lessonOf = (p) => (Number.isInteger(p.lesson) && p.lesson >= 1 && p.lesson <= MAX_LESSON ? { lesson: p.lesson, ...(p.own === true ? { own: true } : {}) } : {});
       const out = [];
       const t = today();
       const ids = new Set(), slots = new Set(), per = new Map(); // (sets: a big backup restores in moments)
@@ -326,15 +582,55 @@ module.exports = function plans(app) {
         const f = importFields(p), name = cleanText(p.name, 60), slot = `${p.by}|${p.block}|${p.date}`;
         if (isEmpty(f) || !name || slots.has(slot) || (per.get(p.by) || 0) >= MAX_PER_TEACHER) continue;
         ids.add(p.id); slots.add(slot); per.set(p.by, (per.get(p.by) || 0) + 1);
-        out.push({ id: p.id, by: p.by, block: p.block, name, date: p.date, ...f, updated: num(p.updated) });
+        out.push({ id: p.id, by: p.by, block: p.block, name, date: p.date, ...f, ...lessonOf(p), updated: num(p.updated) });
       }
       state.plans = out;
+      const tpls = [], tids = new Set(), tper = new Map();
+      for (const t of Array.isArray(data.planTemplates) ? data.planTemplates.slice(0, MAX_PLANS) : []) {
+        if (!isPlainObject(t) || typeof t.id !== 'string' || !/^[0-9a-f]{16}$/.test(t.id) || tids.has(t.id) || !hasOwn(users, t.by) || users[t.by].role !== 'teacher') continue;
+        if ((tper.get(t.by) || 0) >= MAX_TEMPLATES) continue;
+        const name = cleanText(t.name, 60);
+        try {
+          if (!name) continue;
+          if (t.kind === 'day') { const parts = tplParts(t.parts); if (!isEmpty(parts)) tpls.push({ id: t.id, by: t.by, name, kind: 'day', parts, updated: num(t.updated) }); else continue; }
+          else if (t.kind === 'week' && Array.isArray(t.items)) {
+            const items = t.items.slice(0, MAX_TEMPLATE_ITEMS).filter((i) => isPlainObject(i) && Number.isInteger(i.n) && i.n >= 0 && i.n < 10 && cleanText(i.className, 60))
+              .map((i) => ({ n: i.n, className: cleanText(i.className, 60), parts: tplParts(i.parts) })).filter((i) => !isEmpty(i.parts));
+            if (!items.length) continue;
+            tpls.push({ id: t.id, by: t.by, name, kind: 'week', items, updated: num(t.updated) });
+          } else continue;
+        } catch { continue; } // a part the word filter refuses: left out
+        tids.add(t.id); tper.set(t.by, (tper.get(t.by) || 0) + 1);
+      }
+      state.planTemplates = tpls;
+      const courses = [], cids = new Set();
+      for (const c of Array.isArray(data.planCourses) ? data.planCourses.slice(0, MAX_PLANS) : []) {
+        if (!isPlainObject(c) || typeof c.id !== 'string' || !/^[0-9a-f]{16}$/.test(c.id) || cids.has(c.id) || !hasOwn(users, c.by) || users[c.by].role !== 'teacher') continue;
+        const name = cleanText(c.name, 60);
+        const taken = new Set(courses.filter((x) => x.by === c.by).flatMap((x) => x.blocks));
+        const blocks = [...new Set(Array.isArray(c.blocks) ? c.blocks : [])].filter((b) => bell.BLOCK_KEYS.includes(b) && !taken.has(b));
+        if (!name || blocks.length < 2 || courses.filter((x) => x.by === c.by).length >= MAX_COURSES) continue;
+        cids.add(c.id); courses.push({ id: c.id, by: c.by, name, blocks });
+      }
+      state.planCourses = courses;
+      const cards = [], seen = new Set();
+      for (const l of Array.isArray(data.planLessons) ? data.planLessons.slice(0, MAX_PLANS) : []) {
+        if (!isPlainObject(l) || !cids.has(l.course) || !Number.isInteger(l.n) || l.n < 1 || l.n > MAX_LESSON || seen.has(`${l.course}|${l.n}`)) continue;
+        try {
+          const parts = importFields(l);
+          if (isEmpty(parts)) continue;
+          seen.add(`${l.course}|${l.n}`); cards.push({ course: l.course, n: l.n, ...parts, updated: num(l.updated) });
+        } catch { /* left out */ }
+      }
+      state.planLessons = cards;
       return {};
     },
     maintain() {
       const cutoff = cal.addDays(today(), -KEEP_DAYS);
       state.plans = state.plans.filter((p) => p.date >= cutoff);
     },
-    forgetUser(id) { state.plans = state.plans.filter((p) => p.by !== id); }
+    forgetUser(id) { state.plans = state.plans.filter((p) => p.by !== id); state.planTemplates = state.planTemplates.filter((t) => t.by !== id);
+      const mine = new Set(state.planCourses.filter((c) => c.by === id).map((c) => c.id));
+      state.planCourses = state.planCourses.filter((c) => c.by !== id); state.planLessons = state.planLessons.filter((l) => !mine.has(l.course)); }
   };
 };

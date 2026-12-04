@@ -24,8 +24,9 @@
     <p class="muted">Write what each class is doing, with an optional goal, homework, quiz or test and links. Your students see it next to the class on their Today page and calendar. Everything saves as you type.</p>
     <div class="card plan-intro" id="plan-intro" hidden></div>
     <div class="plan-tabs" role="tablist" aria-label="How to plan">
-      <button class="plan-tab" type="button" role="tab" id="tab-week" aria-controls="plan-panel">By week</button>
-      <button class="plan-tab" type="button" role="tab" id="tab-class" aria-controls="plan-panel">By class</button>
+      <button class="plan-tab" type="button" role="tab" id="tab-grid" aria-controls="plan-panel">Week</button>
+      <button class="plan-tab" type="button" role="tab" id="tab-week" aria-controls="plan-panel">Days</button>
+      <button class="plan-tab" type="button" role="tab" id="tab-class" aria-controls="plan-panel">One class</button>
     </div>
     <div class="card" id="plan-panel" role="tabpanel">
       <div class="plan-classes" id="class-pick" hidden role="group" aria-label="Class"></div>
@@ -40,7 +41,18 @@
       </div>
       <div class="plan-tools" id="plan-tools">
         <p class="small plan-status" id="plan-status" role="status"></p>
-        <div class="row nowrap">
+        <details class="plan-menu" id="plan-menu" hidden>
+          <summary class="btn small secondary">More</summary>
+          <div class="plan-menu-items">
+            <button class="linklike" type="button" id="menu-copy" title="Last week's plans, class by class, into this week's empty days">Copy last week</button>
+            <button class="linklike" type="button" id="menu-usetpl">Use or manage templates</button>
+            <button class="linklike" type="button" id="menu-savetpl">Save this week as a template</button>
+            <button class="linklike" type="button" id="menu-lessons">Lessons for several hours</button>
+            <button class="linklike" type="button" id="menu-print">Print the week</button>
+            <button class="linklike" type="button" id="menu-google" hidden>Send plans to Google Calendar</button>
+          </div>
+        </details>
+        <div class="row nowrap" id="plan-basic">
           <button class="btn small secondary" type="button" id="copy-week" hidden title="Last week's plans, class by class, into this week's empty boxes">Copy last week</button>
           <button class="btn small secondary" type="button" id="print-btn" title="Print this week as a class-by-day table">Print week</button>
           <button class="btn small secondary" type="button" id="preview-btn" aria-pressed="false" aria-controls="plans">Student view</button>

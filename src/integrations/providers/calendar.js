@@ -52,7 +52,7 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config 
     async sync(ctx, user, conn) {
       const c = mine(conn);
       const from = cal.addDays(today(), -BACK_DAYS), to = cal.addDays(today(), AHEAD_DAYS);
-      const plans = state.plans.filter((p) => p.by === user.id && p.date >= from && p.date <= to && p.text).slice(0, MAX_EVENTS);
+      const plans = state.plans.filter((p) => p.by === user.id && p.date >= from && p.date <= to && (p.text || p.objective || p.homework)).slice(0, MAX_EVENTS);
       let calId = await ensureCalendar(ctx, user, c);
       const out = { created: 0, updated: 0, removed: 0, unchanged: 0, more: false };
       let writes = 0;
