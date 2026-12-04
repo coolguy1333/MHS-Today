@@ -663,7 +663,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     // a real schedule changes a few times a term; dozens of saves an hour would be someone trying
     // class names to see who turns up in suggestions
     if (!limiter.hit(`classes:${user.id}`, 30, 3600e3)) throw new HttpError(429, 'You\'ve changed your schedule a lot in the last hour. Try again later.');
-    user.classes = cleanClasses(body);
+    const classes = cleanClasses(body);
+    // class names and rooms reach other people (friends, and teachers as "what students call the class"):
+    // the word filter applies. Teacher names don't go through it: real last names can look like blocked words.
+    checkWords(Object.values(classes).flatMap((c) => [c.name, c.room]));
+    user.classes = classes;
     if (user.role === 'teacher') for (const c of Object.values(user.classes)) { c.teacher = ''; c.room = ''; } // a teacher's own classes: just the names
     db.save();
     return user.classes;
