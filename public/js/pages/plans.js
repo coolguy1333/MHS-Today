@@ -187,7 +187,7 @@
   function reachBadge(block) {
     const r = S.reach && S.reach.classes[block];
     if (!r) return null;
-    const fix = !r.students || r.otherNames.length || r.noTeacher || r.unsure || (r.otherBlocks || []).length || (r.namedDifferently || []).some((o) => o.yours);
+    const fix = !r.students || r.otherNames.length || r.noTeacher || r.unsure || (r.otherBlocks || []).length || (r.namedDifferently || []).some((o) => o.yours) || (r.differentClass || []).length;
     return h('button', {
       class: 'reach-badge' + (r.students ? '' : ' none') + (fix ? ' fix' : ''), type: 'button',
       title: fix ? 'See who is missing and how to fix it' : 'Students who have this class on MHS Today',
@@ -229,6 +229,16 @@
           ` so they don't see these plans. If ${b.label} is right, they need to fix the color on their My classes page; if they're right, change yours on `,
           h('a', { href: 'schedule.html' }, 'My classes'), '.')));
     }
+    // students with you in this color whose class is clearly another one ("English 11" for "English 10"):
+    // they don't get these plans
+    for (const o of r.differentClass || []) {
+      const mine = o.yours ? binfo(o.yours) : null;
+      lines.push(h('p', { class: 'reach-fix' }, h('span', null,
+        h('strong', null, `${plural(o.students, 'student', 'students')} with ${last} for ${b.label} ${o.students === 1 ? 'calls' : 'call'} it "${o.name}"${mine ? `, the name of your ${mine.label} class,` : ''}`),
+        ` so they don't see your ${c.name} plans. `,
+        mine ? `They probably put it in ${b.label} by mistake: ask them to move it to ${mine.label} on My classes.`
+          : `If it is your ${c.name} class, ask them to fix the name on My classes.`)));
+    }
     for (const o of r.namedDifferently || []) {
       const who = `${plural(o.students, 'student who sees', 'students who see')} these plans ${o.students === 1 ? 'calls' : 'call'} the class "${o.name}"`;
       if (o.yours) {
@@ -236,7 +246,7 @@
         lines.push(h('p', { class: 'reach-fix' }, h('span', null, h('strong', null, `${who}, the name of your ${mine.label} class.`),
           ` Plans are matched by color and your last name, so ${o.students === 1 ? 'that student probably put it' : 'they probably put it'} in ${b.label} by mistake and ${o.students === 1 ? 'sees' : 'see'} your ${c.name} plans instead. Ask them to move it to ${mine.label} on My classes.`)));
       } else {
-        lines.push(h('p', { class: 'small muted' }, `${who}. That's fine: you're the only ${last} teacher, so the name doesn't have to match.`));
+        lines.push(h('p', { class: 'small muted' }, `${who}. That's fine: you're the only ${last} teacher, so a name that could be this class ("Eng 10" for "English 10") is enough.`));
       }
     }
     if (r.unsure) {

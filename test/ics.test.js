@@ -408,3 +408,28 @@ test('bellSchedule.blockPeriod: colors follow the day letter; advisory meets on 
   assert.equal(bell.classHoursKnown(day('advisory', null), {}, 'red'), false, 'no day letters: unknown for colors');
   assert.equal(bell.classHoursKnown(day('advisory', null), {}, bell.ADVISORY), true, 'but known for advisory');
 });
+
+test('feeds: the page learns which calendars an app fetched lately, and when the all-in-one and a part are both in use', async () => {
+  const ctx = await startApp({ mock });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  let f = (await kim.post('/api/me/calendar')).data;
+  assert.deepEqual([f.lastFetched, f.parts.school.lastFetched, f.bothInUse], [null, null, false], 'nothing fetched yet');
+  await getFeed(ctx, f.parts.school.url);
+  f = (await kim.get('/api/me/calendar')).data;
+  assert.equal(typeof f.parts.school.lastFetched, 'number', 'the school calendar works');
+  assert.deepEqual([f.lastFetched, f.parts.events.lastFetched, f.bothInUse], [null, null, false]);
+  await getFeed(ctx, f.url);
+  f = (await kim.get('/api/me/calendar')).data;
+  assert.equal(f.bothInUse, true, 'the all-in-one and a part: everything may show twice');
+  // new links start fresh
+  f = (await kim.post('/api/me/calendar')).data;
+  assert.deepEqual([f.lastFetched, f.parts.school.lastFetched, f.bothInUse], [null, null, false]);
+  // only the last three days count
+  await getFeed(ctx, f.url); await getFeed(ctx, f.parts.classes.url);
+  const realNow = Date.now;
+  try {
+    Date.now = () => realNow() + 4 * 86400e3;
+    f = (await kim.get('/api/me/calendar')).data;
+    assert.deepEqual([f.lastFetched, f.parts.classes.lastFetched, f.bothInUse], [null, null, false]);
+  } finally { Date.now = realNow; }
+});
