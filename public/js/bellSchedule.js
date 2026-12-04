@@ -129,6 +129,22 @@
     return !ta || !tb || ta === tb;
   }
 
+  // Could two class names be the same class, typed differently? "Eng 10", "English 10 Honors" and
+  // "English 10" can; "English 11" and "English 10", or "Biology" and "English 10", can't. Different
+  // numbers (Roman numerals count: "Algebra II" is "Algebra 2") mean different classes; otherwise every
+  // word of the shorter name must start, or be the start of, a word of the other.
+  const ROMAN = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
+  function classNamesAlike(a, b) {
+    const split = (s) => normClass(s).split(' ').filter(Boolean).map((w) => ROMAN[w] || w);
+    const wa = split(a), wb = split(b);
+    if (!wa.length || !wb.length) return false;
+    const nums = (ws) => ws.filter((w) => /^\d+$/.test(w)).map(Number).sort().join(',');
+    if (nums(wa) && nums(wb) && nums(wa) !== nums(wb)) return false;
+    const words = (ws) => ws.filter((w) => !/^\d+$/.test(w));
+    const [short, long] = words(wa).length <= words(wb).length ? [words(wa), words(wb)] : [words(wb), words(wa)];
+    return short.every((w) => long.some((x) => x.startsWith(w) || w.startsWith(x)));
+  }
+
   function timeToMinutes(hhmm) {
     const [h, m] = hhmm.split(':').map(Number);
     return h * 60 + m;
@@ -223,7 +239,7 @@
     blockPeriod, classHoursKnown,
     SCHEDULES, ADVISORY, classAt, timeToMinutes, minutesToTime, formatTime, getCurrentPeriod, useCustom, scheduleName,
     BLOCKS, BLOCK_KEYS, ROTATION, blockInfo, blockFor, meetings,
-    LUNCH_HOUR, LUNCH_BLOCKS, LUNCH_NAMES, LUNCHES, lunchFor, lunchTimes, atLunch, sameClass, teacherKey, outOfSchool
+    LUNCH_HOUR, LUNCH_BLOCKS, LUNCH_NAMES, LUNCHES, lunchFor, lunchTimes, atLunch, sameClass, classNamesAlike, teacherKey, outOfSchool
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MHSBell = api;

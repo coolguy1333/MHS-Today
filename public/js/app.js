@@ -419,18 +419,27 @@ const CAL_PARTS = [['', 'Everything in one calendar', 'School days, classes and 
   ['events', 'Events & clubs', 'Your events and your groups\' events.']];
 // Google gets the https link: given webcal:// it fetches over plain http, sending the private link unencrypted.
 const googleCalUrl = (url) => `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(url)}`;
+// "Updated 3 hours ago" for a link a calendar app fetched lately (the server only reports recent fetches)
+function fetchedText(t) {
+  if (!t) return '';
+  const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+  return m < 60 ? 'in use: fetched just now' : `in use: fetched ${Math.round(m / 60)} ${m < 90 ? 'hour' : 'hours'} ago`;
+}
 function calendarLinksEl(feeds) {
   const row = ([key, label, fallback]) => {
     const f = key ? feeds.parts[key] : feeds;
     const name = key && f.name ? f.name.replace(/^MHS Today · /, '') : label; // a teacher's is "Lesson plans"
     return h('div', { class: 'cal-link-row' + (key ? '' : ' all'), 'data-part': key || 'all' },
-      h('div', null, h('strong', null, name), h('div', { class: 'small muted' }, f.contains || fallback)),
+      h('div', null, h('strong', null, name), h('div', { class: 'small muted' }, f.contains || fallback),
+        f.lastFetched ? h('div', { class: 'small cal-fetched' }, fetchedText(f.lastFetched)) : null),
       h('div', { class: 'row nowrap' },
         h('a', { class: 'btn small', href: googleCalUrl(f.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Google: add ${name}` }, 'Google'),
         h('a', { class: 'btn small secondary', href: f.url.replace(/^https?:/, 'webcal:'), 'aria-label': `iPhone / Mac: add ${name}` }, 'iPhone / Mac'),
         h('button', { class: 'btn small secondary', type: 'button', 'aria-label': `Copy the ${name} link`, onclick: () => copyText(f.url) }, 'Copy link')));
   };
   return h('div', { class: 'cal-links' },
+    feeds.bothInUse ? h('p', { class: 'small cal-warn', role: 'status' }, h('strong', null, 'Your calendar app is fetching both option 1 and option 2, so things show up twice. '),
+      'Remove one of them in your calendar app.') : null,
     h('p', { class: 'small' }, h('strong', null, 'Option 1: '), 'one calendar with everything (simplest).'),
     row(CAL_PARTS[0]),
     h('p', { class: 'small' }, h('strong', null, 'Option 2: '), 'separate calendars instead, each with its own color and on/off switch. Add the ones you want, ',

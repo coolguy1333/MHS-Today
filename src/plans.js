@@ -5,8 +5,9 @@
 //
 // A plan is { id, by: teacherId, block, name: the class name, date, text }. A student sees it when
 // they have a class in the same block with the teacher's last name as its teacher (from Google, or the
-// last word of the teacher's display name). A teacher has one class per block, so that is enough; only
-// when two teachers share a last name must the class name match too.
+// last word of the teacher's display name), and the class name is that class's, typed any way that
+// could be it ("Eng 10" for "English 10", not "English 11"); when two teachers share a last name the
+// class name must match exactly.
 // Plans are kept from two months back (then removed) to a year ahead. The total fits about a hundred
 // teachers with six classes each planning two months back and a few weeks ahead, and stays well
 // inside the 12 MB restore limit; each teacher's share is capped so one account can't use it all up
@@ -53,10 +54,13 @@ module.exports = function plans(app) {
   // How the student's class `c` (in `block`) relates to the teacher's class there named `name`:
   // 'yes' (it is theirs), 'unsure' (their last name and class name, but another teacher with that last
   // name has a class of that name there too, and the student's teacher field doesn't say which), or 'no'.
+  // With one teacher of that last name a differently typed name still is theirs ("Eng 10" for "English
+  // 10"), but not a clearly different class ("English 11" for "English 10": a student who put another
+  // class in this color must not get this class's plans).
   function section(c, teacher, name, counts, block) {
     const k = lastName(teacher);
     if (!c || !k || bell.teacherKey(c.teacher) !== k) return 'no';
-    if ((counts.get(k) || 0) <= 1) return 'yes';
+    if ((counts.get(k) || 0) <= 1) return norm(c.name) === norm(name) || bell.classNamesAlike(c.name, name) ? 'yes' : 'no';
     if (norm(c.name) !== norm(name)) return 'no';
     const others = rivals(teacher, block, name, counts);
     if (!others.length) return 'yes';
@@ -124,7 +128,7 @@ module.exports = function plans(app) {
     const key = lastName(user);
     const counts = lastNameCounts();
     const out = {};
-    for (const block of PLAN_BLOCKS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, unsure: 0, other: {}, blocks: {}, renamed: {} };
+    for (const block of PLAN_BLOCKS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, unsure: 0, other: {}, blocks: {}, renamed: {}, different: {} };
     // the teacher's block for a class name (the first, when two sections share it)
     const blockOf = (name) => Object.keys(out).find((b) => b !== bell.ADVISORY && norm(user.classes[b].name) === norm(name));
     for (const u of Object.values(state.users)) {
@@ -146,8 +150,8 @@ module.exports = function plans(app) {
         if (fit === 'unsure') out[block].unsure++;
         else if (fit === 'yes') {
           out[block].students++;
-          // seen, but under another name (one teacher with this last name, so the name isn't checked):
-          // usually just spelling, but it can be another of the teacher's classes in the wrong color
+          // seen, under a name typed differently (one teacher with this last name: only a name that could
+          // be this class counts, see section)
           if (!same && norm(c.name) && passesFilter(c.name)) { // (a name typed before the word filter ran is left out)
             const o = out[block].renamed[norm(c.name)] || (out[block].renamed[norm(c.name)] = { name: c.name, students: 0 });
             o.students++;
@@ -155,7 +159,10 @@ module.exports = function plans(app) {
         }
         else if (same && !tk) out[block].noTeacher++;
         else if (!same && tk && tk === key && norm(c.name) && passesFilter(c.name)) {
-          const o = out[block].other[norm(c.name)] || (out[block].other[norm(c.name)] = { name: c.name, students: 0 });
+          // two teachers of this last name: the names must match (`other`: a rename fixes it); one: a
+          // clearly different class in this color (`different`: often another of theirs, wrong color)
+          const bucket = (counts.get(key) || 0) > 1 ? out[block].other : out[block].different;
+          const o = bucket[norm(c.name)] || (bucket[norm(c.name)] = { name: c.name, students: 0 });
           o.students++;
         }
       }
@@ -167,7 +174,11 @@ module.exports = function plans(app) {
         otherBlocks: Object.entries(r.blocks).map(([b, students]) => ({ block: b, students })).sort((a, b) => b.students - a.students),
         // what else the students who see these plans call the class; `yours`: another of the teacher's classes
         namedDifferently: Object.values(r.renamed).sort((a, b) => b.students - a.students).slice(0, 3)
-          .map((o) => ({ ...o, ...(blockOf(o.name) && blockOf(o.name) !== block ? { yours: blockOf(o.name) } : {}) }))
+          .map((o) => ({ ...o, ...(blockOf(o.name) && blockOf(o.name) !== block ? { yours: blockOf(o.name) } : {}) })),
+        // students with you in this color who call it a clearly different class, so they don't see these
+        // plans; `yours`: the color where you teach a class of that name
+        differentClass: Object.values(r.different).sort((a, b) => b.students - a.students).slice(0, 3)
+          .map((o) => { const y = Object.keys(out).find((b) => b !== bell.ADVISORY && b !== block && bell.classNamesAlike(user.classes[b].name, o.name)); return { ...o, ...(y ? { yours: y } : {}) }; })
       };
     }
     const shown = user.familyName || String(user.name || '').split(/\s+/).filter((w) => !/\.$/.test(w)).pop() || '';
