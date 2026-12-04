@@ -261,10 +261,29 @@ module.exports = function plans(app) {
     if (!block) throw bad('Pick one of your classes');
     const date = typeof body.date === 'string' ? body.date : '';
     if (!okDate(date, today())) throw bad('Pick a day within the next year');
-    const r = applyWithLesson(user, block, date, planFields(body), lessonInput(body));
+    const f = planFields(body), x = lessonInput(body);
+    const r = atomic(user, () => applyWithLesson(user, block, date, f, x));
     db.save();
     return r.deleted ? { deleted: true } : view(r.plan);
   });
+
+  // Runs `fn`; if it throws, this teacher's plans, lessons and courses go back exactly as they were
+  // (deep copies, since plans are changed in place), so a request is all done or not at all.
+  function atomic(user, fn) {
+    const mineP = (p) => p.by === user.id;
+    const courseIds = new Set(state.planCourses.filter((c) => c.by === user.id).map((c) => c.id));
+    const snap = {
+      plans: state.plans.filter(mineP).map((p) => structuredClone(p)),
+      courses: state.planCourses.filter((c) => c.by === user.id).map((c) => structuredClone(c)),
+      lessons: state.planLessons.filter((l) => courseIds.has(l.course)).map((l) => structuredClone(l))
+    };
+    try { return fn(); } catch (e) {
+      state.plans = [...state.plans.filter((p) => !mineP(p)), ...snap.plans];
+      state.planCourses = [...state.planCourses.filter((c) => c.by !== user.id), ...snap.courses];
+      state.planLessons = [...state.planLessons.filter((l) => !courseIds.has(l.course)), ...snap.lessons];
+      throw e;
+    }
+  }
   // Saves (or, when nothing is left in it, removes) one plan. A field the page didn't send keeps its
   // value, so an older page that sends only `text` doesn't wipe a plan's other parts.
   function applyPlan(user, block, date, f) {
@@ -417,8 +436,7 @@ module.exports = function plans(app) {
     if (!Number.isInteger(body.n) || body.n < 1 || body.n > MAX_LESSON) throw bad('Pick a lesson number');
     const cards = state.planLessons.filter((l) => l.course === course.id && l.n >= body.n);
     if (cards.some((l) => l.n + 1 > MAX_LESSON)) throw bad(`A course can have ${MAX_LESSON} lessons`);
-    for (const l of cards) l.n++;
-    refreshAll(user, course);
+    atomic(user, () => { for (const l of cards) l.n++; refreshAll(user, course); });
     db.save();
     return courseView(course);
   });
@@ -430,10 +448,12 @@ module.exports = function plans(app) {
     const mine = state.planLessons.filter((l) => l.course === course.id);
     const top = Math.max(body.from, body.to, ...mine.map((l) => l.n));
     const slots = Array.from({ length: top }, (_, i) => mine.find((l) => l.n === i + 1) || null);
-    const [moved] = slots.splice(body.from - 1, 1);
-    slots.splice(body.to - 1, 0, moved);
-    slots.forEach((l, i) => { if (l) l.n = i + 1; });
-    refreshAll(user, course);
+    atomic(user, () => {
+      const [moved] = slots.splice(body.from - 1, 1);
+      slots.splice(body.to - 1, 0, moved);
+      slots.forEach((l, i) => { if (l) l.n = i + 1; });
+      refreshAll(user, course);
+    });
     db.save();
     return courseView(course);
   });
@@ -445,16 +465,19 @@ module.exports = function plans(app) {
     const course = block && courseOf(user.id, block);
     if (!course) throw bad('Pick a class that is in a course');
     if (typeof body.date !== 'string' || !okDate(body.date, today())) throw bad('Pick a day within the next year');
-    const cur = findPlan(user.id, block, body.date);
-    if (cur && cur.lesson) { Object.assign(cur, partsOf({ text: 'No new lesson today' }), { updated: Date.now() }); delete cur.lesson; delete cur.own; }
-    else if (!cur) applyPlan(user, block, body.date, { text: 'No new lesson today' });
-    const later = state.plans.filter((p) => p.by === user.id && p.block === block && p.lesson && p.date > body.date).sort((a, b) => a.date.localeCompare(b.date));
-    for (const p of later) {
-      p.lesson--;
-      if (p.lesson < 1) { delete p.lesson; delete p.own; continue; }
-      const c = cardOf(course.id, p.lesson);
-      if (!p.own && c) Object.assign(p, partsOf(c), { updated: Date.now() });
-    }
+    const later = atomic(user, () => {
+      const cur = findPlan(user.id, block, body.date);
+      if (cur && cur.lesson) { Object.assign(cur, partsOf({ text: 'No new lesson today' }), { updated: Date.now() }); delete cur.lesson; delete cur.own; }
+      else if (!cur) applyPlan(user, block, body.date, { text: 'No new lesson today' });
+      const later = state.plans.filter((p) => p.by === user.id && p.block === block && p.lesson && p.date > body.date).sort((a, b) => a.date.localeCompare(b.date));
+      for (const p of later) {
+        p.lesson--;
+        if (p.lesson < 1) { delete p.lesson; delete p.own; continue; }
+        const c = cardOf(course.id, p.lesson);
+        if (!p.own && c) Object.assign(p, partsOf(c), { updated: Date.now() });
+      }
+      return later;
+    });
     db.save();
     return { moved: later.length };
   });
@@ -525,10 +548,9 @@ module.exports = function plans(app) {
       seen.add(`${block}|${x.date}`);
       items.push({ block, date: x.date, f: planFields({ objective: '', homework: '', assess: '', links: [], agenda: [], ...x }) });
     }
-    const before = state.plans.slice();
     try {
-      return { plans: items.map(({ block, date, f }) => { const r = applyWithLesson(user, block, date, f, {}); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) };
-    } catch (e) { state.plans = before; throw e; } finally { db.save(); }
+      return atomic(user, () => ({ plans: items.map(({ block, date, f }) => { const r = applyWithLesson(user, block, date, f, {}); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) }));
+    } finally { db.save(); }
   });
 
   return {
