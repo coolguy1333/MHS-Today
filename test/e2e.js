@@ -647,6 +647,7 @@ const step = (m) => console.log('•', m);
     await thu.locator('input[aria-label$="link 1 address"]').fill('https://example.com/lathe');
     await thu.locator('input[aria-label$="link 1 name"]').fill('Lathe diagram');
     await tea.page.locator('.plan-day[aria-label="Thursday, October 1"] .plan-state:has-text("Saved ✓")').waitFor();
+    { const i = problems.findIndex((x) => /status of 400/.test(x)); assert.ok(i >= 0, 'the refused link was a 400'); problems.splice(i, 1); } // expected: the http link above
     const got = (await tea.page.evaluate(() => fetch('/api/plans?from=2026-10-01&to=2026-10-01').then((r) => r.json())))[0];
     assert.deepEqual([got.objective, got.homework, got.assess, got.links[0].url], ['Know the lathe parts', 'Study the diagram', 'quiz', 'https://example.com/lathe']);
     await tea.page.click('#preview-btn');
