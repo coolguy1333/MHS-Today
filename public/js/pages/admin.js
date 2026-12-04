@@ -197,7 +197,7 @@
   loaders.overview = async () => { await reloadStatus(); await Promise.all([renderQueue(), renderVisits()]); };
 
   // ======================================================================= Review: reports (and photos)
-  const KIND_NAMES = { event: 'Event', post: 'Group post', reply: 'Group reply', poll: 'Poll', study: 'Study session', classwork: 'Class event', profile: 'Profile' };
+  const KIND_NAMES = { event: 'Event', post: 'Group post', reply: 'Group reply', poll: 'Poll', study: 'Study session', classwork: 'Class event', plan: 'Lesson plan', profile: 'Profile' };
   const REASON_NAMES = Object.fromEntries(REPORT_REASONS);
   function reportItem(r, open) {
     const reasons = r.reports.map((x) => `${REASON_NAMES[x.reason] || x.reason}${x.note ? `: "${x.note}"` : ''} (${x.by})`);
