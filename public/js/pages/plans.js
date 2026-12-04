@@ -498,7 +498,8 @@
       h('table', { class: 'print-grid' },
         h('thead', null, h('tr', null, h('th', null, 'Class'), days.map((d) => { const di = dayInfo(S.info.calendar, d); return h('th', null, fmtShortDay(d), h('div', { class: 'small' }, di.schoolDay ? (di.dayLetter ? `Day ${di.dayLetter}` : '') : (di.label || 'No school'))); }))),
         h('tbody', null, mine.map((b) => h('tr', null, h('th', null, S.classes[b.key].name, h('div', { class: 'small' }, b.label)), days.map((d) => cell(d, b)))))));
-    window.print();
+    document.body.classList.add('print-plans');
+    try { window.print(); } finally { document.body.classList.remove('print-plans'); }
   }
 
   // ---- first time: one screen that says what this page does
