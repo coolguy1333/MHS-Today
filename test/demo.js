@@ -15,6 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
+const crypto = require('node:crypto');
 
 if (process.env.NODE_ENV === 'production') fail('NODE_ENV is production. The demo is for a developer computer only.');
 for (const k of ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET']) {
@@ -118,15 +119,34 @@ const monday = phase ? PRESET_MONDAY : mondayOf(today);
   const { people: PEOPLE, byKey } = await seed({ app, mock, base, today, monday, graduate: phase === 'after-graduation' });
   // ---------------------------------------------------------------- sign-in links (on the mock's port)
   const signinBase = `http://127.0.0.1:${SIGNIN_PORT}`;
+  // A brand-new person on every click: an identity the app has never seen (not in the seed), so a real
+  // first sign-in can be walked: Privacy & Terms, picking student or teacher, waiting for approval…
+  const FRESH = { 'new-teacher': ['Teacher', ['Vale', 'Quill', 'Rowan', 'Birch', 'Hale', 'Moss']], 'new-student': ['Student', ['Avery', 'Brook', 'Casey', 'Drew', 'Emery', 'Finley']] };
+  const FRESH_LABELS = { 'new-teacher': 'Brand-new account, never signed in (walk a teacher sign-up)', 'new-student': 'Brand-new account, never signed in (walk a student sign-up)' };
+  let freshCount = 0;
+  const freshIdentity = (kind) => {
+    const [given, names] = FRESH[kind];
+    const n = freshCount++;
+    const family = names[n % names.length] + (n >= names.length ? String(Math.floor(n / names.length) + 1) : '');
+    const key = `${kind}-${n}-${crypto.randomBytes(3).toString('hex')}`;
+    return { sub: `demo-${key}`, email: `${key}@${DOMAIN}`, email_verified: true, given_name: given, family_name: family, name: `${given} ${family}`, hd: DOMAIN };
+  };
   mock.extraRoute = (req, res, url) => {
-    const m = /^\/demo\/([a-z0-9]+)$/.exec(url.pathname);
+    const m = /^\/demo\/([a-z0-9-]+)$/.exec(url.pathname);
     if (url.pathname === '/demo' || url.pathname === '/demo/') {
-      const rows = PEOPLE.map((p) => `<li><a href="/demo/${p.key}">${p.label}</a> (${p.identity.name})</li>`).join('');
+      const rows = PEOPLE.map((p) => `<li><a href="/demo/${p.key}">${p.label}</a> (${p.identity.name})</li>`).join('')
+        + Object.entries(FRESH_LABELS).map(([k, label]) => `<li><a href="/demo/${k}">${label}</a></li>`).join('');
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       res.end(`<!doctype html><meta charset="utf-8"><title>MHS Today demo sign-in</title><h1>Sign in to the demo as</h1><ul>${rows}<li><a href="${base}/">Signed out</a></li></ul><p>Each link replaces the current sign-in in this browser. Use a private window or another browser profile to be two people at once.</p>`);
       return true;
     }
     if (!m) return false;
+    if (FRESH[m[1]]) {
+      mock.identity = freshIdentity(m[1]);
+      res.writeHead(302, { Location: `${base}/auth/google` });
+      res.end();
+      return true;
+    }
     const p = byKey[m[1]];
     if (!p) { res.writeHead(404); res.end('No such demo account'); return true; }
     mock.identity = { ...p.identity };
@@ -140,6 +160,7 @@ const monday = phase ? PRESET_MONDAY : mondayOf(today);
   console.log(`Data: ${dataDir} (removed on exit${process.env.DEMO_KEEP === '1' ? ', kept: DEMO_KEEP=1' : ''})`);
   console.log(`All sign-in links: ${signinBase}/demo\n`);
   for (const p of PEOPLE) console.log(`  ${p.label.padEnd(58)} ${signinBase}/demo/${p.key}`);
+  for (const [k, label] of Object.entries(FRESH_LABELS)) console.log(`  ${label.padEnd(58)} ${signinBase}/demo/${k}`);
   console.log(`  ${'Signed out'.padEnd(58)} ${base}/`);
   console.log(`\nPresets for DEMO_TIME: ${Object.keys(PHASES).join(', ')}`);
   console.log('Stop with Ctrl+C.');
