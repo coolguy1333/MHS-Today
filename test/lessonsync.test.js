@@ -186,7 +186,7 @@ test('lessons: a section without the lesson, other teachers and students are unt
   assert.equal(events(ics).filter((e) => e.uid.startsWith('plan-')).length, 1);
   const other = await as(ctx, 7, { given_name: 'Pat', family_name: 'Other' }, { role: 'teacher' });
   assert.equal((await other.get('/api/plans/courses')).data.length, 0);
-  assert.equal((await other.post('/api/plans/lessons/skip', { block: 'red', date: start })).status, 400, 'not in your course');
+  assert.equal((await other.post('/api/plans/lessons/skip', { block: 'red', date: start })).status, 403, 'an unapproved teacher is refused');
 });
 
 test('lessons: courses, lessons and lesson numbers survive backup and restore', async () => {
