@@ -936,6 +936,7 @@ const step = (m) => console.log('•', m);
 
   // the main goal end to end: a new teacher's week of plans, seen by a student on Today, the Calendar page and every calendar link
   problems.push(...await require('./walkthrough-e2e').walkthrough({ browser, mock, step }));
+  problems.push(...await require('./planner-e2e').plannerE2e({ browser, mock, step }));
 
   // every page x every kind of person x phone/desktop x light/dark: axe, overflow, tap targets, console
   const a11y = process.env.E2E_SKIP_SWEEP === '1' ? [] : await require('./a11y-sweep').sweep({ browser, mock, step });
