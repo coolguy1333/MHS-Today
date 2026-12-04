@@ -30,8 +30,8 @@ async function feed(ctx, c, part = '') {
   return res.text();
 }
 const day = (n) => cal.addDays(cal.schoolNow('America/Chicago').date, n);
-// the first Monday-to-Friday date n days from today or later (students never get plans on weekends)
-const weekday = (n) => { let d = day(n); while ([0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay())) d = cal.addDays(d, 1); return d; };
+// students only see a plan on a day its class meets: the next school day (never a weekend, whatever day the tests run)
+const schoolDay = () => cal.nextSchoolDay(cal.emptyCalendar(), cal.schoolNow('America/Chicago').date);
 
 test('a teacher an admin sets back to waiting loses their advisor role (members, board, events, feed) until approved again', async () => {
   const ctx = await startApp({ mock });
@@ -93,7 +93,7 @@ test('an approved teacher with no last name from Google can\'t change the last n
   assert.equal(r.status, 403, 'taking another teacher\'s last name is refused');
   assert.match(r.data.error, /admin/);
   assert.equal((await t.me()).name, 'Mr. Wienke');
-  assert.equal((await t.put('/api/plans', { block: 'red', date: weekday(1), text: 'Not for you' })).status, 200);
+  assert.equal((await t.put('/api/plans', { block: 'red', date: day(1), text: 'Not for you' })).status, 200);
   assert.deepEqual((await kim.get('/api/plans')).data, [], 'Lopez\'s student never sees another teacher\'s plan');
   assert.equal((await t.get('/api/plans/reach')).data.classes.red.students, 0);
   // the rest of the name can change; an admin can change all of it
@@ -103,7 +103,7 @@ test('an approved teacher with no last name from Google can\'t change the last n
   // a teacher whose last name comes from Google can change the display name: plans use the Google name
   assert.equal((await lopez.put('/api/me', { name: 'Coach Ana' })).status, 200);
   await lopez.put('/api/classes', { red: { name: 'Biology' } });
-  await lopez.put('/api/plans', { block: 'red', date: weekday(1), text: 'Cells' });
+  await lopez.put('/api/plans', { block: 'red', date: schoolDay(), text: 'Cells' });
   assert.deepEqual((await kim.get('/api/plans')).data.map((p) => p.text), ['Cells']);
 });
 
@@ -152,7 +152,7 @@ test('teacher last names with accents or apostrophes match only that name (plans
   const t = await as(ctx, 5, { given_name: 'Rosa', family_name: 'Juárez' }, { role: 'teacher' });
   await approve(ctx, t);
   await t.put('/api/classes', { red: { name: 'Spanish 2' } });
-  await t.put('/api/plans', { block: 'red', date: weekday(1), text: 'Capítulo 3' });
+  await t.put('/api/plans', { block: 'red', date: schoolDay(), text: 'Capítulo 3' });
   const kim = await as(ctx, 1, { given_name: 'Kim' });
   const lee = await as(ctx, 2, { given_name: 'Lee' });
   await kim.put('/api/classes', { red: { name: 'Art', teacher: 'Mr. Pérez' } }); // a different teacher
@@ -195,7 +195,7 @@ test('teacher last names: a hyphenated name is one name, never matched by just i
   const t = await as(ctx, 5, { given_name: 'Ana', family_name: 'Lopez-Wienke' }, { role: 'teacher' });
   await approve(ctx, t);
   await t.put('/api/classes', { red: { name: 'Biology' } });
-  await t.put('/api/plans', { block: 'red', date: weekday(1), text: 'Cells' });
+  await t.put('/api/plans', { block: 'red', date: schoolDay(), text: 'Cells' });
   const kim = await as(ctx, 1, { given_name: 'Kim' });
   const lee = await as(ctx, 2, { given_name: 'Lee' });
   await kim.put('/api/classes', { red: { name: 'Biology', teacher: 'Mr. Wienke' } }); // a different teacher
@@ -248,4 +248,57 @@ test('restoring an older backup never brings back a calendar link that was repla
   delete benRow.calendarToken;
   assert.equal((await boss.post('/api/admin/restore', moved)).status, 200);
   assert.equal(ctx.app.state.users.abcdefabcdefabcd.calendarToken, token);
+});
+
+test('class names and rooms go through the word filter (teachers see what students call a class); teacher names do not', async () => {
+  const ctx = await startApp({ mock });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  for (const bad of [{ red: { name: 'Shit class', teacher: 'Lee' } }, { red: { name: 'Biology', teacher: 'Lee', room: 'fuck' } }]) {
+    const r = await kim.put('/api/classes', bad);
+    assert.equal(r.status, 400);
+    assert.match(r.data.error, /school-appropriate/);
+  }
+  assert.equal((await kim.put('/api/classes', { red: { name: 'Biology', teacher: 'Mrs. Dick', room: '12' } })).status, 200, 'a real last name that looks like a blocked word');
+  // names typed before the filter ran never reach a teacher's suggestions
+  const t = await as(ctx, 5, { given_name: 'Jo', family_name: 'Wienke' }, { role: 'teacher' });
+  await approve(ctx, t);
+  const t2 = await as(ctx, 6, { given_name: 'Al', family_name: 'Wienke' }, { role: 'teacher' });
+  await approve(ctx, t2);
+  await t.put('/api/classes', { red: { name: 'Biology' } });
+  ctx.app.state.users[(await kim.me()).id].classes = { red: { name: 'Shit class', teacher: 'Wienke', room: '' } };
+  const lee = await as(ctx, 2, { given_name: 'Lee' });
+  await lee.put('/api/classes', { red: { name: 'Bio 1', teacher: 'Wienke' } });
+  assert.deepEqual((await t.get('/api/plans/reach')).data.classes.red.otherNames.map((o) => o.name), ['Bio 1']);
+  // the same for "what else students call it" when only one teacher has the last name
+  const boss = await owner(ctx);
+  await boss.del(`/api/admin/users/${(await t2.me()).id}`);
+  const r = (await t.get('/api/plans/reach')).data.classes.red;
+  assert.equal(r.students, 2, 'both still see the plans');
+  assert.deepEqual(r.namedDifferently.map((o) => o.name), ['Bio 1']);
+});
+
+test('students can report a lesson plan: three reports hide it from students until an admin reviews it', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const t = await as(ctx, 5, { given_name: 'Jo', family_name: 'Wienke' }, { role: 'teacher' });
+  await approve(ctx, t);
+  await t.put('/api/classes', { red: { name: 'Biology' } });
+  const p = (await t.put('/api/plans', { block: 'red', date: schoolDay(), text: 'Something students object to' })).data;
+  const kids = [];
+  for (const n of [1, 2, 3, 4]) {
+    const c = await as(ctx, n, { given_name: `K${n}` });
+    await c.put('/api/classes', { red: { name: 'Biology', teacher: 'Wienke' } });
+    kids.push(c);
+  }
+  const out = await as(ctx, 6, { given_name: 'Out' }); // not in the class
+  assert.equal((await out.post('/api/reports', { kind: 'plan', ref: { id: p.id } })).status, 404, 'only students who see it');
+  assert.equal((await t.post('/api/reports', { kind: 'plan', ref: { id: p.id } })).status, 400, 'not your own');
+  for (const c of kids.slice(0, 3)) assert.equal((await c.post('/api/reports', { kind: 'plan', ref: { id: p.id }, reason: 'inappropriate' })).status, 200);
+  assert.deepEqual((await kids[3].get('/api/plans')).data, [], 'hidden from students');
+  assert.ok(!(await kids[3].get('/api/me/calendar/items')).data.items.some((i) => i.kind === 'plan'), 'and their calendar');
+  assert.deepEqual((await t.get('/api/plans')).data.map((x) => [x.text, x.hidden]), [['Something students object to', true]], 'the teacher sees it, marked hidden');
+  const r = (await boss.get('/api/admin/reports')).data.open.find((x) => x.kind === 'plan');
+  assert.match(r.summary, /Biology .*Something students object to/);
+  await boss.post(`/api/admin/reports/${r.id}/keep`);
+  assert.equal((await kids[3].get('/api/plans')).data.length, 1, 'kept: back for students');
 });
