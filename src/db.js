@@ -25,6 +25,7 @@ function emptyState() {
     reports: [],       // see src/reports.js
     classEvents: [],   // see src/classevents.js
     plans: [],         // teachers' lesson plans: src/plans.js
+    planTemplates: [], // teachers' saved day/week plan templates: src/plans.js
     todos: [],         // each student's own to-do list: src/todos.js
     school: { graduation: null, graduated: null }, // graduation day (src/app.js: graduate())
     vapid: null,       // push notification keys (src/push.js); made on first start
@@ -50,7 +51,7 @@ function openDb(dataDir, log = () => {}) {
     if (!isObj(parsed)) throw new Error(`${file} has an unexpected format.`);
     if (parsed.version === VERSION) {
       for (const k of ['users', 'sessions', 'calendar', 'vapid', 'sentReminders', 'school']) if (isObj(parsed[k])) state[k] = parsed[k];
-      for (const k of ['events', 'links', 'groups', 'tools', 'toolSuggestions', 'announcements', 'countdowns', 'blockedWords', 'studySessions', 'feedback', 'reports', 'classEvents', 'plans', 'todos']) {
+      for (const k of ['events', 'links', 'groups', 'tools', 'toolSuggestions', 'announcements', 'countdowns', 'blockedWords', 'studySessions', 'feedback', 'reports', 'classEvents', 'plans', 'planTemplates', 'todos']) {
         if (Array.isArray(parsed[k])) state[k] = parsed[k];
       }
     } else if (parsed.version > VERSION) {
