@@ -273,8 +273,11 @@ test('class names and rooms go through the word filter (teachers see what studen
   const boss = await owner(ctx);
   await boss.del(`/api/admin/users/${(await t2.me()).id}`);
   const r = (await t.get('/api/plans/reach')).data.classes.red;
-  assert.equal(r.students, 2, 'both still see the plans');
+  // "Bio 1" could be Biology, so Lee sees the plans; the unfiltered "Shit class" is a different class (not
+  // Biology) and, being unfiltered, is never listed for the teacher
+  assert.equal(r.students, 1, 'Lee still sees the plans');
   assert.deepEqual(r.namedDifferently.map((o) => o.name), ['Bio 1']);
+  assert.deepEqual(r.differentClass, [], 'a name typed before the filter ran is not shown');
 });
 
 test('students can report a lesson plan: three reports hide it from students until an admin reviews it', async () => {
