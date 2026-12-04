@@ -6,7 +6,8 @@ administrator to allow, so the district can say yes, say no, or say yes to only 
 
 **Today none of this is on.** The feature is switched off (`INTEGRATIONS_GOOGLE` is not set). While it
 is off, MHS Today asks Google for no permissions and sends nothing to Google. Teachers see nothing about
-it. Signing in is not affected either way: it only ever asks for name and email, as it does now.
+it: the Google buttons on the lesson plans page (Send to Google Calendar, Add homework to Google Tasks,
+Post to Classroom) and the Connected apps card on Profile stay hidden. Signing in is not affected either way: it only ever asks for name and email, as it does now.
 
 ## What teachers would get
 
@@ -17,7 +18,7 @@ automatically, and students are never asked to connect anything under this propo
 | --- | --- |
 | Google Calendar | Copies the teacher's own lesson plans onto a calendar called "MHS Today lesson plans" that MHS Today creates in their Google Calendar. |
 | Google Tasks | Adds to-dos (for example "Grade quiz, Hour 2") to a task list called "MHS Today" in their own Google Tasks. |
-| Google Classroom | Lists the Classroom courses the teacher teaches, lets them link a course to one of their classes, and posts an announcement or assignment they wrote on MHS Today. Posts are saved as drafts in Classroom unless the teacher chooses to publish. |
+| Google Classroom | Lists the Classroom courses the teacher teaches, lets them link a course to one of their classes, and posts an announcement or assignment they wrote on MHS Today. Posts made from the lesson plans page are always saved as drafts in Classroom; the teacher looks them over and publishes them in Classroom themselves. |
 
 ## Exactly what to ask for (the permissions, called scopes)
 
