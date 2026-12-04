@@ -928,3 +928,32 @@ body.agreeing .tabbar, body.agreeing .nav-wide { display: none !important; } bod
 /* tap targets: at least 24 x 24 px (WCAG 2.5.8) */
 button.linklike { min-height: 24px; }
 summary { min-height: 24px; }
+
+/* ---- lesson plan workspace: goal, homework, quiz, links, intro, print ---- */
+.plan-box { display: grid; gap: 4px; }
+.plan-box textarea { width: 100%; font: inherit; font-size: 0.9rem; resize: vertical; }
+.plan-more-bar { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
+.plan-chips { color: var(--muted); }
+.plan-more { display: grid; gap: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.plan-more[hidden], .plan-link-row[hidden] { display: none; }
+.plan-more label { display: grid; gap: 2px; font-weight: 600; }
+.plan-more input[type="text"], .plan-more input[type="url"], .plan-more select, .plan-move { width: 100%; font: inherit; font-size: 0.9rem; min-height: 36px; box-sizing: border-box; }
+.plan-links { display: grid; gap: 6px; }
+.plan-link-row { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 6px; }
+@media (max-width: 480px) { .plan-link-row { grid-template-columns: 1fr; } }
+.plan-assess { background: var(--gold); color: var(--on-gold); }
+.plan-goal, .plan-hw { margin-top: 2px; }
+.plan-link-list { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 2px; }
+.plan-intro { border-left: 4px solid var(--gold-edge); }
+.plan-intro h2 { margin-top: 0; }
+.plan-steps { margin: 0 0 10px; padding-left: 1.2rem; display: grid; gap: 6px; }
+#print-area { display: none; }
+@media print {
+  body > *:not(main), main > *:not(#print-area) { display: none !important; }
+  #print-area, #print-area[hidden] { display: block !important; }
+  .print-grid { width: 100%; border-collapse: collapse; font-size: 9pt; table-layout: fixed; }
+  .print-grid th, .print-grid td { border: 1px solid #888; padding: 4px; vertical-align: top; text-align: left; word-break: break-word; }
+  .print-grid .pp-off { color: #777; text-align: center; }
+  .plan-assess { background: none; border: 1px solid #000; color: #000; }
+  @page { size: landscape; margin: 10mm; }
+}
