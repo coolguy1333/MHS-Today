@@ -1,5 +1,26 @@
 # Changelog
 
+## [2.4.0](https://github.com/coolguy1333/MHS-Today/compare/v2.3.0...v2.4.0) (2026-12-04)
+
+
+### Features
+
+* course lessons shared across linked sections ([78f0151](https://github.com/coolguy1333/MHS-Today/commit/78f0151998d73adb19b88544958891402b371f99))
+* google integrations framework for teachers, off by default ([46bc6b2](https://github.com/coolguy1333/MHS-Today/commit/46bc6b265c3fba3109db2e3e00f3defeb5d24cf8))
+* google integrations framework for teachers, off by default ([4d9aded](https://github.com/coolguy1333/MHS-Today/commit/4d9aded083b34ab5a5539f14921c52f6c29b570a))
+* plan agenda steps and day or week templates ([eaa5590](https://github.com/coolguy1333/MHS-Today/commit/eaa5590738aa35d9df2620b9a67ed07f50c53e3f))
+* plan workspace with goal, homework, quiz, links, print and undo ([0ca403b](https://github.com/coolguy1333/MHS-Today/commit/0ca403be95256517b316b44eea5ad9fef81c1400))
+* structured lesson plan fields and bulk save ([b5d7e93](https://github.com/coolguy1333/MHS-Today/commit/b5d7e9330c9f3eb56f30fc94b2c971e763066d95))
+* teacher lesson plan workspace ([4ed1e4f](https://github.com/coolguy1333/MHS-Today/commit/4ed1e4f6c0cd893f0019a2ce11925442557432a9))
+* teacher planner grid, lesson sync and templates ([0d83076](https://github.com/coolguy1333/MHS-Today/commit/0d830766cf3c95db104a27f47f942f85f6533aa7))
+* week grid, pop-up editor, templates, lessons, steps and optional google buttons ([64b5b83](https://github.com/coolguy1333/MHS-Today/commit/64b5b836da1d1fb03113ccd08390b5f203708052))
+
+
+### Bug Fixes
+
+* make bulk plan saves and lesson changes all-or-nothing ([5d89699](https://github.com/coolguy1333/MHS-Today/commit/5d896992472f9c8e9bef5367b8de353a29ea091e))
+* scope plan print styles to the plans page, document plan parts ([f2f2c05](https://github.com/coolguy1333/MHS-Today/commit/f2f2c051875deb7597cc9ffc0636a1f3295f72df))
+
 ## [2.3.0](https://github.com/coolguy1333/MHS-Today/compare/v2.2.0...v2.3.0) (2026-12-04)
 
 
