@@ -123,7 +123,7 @@ function getMe() { // { user | null, config }
 }
 // Teachers use Today (their own classes), the groups they advise, and their profile.
 const isTeacher = (user) => !!user && user.role === 'teacher';
-const TEACHER_PAGES = ['index', 'plans', 'groups', 'group', 'account', 'schedule', 'feedback', 'terms', 'about', 'admin', 'login'];
+const TEACHER_PAGES = ['index', 'plans', 'calendar', 'groups', 'group', 'account', 'schedule', 'feedback', 'terms', 'about', 'admin', 'login'];
 const pageName = () => (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '') || 'index';
 async function requireLogin() {
   const me = await getMe();
@@ -137,6 +137,7 @@ async function requireLogin() {
 const ICONS = {
   dashboard: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z',
   events: 'M4 5h16v15H4z M4 10h16 M8 3v4 M16 3v4',
+  calendar: 'M4 5h16v15H4z M4 10h16 M8 3v4 M16 3v4 M8 14h2 M14 14h2 M8 17h2',
   classwork: 'M9 11l3 3 8-8 M20 12v7a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h11',
   friends: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21v-1a6 6 0 0 1 12 0v1 M16 3.5a4 4 0 0 1 0 7 M22 21v-1a6 6 0 0 0-4-5.6',
   groups: 'M5 21V4 M5 4h12l-2 4 2 4H5',
@@ -189,10 +190,10 @@ function renderNav(active) {
     if (user && user.mustAgree) goToTerms(); // signed in but hasn't agreed to the (latest) Privacy & Terms
     document.body.classList.toggle('teacher', isTeacher(user)); // pages hide .student-only parts
     renderFooter(user);
-    // teachers: Today and Groups (the groups they advise); signed out: Today
-    const TEACHER_LINKS = [ALL[0], ['plans.html', 'Lesson plans', 'plans'], ALL.find(([, , key]) => key === 'groups')];
+    // teachers: Today, Lesson plans, Calendar (their plans, groups and days off) and Groups (the ones they advise); signed out: Today
+    const TEACHER_LINKS = [ALL[0], ['plans.html', 'Lesson plans', 'plans'], ...ALL.filter(([, , key]) => key === 'calendar' || key === 'groups')];
     const links = isTeacher(user) ? TEACHER_LINKS : user ? ALL : ALL.filter(([, , key]) => key === 'dashboard');
-    if (isTeacher(user)) TABS = ['dashboard', 'plans', 'groups'];
+    if (isTeacher(user)) TABS = ['dashboard', 'plans', 'calendar', 'groups'];
     add(wide, links.map(([href, label, key]) => h('a', { href, ...current(key) }, label)));
     if (user) {
       add(auth,
@@ -418,18 +419,27 @@ const CAL_PARTS = [['', 'Everything in one calendar', 'School days, classes and 
   ['events', 'Events & clubs', 'Your events and your groups\' events.']];
 // Google gets the https link: given webcal:// it fetches over plain http, sending the private link unencrypted.
 const googleCalUrl = (url) => `https://calendar.google.com/calendar/r?cid=${encodeURIComponent(url)}`;
+// "Updated 3 hours ago" for a link a calendar app fetched lately (the server only reports recent fetches)
+function fetchedText(t) {
+  if (!t) return '';
+  const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+  return m < 60 ? 'in use: fetched just now' : `in use: fetched ${Math.round(m / 60)} ${m < 90 ? 'hour' : 'hours'} ago`;
+}
 function calendarLinksEl(feeds) {
   const row = ([key, label, fallback]) => {
     const f = key ? feeds.parts[key] : feeds;
     const name = key && f.name ? f.name.replace(/^MHS Today · /, '') : label; // a teacher's is "Lesson plans"
     return h('div', { class: 'cal-link-row' + (key ? '' : ' all'), 'data-part': key || 'all' },
-      h('div', null, h('strong', null, name), h('div', { class: 'small muted' }, f.contains || fallback)),
+      h('div', null, h('strong', null, name), h('div', { class: 'small muted' }, f.contains || fallback),
+        f.lastFetched ? h('div', { class: 'small cal-fetched' }, fetchedText(f.lastFetched)) : null),
       h('div', { class: 'row nowrap' },
         h('a', { class: 'btn small', href: googleCalUrl(f.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Google: add ${name}` }, 'Google'),
         h('a', { class: 'btn small secondary', href: f.url.replace(/^https?:/, 'webcal:'), 'aria-label': `iPhone / Mac: add ${name}` }, 'iPhone / Mac'),
         h('button', { class: 'btn small secondary', type: 'button', 'aria-label': `Copy the ${name} link`, onclick: () => copyText(f.url) }, 'Copy link')));
   };
   return h('div', { class: 'cal-links' },
+    feeds.bothInUse ? h('p', { class: 'small cal-warn', role: 'status' }, h('strong', null, 'Your calendar app is fetching both option 1 and option 2, so things show up twice. '),
+      'Remove one of them in your calendar app.') : null,
     h('p', { class: 'small' }, h('strong', null, 'Option 1: '), 'one calendar with everything (simplest).'),
     row(CAL_PARTS[0]),
     h('p', { class: 'small' }, h('strong', null, 'Option 2: '), 'separate calendars instead, each with its own color and on/off switch. Add the ones you want, ',
