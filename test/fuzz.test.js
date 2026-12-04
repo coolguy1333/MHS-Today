@@ -17,7 +17,8 @@ test.afterEach(closeAll);
 
 // every route(...) in src/
 const ROUTES = [];
-for (const f of fs.readdirSync(path.join(__dirname, '..', 'src'))) {
+for (const f of fs.readdirSync(path.join(__dirname, '..', 'src'), { recursive: true })) {
+  if (!f.endsWith('.js')) continue;
   for (const m of fs.readFileSync(path.join(__dirname, '..', 'src', f), 'utf8').matchAll(/route\('([A-Z]+)', '([^']+)'/g)) ROUTES.push([m[1], m[2]]);
 }
 const BODIES = [
@@ -37,7 +38,7 @@ test('no request, however odd, makes the server fail', async () => {
   const start = realNow();
   Date.now = () => Date.parse('2026-10-01T15:00:00Z') + (realNow() - start); // a school morning
   try {
-    const ctx = await startApp({ mock, env: { GOOGLE_TASKS: 'on' } });
+    const ctx = await startApp({ mock, env: { GOOGLE_TASKS: 'on', INTEGRATIONS_GOOGLE: 'on' } });
     const as = async (sub, email, given, role = 'student') => {
       const c = ctx.client();
       await c.signIn(mock, { sub, email, given_name: given, family_name: 'Test' }, null, { role });

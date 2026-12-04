@@ -486,6 +486,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       here.add(u);
       u.email = old.email;
       if (old.googleTasks) u.googleTasks = old.googleTasks;
+      if (old.integrations) u.integrations = old.integrations;
       if (old.calendarToken) u.calendarToken = old.calendarToken; else delete u.calendarToken;
     }
     // two accounts must not end up with the same calendar link (the account that has it here keeps it)
@@ -531,7 +532,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     route, state, db, log, config, HttpError, bad, isAdmin, isOwner, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter, clientIp, isTeacher: (u) => !!u && u.role === 'teacher',
     // a teacher whose account an admin has approved (new teacher sign-ups wait for that)
     approvedTeacher: (u) => !!u && u.role === 'teacher' && u.teacherApproved !== false,
-    today, cal, bell, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets,
+    today, cal, bell, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit,
     // notify(userIds, kind, { title, body, url }): push notifications (set up by src/push.js below)
     notify: (...a) => (push ? push.notify(...a) : undefined)
   };
@@ -552,7 +553,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   const tasks = require('./tasks')(shared);
   feedbackFeature = require('./feedback')(shared);
   photosFeature = require('./photos')(shared);
-  features.push(reports, require('./study')(shared), require('./classevents')(shared), require('./plans')(shared), require('./todos')(shared), tasks, require('./groups')(shared), require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, calendarFeed);
+  features.push(reports, require('./study')(shared), require('./classevents')(shared), require('./plans')(shared), require('./todos')(shared), tasks, require('./groups')(shared), require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, calendarFeed, require('./integrations')(shared));
   push = require('./push')(shared);
   features.push(push);
   for (const f of features) if (f.upgrade) f.upgrade();
@@ -854,6 +855,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       if (target.role !== 'teacher') throw bad('Only teacher accounts need approval');
       target.teacherApproved = body.teacherApproved;
       log(`Teacher ${target.id} ${body.teacherApproved ? 'approved' : 'set back to waiting'} by admin ${user.id}`);
+      for (const f of features) if (f.onTeacherApproval) f.onTeacherApproval(target);
       db.save();
       return { ok: true, teacherApproved: target.teacherApproved };
     }
