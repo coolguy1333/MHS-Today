@@ -949,8 +949,8 @@ summary { min-height: 24px; }
 .plan-steps { margin: 0 0 10px; padding-left: 1.2rem; display: grid; gap: 6px; }
 #print-area { display: none; }
 @media print {
-  body > *:not(main), main > *:not(#print-area) { display: none !important; }
-  #print-area, #print-area[hidden] { display: block !important; }
+  body.print-plans > *:not(main), body.print-plans main > *:not(#print-area) { display: none !important; }
+  body.print-plans #print-area { display: block !important; }
   .print-grid { width: 100%; border-collapse: collapse; font-size: 9pt; table-layout: fixed; }
   .print-grid th, .print-grid td { border: 1px solid #888; padding: 4px; vertical-align: top; text-align: left; word-break: break-word; }
   .print-grid .pp-off { color: #777; text-align: center; }
