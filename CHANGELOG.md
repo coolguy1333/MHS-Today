@@ -1,5 +1,33 @@
 # Changelog
 
+## [2.3.0](https://github.com/coolguy1333/MHS-Today/compare/v2.2.0...v2.3.0) (2026-12-04)
+
+
+### Features
+
+* calendar page for teachers and lesson plans for their advisory ([4e91c3b](https://github.com/coolguy1333/MHS-Today/commit/4e91c3b2b4f3155f466adcab1cf44b3f7993e614))
+* report button on the lesson plan line of Today ([70e1b30](https://github.com/coolguy1333/MHS-Today/commit/70e1b305e8eded7b6391558a6c01f9216458af19))
+* student view uses the feed title; plans students won't see are called out ([d8247e0](https://github.com/coolguy1333/MHS-Today/commit/d8247e0cc9beab5eb2644c3194ed413f785438aa))
+* teacher onboarding, calendar and advisory plans ([c4d7cef](https://github.com/coolguy1333/MHS-Today/commit/c4d7ceff104b90e9e21cdf42280f0a32e0c13ebf))
+* tell teachers who approves them, when they're approved, and what's next ([7f5ccf3](https://github.com/coolguy1333/MHS-Today/commit/7f5ccf33c6c76a31a5c602cf702ddeee810bed37))
+* tell the page which calendar links an app fetched lately ([85b4f4b](https://github.com/coolguy1333/MHS-Today/commit/85b4f4bafaa7b7274327a433003da0c15aff6a6b))
+
+
+### Bug Fixes
+
+* 24 px reach badge, small plan links, confirm Turn off, strip names ([4de24a6](https://github.com/coolguy1333/MHS-Today/commit/4de24a611596b4049f8eefb591606e04c0304dbc))
+* a clearly different class in that color doesn't get the plans ([2848a06](https://github.com/coolguy1333/MHS-Today/commit/2848a060922bc999512140e9ec2dc6ae7049c208))
+* calendars keep recent tests; advisory and custom schedules ([6385e4f](https://github.com/coolguy1333/MHS-Today/commit/6385e4f0a62145cf2e4e3860b669627ab96b755b))
+* copy offer appears without reload; say who can see plans and what to leave out ([ecc8ee6](https://github.com/coolguy1333/MHS-Today/commit/ecc8ee6f759440ea60856235297d797b79822755))
+* keep "waiting for an MHS Today admin" in the waiting teacher's notice ([6cb2b0d](https://github.com/coolguy1333/MHS-Today/commit/6cb2b0d2996e96faf266f9840b87edb348fb3022))
+* plan caps per teacher and safer restores ([5613116](https://github.com/coolguy1333/MHS-Today/commit/56131160d20cfc1f052a22bb460d5c0ee38b8ca3))
+* plans help no longer says spelling never matters ([a1cd0d5](https://github.com/coolguy1333/MHS-Today/commit/a1cd0d586488022b23fc7cddf67579f183b97606))
+* plans only reach students whose class name could be that class ([b7518bc](https://github.com/coolguy1333/MHS-Today/commit/b7518bcb77682f11dfbbedd2c670ad4e2f7221a7))
+* rename confirm says "the student who calls it" for one student ([49a1945](https://github.com/coolguy1333/MHS-Today/commit/49a1945832a6da92e52eeab53f1185529440d3ed))
+* shared last name: advisory plans only reach students who name the teacher ([2e13159](https://github.com/coolguy1333/MHS-Today/commit/2e131591c3d5809f768952fef8d8ea1fd57afbf2))
+* word filter on class names; lesson plans can be reported ([28b1acb](https://github.com/coolguy1333/MHS-Today/commit/28b1acb695ec85009d846175394847424b6ddce2))
+* word filter on class names; students can report a lesson plan ([dd8fe13](https://github.com/coolguy1333/MHS-Today/commit/dd8fe13b4d96bd2bd2dc0852a940a132b3fa90fe))
+
 ## [2.2.0](https://github.com/coolguy1333/MHS-Today/compare/v2.1.1...v2.2.0) (2026-12-02)
 
 
