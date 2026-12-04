@@ -92,7 +92,7 @@
     const plan = (S.plans || []).find((x) => x.block === blockKey && x.date === m.viewDate);
     if (!plan) return isTeacher(S.me) && m.view && m.view.schoolDay ? h('div', { class: 'small' }, h('a', { href: `plans.html?date=${m.viewDate}` }, '+ Add a lesson plan')) : null;
     return h('div', { class: 'plan-line' }, h('strong', null, isTeacher(S.me) ? 'Your plan: ' : 'In class: '), plan.text,
-      isTeacher(S.me) ? [' ', h('a', { class: 'small', href: `plans.html?date=${m.viewDate}` }, 'Edit')] : null);
+      isTeacher(S.me) ? [' ', h('a', { class: 'small', href: `plans.html?date=${m.viewDate}` }, 'Edit')] : [' ', reportButton('plan', { id: plan.id }, `${plan.teacher}'s lesson plan`)]);
   }
   function classCell(p, cls, m, hasAny) {
     if (p.hour === null) return p.info ? h('span', { class: 'muted small' }, p.info) : null; // not a class (a custom day's assembly…)

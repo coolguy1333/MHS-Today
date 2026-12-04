@@ -18,7 +18,7 @@ const MAX_PER_TEACHER = 1500;
 const KEEP_DAYS = 60; // removed this long after their day
 
 module.exports = function plans(app) {
-  const { route, state, db, HttpError, bad, getUser, cleanText, randomId, limiter, today, cal, bell, isPlainObject, hasOwn, num, checkWords, isTeacher, approvedTeacher } = app;
+  const { route, state, db, HttpError, bad, getUser, cleanText, randomId, limiter, today, cal, bell, isPlainObject, hasOwn, num, checkWords, isTeacher, approvedTeacher, reports } = app;
   if (!Array.isArray(state.plans)) state.plans = [];
 
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -81,15 +81,28 @@ module.exports = function plans(app) {
   // does `user` (a student) have the class this plan is for, on a day it meets?
   function forStudent(user, p, counts) {
     const t = getUser(p.by);
-    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts, p.block) && meeting(p).meets;
+    return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts, p.block) && meeting(p).meets
+      && reports.visible('plan', p.id, p.by, user); // hidden from students while reports are reviewed, like anything else
   }
   const visible = (user, p, counts) => (isTeacher(user) ? p.by === user.id : forStudent(user, p, counts));
   // `meets` (false: students don't see it) and the hour it meets in that day (null when unknown)
   const view = (p) => {
     const t = getUser(p.by);
     const { meets, period } = meeting(p);
-    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text, teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null };
+    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text, teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null, hidden: reports.hidden('plan', p.id) };
   };
+  // Students can report a plan they see (Admin → Review); three reports hide it from students until an
+  // admin keeps or removes it. The teacher who wrote it still sees it, marked hidden.
+  reports.register('plan', {
+    locate(ref, user) {
+      const p = typeof ref.id === 'string' ? state.plans.find((x) => x.id === ref.id) : null;
+      if (!p || !(p.by === user.id || forStudent(user, p, lastNameCounts()))) return null;
+      const t = getUser(p.by);
+      return { id: p.id, ref: { id: p.id }, author: p.by, summary: `${p.name} (${t ? t.name : 'former teacher'}), ${p.date}: ${p.text}`, link: '/index.html' };
+    },
+    remove(ref) { state.plans = state.plans.filter((p) => p.id !== ref.id); },
+    exists: (ref) => state.plans.some((p) => p.id === ref.id)
+  });
   // each line cleaned on its own, so line breaks survive
   const cleanPlanText = (t) => (typeof t === 'string' ? t.split(/\r?\n/) : []).map((l) => cleanText(l, 600)).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
   const okDate = (d, t) => cal.parseDate(d) !== null && d >= cal.addDays(t, -KEEP_DAYS) && d <= cal.addDays(t, 366);
@@ -107,6 +120,8 @@ module.exports = function plans(app) {
   // Who a teacher's plans reach, per class: how many students see them (the block with the teacher's
   // last name); and, to fix mismatches, how many have the class in that block with no teacher, and,
   // when another teacher shares the last name, what else students call the class. Counts only.
+  // class names students typed are shown to the teacher (as suggestions): only ones that pass the word filter
+  const passesFilter = (name) => { try { checkWords(name); return true; } catch { return false; } };
   route('GET', '/api/plans/reach', { auth: 'user' }, ({ user }) => {
     if (!isTeacher(user)) throw new HttpError(403, 'Only teachers have lesson plans');
     if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
@@ -137,13 +152,13 @@ module.exports = function plans(app) {
           out[block].students++;
           // seen, under a name typed differently (one teacher with this last name: only a name that could
           // be this class counts, see section)
-          if (!same && norm(c.name)) {
+          if (!same && norm(c.name) && passesFilter(c.name)) { // (a name typed before the word filter ran is left out)
             const o = out[block].renamed[norm(c.name)] || (out[block].renamed[norm(c.name)] = { name: c.name, students: 0 });
             o.students++;
           }
         }
         else if (same && !tk) out[block].noTeacher++;
-        else if (!same && tk && tk === key && norm(c.name)) {
+        else if (!same && tk && tk === key && norm(c.name) && passesFilter(c.name)) {
           // two teachers of this last name: the names must match (`other`: a rename fixes it); one: a
           // clearly different class in this color (`different`: often another of theirs, wrong color)
           const bucket = (counts.get(key) || 0) > 1 ? out[block].other : out[block].different;
