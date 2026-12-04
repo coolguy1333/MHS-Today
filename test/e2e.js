@@ -633,6 +633,42 @@ const step = (m) => console.log('•', m);
   assert.equal(await tea.page.locator('#copy-week').isVisible(), false);
   await tea.page.screenshot({ path: path.join(SHOTS, 'plans-student-view.png'), fullPage: true });
   await tea.page.click('#preview-btn'); await tea.page.waitForSelector('.plan-day textarea');
+  // the rest of a plan: goal, homework, quiz, links (https only); students see them; print; undo
+  {
+    const thu = tea.page.locator('.plan-day[aria-label="Thursday, October 1"] .plan-box').first();
+    await thu.locator('textarea').fill('Review for the quiz');
+    await thu.locator('button[aria-expanded]').click();
+    await thu.locator('input[aria-label$="goal"]').fill('Know the lathe parts');
+    await thu.locator('input[aria-label$="homework"]').fill('Study the diagram');
+    await thu.locator('select').selectOption('quiz');
+    await thu.locator('input[aria-label$="link 1 address"]').fill('http://insecure.example.com/x');
+    await tea.page.locator('.plan-day[aria-label="Thursday, October 1"] .plan-state:has-text("Not saved")').waitFor();
+    assert.match(await text(tea.page, '.plan-day[aria-label="Thursday, October 1"] .plan-state'), /https/, 'an http link is refused, in words');
+    await thu.locator('input[aria-label$="link 1 address"]').fill('https://example.com/lathe');
+    await thu.locator('input[aria-label$="link 1 name"]').fill('Lathe diagram');
+    await tea.page.locator('.plan-day[aria-label="Thursday, October 1"] .plan-state:has-text("Saved ✓")').waitFor();
+    { const i = problems.findIndex((x) => /status of 400/.test(x)); assert.ok(i >= 0, 'the refused link was a 400'); problems.splice(i, 1); } // expected: the http link above
+    const got = (await tea.page.evaluate(() => fetch('/api/plans?from=2026-10-01&to=2026-10-01').then((r) => r.json())))[0];
+    assert.deepEqual([got.objective, got.homework, got.assess, got.links[0].url], ['Know the lathe parts', 'Study the diagram', 'quiz', 'https://example.com/lathe']);
+    await tea.page.click('#preview-btn');
+    const pv = tea.page.locator('.plan-day[aria-label="Thursday, October 1"] .plan-preview');
+    assert.match(await pv.innerText(), /Quiz today[\s\S]*Goal: Know the lathe parts[\s\S]*Review for the quiz[\s\S]*Homework: Study the diagram[\s\S]*Lathe diagram/);
+    assert.equal(await pv.locator('a[href="https://example.com/lathe"][rel="noopener noreferrer"]').count(), 1, 'links open safely');
+    assert.match(await pv.locator('.pv-cal-title').innerText(), /Hour \d: Quiz · Know the lathe parts$/);
+    await tea.page.click('#preview-btn'); await tea.page.waitForSelector('.plan-day textarea');
+    // Print builds a class-by-day table for the week
+    await tea.page.evaluate(() => { window.print = () => { window.__printed = true; }; });
+    await tea.page.click('#print-btn');
+    await tea.page.waitForFunction(() => window.__printed);
+    assert.match(await text(tea.page, '#print-area .print-grid'), /Machine Tool I[\s\S]*Quiz today[\s\S]*Know the lathe parts/);
+    // Clear removes it, and Undo puts it back
+    await tea.page.locator('.plan-day[aria-label="Thursday, October 1"] .plan-actions button:has-text("Clear")').click();
+    await tea.page.locator('.plan-day[aria-label="Thursday, October 1"] .plan-state button:has-text("Undo")').click();
+    await tea.page.locator('.plan-day[aria-label="Thursday, October 1"] .plan-state:has-text("Saved ✓")').waitFor();
+    assert.equal((await tea.page.evaluate(() => fetch('/api/plans?from=2026-10-01&to=2026-10-01').then((r) => r.json())))[0].assess, 'quiz', 'undo brought the whole plan back');
+    await tea.page.evaluate(() => fetch('/api/plans/bulk', { method: 'POST', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify({ plans: [{ block: 'red', date: '2026-10-01', text: '' }] }) }));
+    step('lesson plans: goal, homework, quiz and https links; students see them; print week; undo');
+  }
   // a plan for a day the class doesn't meet (Tue: Day C has no Red): said plainly, and can be removed
   const put = (u, url, body) => u.page.evaluate(([x, b]) => fetch(x, { method: 'PUT', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify(b) }).then((r) => r.json()), [url, body]);
   await put(tea, '/api/plans', { block: 'red', date: '2026-09-29', text: 'Stray plan' });

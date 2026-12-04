@@ -21,7 +21,8 @@
   <main class="container" id="main">
     <noscript><p class="notice">MHS Today needs JavaScript turned on to work.</p></noscript>
     <h1>Lesson plans</h1>
-    <p class="muted">Write what each class is doing. Your students see it next to the class on their Today page and calendar. Everything saves as you type.</p>
+    <p class="muted">Write what each class is doing, with an optional goal, homework, quiz or test and links. Your students see it next to the class on their Today page and calendar. Everything saves as you type.</p>
+    <div class="card plan-intro" id="plan-intro" hidden></div>
     <div class="plan-tabs" role="tablist" aria-label="How to plan">
       <button class="plan-tab" type="button" role="tab" id="tab-week" aria-controls="plan-panel">By week</button>
       <button class="plan-tab" type="button" role="tab" id="tab-class" aria-controls="plan-panel">By class</button>
@@ -41,6 +42,7 @@
         <p class="small plan-status" id="plan-status" role="status"></p>
         <div class="row nowrap">
           <button class="btn small secondary" type="button" id="copy-week" hidden title="Last week's plans, class by class, into this week's empty boxes">Copy last week</button>
+          <button class="btn small secondary" type="button" id="print-btn" title="Print this week as a class-by-day table">Print week</button>
           <button class="btn small secondary" type="button" id="preview-btn" aria-pressed="false" aria-controls="plans">Student view</button>
         </div>
       </div>
@@ -52,6 +54,7 @@
       <p class="small">A student sees your plan when their <a href="schedule.html">My classes</a> has your last name as the teacher of the same color block (or of their advisory, for your advisory). The class name only has to match when another teacher has your last name. Each class shows how many students that is. When another teacher shares it, the page shows what students call the class, and you can switch to their name with one click.</p>
       <p class="small">Prep or duty periods (a class named "Prep", "Planning" or "Duty") don't get a plan box.</p>
     </details>
+    <div id="print-area" hidden></div>
   </main>
   <script src="js/calendar.js"></script>
   <script src="js/bellSchedule.js"></script>
