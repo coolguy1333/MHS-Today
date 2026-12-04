@@ -593,10 +593,10 @@ module.exports = function plans(app) {
       if (typeof x.date !== 'string' || !okDate(x.date, t)) throw bad('Pick a day within the next year');
       if (seen.has(`${block}|${x.date}`)) throw bad('That would put two plans on the same class and day, so nothing was changed');
       seen.add(`${block}|${x.date}`);
-      items.push({ block, date: x.date, f: planFields({ objective: '', homework: '', assess: '', links: [], agenda: [], ...x }) });
+      items.push({ block, date: x.date, x: lessonInput({ lesson: x.lesson, own: x.own }), f: planFields({ objective: '', homework: '', assess: '', links: [], agenda: [], ...x }) });
     }
     try {
-      return atomic(user, () => ({ plans: items.map(({ block, date, f }) => { const r = applyWithLesson(user, block, date, f, {}); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) }));
+      return atomic(user, () => ({ plans: items.map(({ block, date, f, x }) => { const r = applyWithLesson(user, block, date, f, x); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) }));
     } finally { db.save(); }
   });
 

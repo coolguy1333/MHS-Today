@@ -1033,3 +1033,6 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 .plan-mini:disabled { opacity: 0.4; cursor: default; }
 .plan-agenda-list { margin: 2px 0; padding-left: 1.3rem; }
 @media print { body.print-plans dialog { display: none !important; } }
+
+/* link targets on the plans page are at least 24px tall */
+.reach-panel a, .reach-fix a, .plan-help a, #plans a:not(.btn) { display: inline-block; min-height: 24px; line-height: 24px; }
