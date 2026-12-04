@@ -88,6 +88,18 @@ test('the demo seeds one account per role and prints working sign-in links', { t
     const student = await signInVia(link('student'), base);
     assert.ok((await student.get('/api/plans?from=2026-10-05&to=2026-10-09')).data.length >= 3, "the student sees their teacher's lesson plans");
     assert.equal((await signInVia(link('senior'), base).then((c) => c.me())), null, 'archived accounts stay signed out');
+
+    // brand-new accounts: not seeded; every click is someone the app has never seen, at the real first sign-in
+    for (const k of ['new-teacher', 'new-student']) assert.match(text, new RegExp(`http://127\\.0\\.0\\.1:${port + 1}/demo/${k}\\b`), k);
+    assert.match(await (await fetch(`http://127.0.0.1:${port + 1}/demo`)).text(), /href="\/demo\/new-teacher"[\s\S]*href="\/demo\/new-student"/);
+    const before = (await owner.get('/api/admin/users')).data.length;
+    const fresh = [await signInVia(link('new-teacher'), base), await signInVia(link('new-teacher'), base), await signInVia(link('new-student'), base)];
+    const mes = await Promise.all(fresh.map((c) => c.me()));
+    assert.deepEqual(mes.map((m) => [m.mustAgree, m.role]), [[true, null], [true, null], [true, null]], 'first sign-in: terms and the role pick');
+    assert.equal(new Set(mes.map((m) => m.id)).size, 3, 'a new person every time');
+    assert.equal((await owner.get('/api/admin/users')).data.length, before + 3);
+    assert.equal((await fresh[0].post('/api/me/agree', { version: mes[0].termsVersion, role: 'teacher' })).status, 200);
+    assert.equal((await fresh[0].me()).teacherPending, true, 'a new teacher waits for approval');
   } finally {
     const dataLine = /Data: (\S+)/.exec(out());
     assert.equal(await stop(child), 0);

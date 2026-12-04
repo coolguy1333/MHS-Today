@@ -88,7 +88,10 @@ async function seed({ app, mock, base, today, monday = mondayOf(today), graduate
   // Teacher One teaches English 10 (Yellow) and English 11 (Red); Teacher Two hasn't entered classes yet.
   await must('teacher classes', as('teacher').put('/api/classes', { yellow: { name: 'English 10' }, red: { name: 'English 11' }, advisory: { name: 'Advisory' } }));
 
-  // lesson plans for this week and next (Yellow); one for English 11
+  // lesson plans for this week and next (Yellow); one for English 11.
+  // Deliberate: day 1 (Tuesday, Day B) and day 9 (the next Day B) are days Yellow doesn't meet, so those
+  // two English 10 plans are ones students never get. They keep that hidden-plan case in every demo and
+  // in the accessibility sweep.
   const plans = [
     [0, 'yellow', 'Poetry unit: read pp. 40-52 and annotate two poems.'], [1, 'yellow', 'Quiz on figurative language (15 min), then group work.'],
     [2, 'yellow', 'Advisory day: shorter class. Finish poem analysis.'], [3, 'yellow', 'Early release: silent reading, bring your novel.'],
