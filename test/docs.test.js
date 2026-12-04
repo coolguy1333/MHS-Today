@@ -90,13 +90,13 @@ test('the About page has the teacher guide and says which calendar link to use',
     return m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
   };
   const guide = section('teachers');
-  for (const step of [/pick Teacher/, /checks that every new teacher account is staff/, /Profile → My classes/, /By week/, /By class/,
+  for (const step of [/pick Teacher/, /checks that every new teacher account is staff/, /Profile → My classes/, /Week grid/, /One class/, /Goal/, /Homework/, /Quiz or test/, /Copy to later days/, /Move to another day/, /Print week/, /template/, /Lesson 5/, /Only this class/, /Skip this day/, /Insert before/, /off right now/,
     /Copy from last class/, /Same for Hour/, /Copy last week/, /Student view/, /another color/, /You're approved as a teacher/, /Get set up/, /tell your students/, /Move to next class/, /first name or initial/, /advisory/, /Calendar page shows your lesson plans/, /lists you as the teacher/, /private information/, /how many students see it/, /Today page/, /Groups/]) {
     assert.match(guide, step);
   }
   // the buttons and views the guide names are really on the Lesson plans page
   const plansPage = read('public/plans.html') + read('public/js/pages/plans.js');
-  for (const label of ['By week', 'By class', 'Copy from last class', 'Same for Hour', 'Copy last week', 'Student view', 'Move to next class', 'Remove it', "won't see"]) {
+  for (const label of ['>Week<', '>Days<', '>One class<', 'Copy to', 'Move to another day', 'Print week', 'Only this class', 'Skip this day', 'Insert before', 'Lessons for several hours', 'Use or manage templates', 'Add a step', 'Send to Google Calendar', 'Add homework to Google Tasks', 'Post to Classroom', 'Copy from last class', 'Same for Hour', 'Copy last week', 'Student view', 'Move to next class', 'Remove it', "won't see"]) {
     assert.ok(plansPage.includes(label), `the plans page still has "${label}"`);
   }
   // and the Today and Calendar wording it quotes
@@ -132,4 +132,15 @@ test('CI: every job has a time limit, and Tests runs the syntax check, npm test 
   const tests = fs.readFileSync(path.join(dir, 'test.yml'), 'utf8');
   for (const must of ['node --check', 'npm test', '@axe-core/playwright', 'npm run test:e2e', 'pull_request']) assert.ok(tests.includes(must), `test.yml: ${must}`);
   assert.match(tests, /cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/, 'runs on main are never cancelled');
+});
+
+test('the planner help in README and DOCS names what the page really has, and says the Google buttons are off', () => {
+  const page = read('public/plans.html') + read('public/js/pages/plans.js');
+  for (const label of ['Copy to', 'Move to another day', 'Print week', 'Only this class', 'Skip this day', 'Insert before', 'Lessons for several hours', 'Send to Google Calendar', 'Add homework to Google Tasks', 'Post to Classroom']) {
+    assert.ok(page.includes(label), `the plans page has "${label}"`);
+    if (label !== 'Copy to') assert.ok(README.includes(label.replace(' (as a draft)', '')), `README names "${label}"`);
+  }
+  assert.match(README, /Google buttons are off/);
+  assert.match(DOCS, /with `INTEGRATIONS_GOOGLE` off, none exist/);
+  assert.match(read('docs/DISTRICT-APPROVAL.md'), /Google buttons on the lesson plans page/);
 });
