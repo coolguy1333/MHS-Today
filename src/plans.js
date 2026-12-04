@@ -3,7 +3,9 @@
 // ("Poetry unit: read pp. 40-52", "Quiz on chapter 3"). Their students see it next to that class
 // on Today and on the Calendar page (and in the classes calendar feed).
 //
-// A plan is { id, by: teacherId, block, name: the class name, date, text }. A student sees it when
+// A plan is { id, by: teacherId, block, name: the class name, date, text, objective, homework, assess, links }
+// (the last four are optional: older plans have only text; assess is 'quiz' or 'test'; links are https
+// addresses only, never uploads). A student sees it when
 // they have a class in the same block with the teacher's last name as its teacher (from Google, or the
 // last word of the teacher's display name), and the class name is that class's, typed any way that
 // could be it ("Eng 10" for "English 10", not "English 11"); when two teachers share a last name the
@@ -89,7 +91,7 @@ module.exports = function plans(app) {
   const view = (p) => {
     const t = getUser(p.by);
     const { meets, period } = meeting(p);
-    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text, teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null, hidden: reports.hidden('plan', p.id) };
+    return { id: p.id, date: p.date, block: p.block, className: p.name, text: p.text || '', objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [], teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null, hidden: reports.hidden('plan', p.id) };
   };
   // Students can report a plan they see (Admin → Review); three reports hide it from students until an
   // admin keeps or removes it. The teacher who wrote it still sees it, marked hidden.
@@ -98,14 +100,57 @@ module.exports = function plans(app) {
       const p = typeof ref.id === 'string' ? state.plans.find((x) => x.id === ref.id) : null;
       if (!p || !(p.by === user.id || forStudent(user, p, lastNameCounts()))) return null;
       const t = getUser(p.by);
-      return { id: p.id, ref: { id: p.id }, author: p.by, summary: `${p.name} (${t ? t.name : 'former teacher'}), ${p.date}: ${p.text}`, link: '/index.html' };
+      return { id: p.id, ref: { id: p.id }, author: p.by, summary: `${p.name} (${t ? t.name : 'former teacher'}), ${p.date}: ${plain(p).replace(/\n/g, ' / ')}`, link: '/index.html' };
     },
     remove(ref) { state.plans = state.plans.filter((p) => p.id !== ref.id); },
     exists: (ref) => state.plans.some((p) => p.id === ref.id)
   });
+  // ---- the structured part of a plan (all optional; older plans have only `text`)
+  const ASSESS = ['quiz', 'test'];
+  const MAX_LINKS = 3;
+  // a link a teacher attaches: https only, no sign-in details in it, a real host name (not an address
+  // or "localhost"), so a student never taps something odd; null when it isn't one
+  function planUrl(v) {
+    const s = typeof v === 'string' ? v.trim() : '';
+    if (!s || s.length > 300 || /\s/.test(s)) return null;
+    let u;
+    try { u = new URL(s); } catch { return null; }
+    if (u.protocol !== 'https:' || u.username || u.password || u.port) return null;
+    const host = u.hostname;
+    if (!/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(host) || /^[\d.]+$/.test(host) || /\.(local|internal|localhost|lan)$/i.test(host)) return null;
+    return u.href;
+  }
+  const linkInput = (l) => (isPlainObject(l) ? l.url : l);
+  const cleanLinks = (v) => (Array.isArray(v) ? v : []).slice(0, MAX_LINKS).map((l) => {
+    const url = planUrl(linkInput(l));
+    return url ? { url, label: cleanText(isPlainObject(l) ? l.label : '', 40) } : null;
+  }).filter(Boolean);
   // each line cleaned on its own, so line breaks survive
   const cleanPlanText = (t) => (typeof t === 'string' ? t.split(/\r?\n/) : []).map((l) => cleanText(l, 600)).join('\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 600);
+  // the fields of a plan as sent by the page; a missing field is left out (older pages send only text)
+  function planFields(body) {
+    const f = { text: cleanPlanText(body.text) };
+    if (body.objective !== undefined) f.objective = cleanText(body.objective, 200);
+    if (body.homework !== undefined) f.homework = cleanText(body.homework, 300);
+    if (body.assess !== undefined) f.assess = ASSESS.includes(body.assess) ? body.assess : '';
+    if (body.links !== undefined) {
+      const given = (Array.isArray(body.links) ? body.links : []).slice(0, MAX_LINKS).filter((l) => linkInput(l));
+      f.links = cleanLinks(body.links);
+      if (f.links.length < given.length) throw bad('Links must be full https:// addresses (like https://example.com/page)');
+    }
+    checkWords([f.text, f.objective, f.homework, ...(f.links || []).map((l) => l.label)].filter(Boolean).join('\n'));
+    return f;
+  }
+  const isEmpty = (p) => !p.text && !p.objective && !p.homework && !p.assess && !(p.links && p.links.length);
   const okDate = (d, t) => cal.parseDate(d) !== null && d >= cal.addDays(t, -KEEP_DAYS) && d <= cal.addDays(t, 366);
+  // the first line students see in a calendar title
+  const headline = (p) => (p.objective || p.text || p.homework || '').split('\n')[0];
+  const ASSESS_LABEL = { quiz: 'Quiz', test: 'Test' };
+  // the whole plan as plain text (calendar entries, reports)
+  const plain = (p) => [
+    p.assess ? `${ASSESS_LABEL[p.assess]} today` : '', p.objective ? `Goal: ${p.objective}` : '', p.text,
+    p.homework ? `Homework: ${p.homework}` : '', ...(p.links || []).map((l) => `${l.label || 'Link'}: ${l.url}`)
+  ].filter(Boolean).join('\n');
 
   // ?from=&to= (at most about three months): your plans (teachers) or your teachers' plans (students)
   route('GET', '/api/plans', { auth: 'user' }, ({ user, url }) => {
@@ -210,51 +255,78 @@ module.exports = function plans(app) {
     if (!block) throw bad('Pick one of your classes');
     const date = typeof body.date === 'string' ? body.date : '';
     if (!okDate(date, today())) throw bad('Pick a day within the next year');
-    const text = cleanPlanText(body.text);
-    checkWords(text);
+    const r = applyPlan(user, block, date, planFields(body));
+    return r.deleted ? { deleted: true } : view(r.plan);
+  });
+  // Saves (or, when nothing is left in it, removes) one plan. A field the page didn't send keeps its
+  // value, so an older page that sends only `text` doesn't wipe a plan's other parts.
+  function applyPlan(user, block, date, f) {
     const i = state.plans.findIndex((p) => p.by === user.id && p.block === block && p.date === date);
-    if (!text) {
-      if (i >= 0) { state.plans.splice(i, 1); db.save(); }
+    if (isEmpty({ ...(i >= 0 ? state.plans[i] : {}), ...f })) {
+      if (i >= 0) state.plans.splice(i, 1);
       return { deleted: true };
     }
     const name = user.classes[block].name;
-    if (i >= 0) Object.assign(state.plans[i], { text, name, updated: Date.now() });
-    else {
-      if (state.plans.reduce((n, p) => n + (p.by === user.id), 0) >= MAX_PER_TEACHER) throw bad(`You have ${MAX_PER_TEACHER} lesson plans saved, the most one teacher can have. Clear some you don't need (plans go away by themselves two months after their day).`);
-      if (state.plans.length >= MAX_PLANS) throw bad('There are too many lesson plans on MHS Today right now. Tell an admin.');
-      state.plans.push({ id: randomId(), by: user.id, block, name, date, text, updated: Date.now() });
+    if (i >= 0) { Object.assign(state.plans[i], f, { name, updated: Date.now() }); return { plan: state.plans[i] }; }
+    if (state.plans.reduce((n, p) => n + (p.by === user.id), 0) >= MAX_PER_TEACHER) throw bad(`You have ${MAX_PER_TEACHER} lesson plans saved, the most one teacher can have. Clear some you don't need (plans go away by themselves two months after their day).`);
+    if (state.plans.length >= MAX_PLANS) throw bad('There are too many lesson plans on MHS Today right now. Tell an admin.');
+    const plan = { id: randomId(), by: user.id, block, name, date, updated: Date.now(), ...f };
+    state.plans.push(plan);
+    return { plan };
+  }
+  // Several plans at once (copy a week, copy a day forward, "same for Hour 5", move): all checked first,
+  // then all saved, so a copy is never half done. Each is { block, date, text, objective, ... }.
+  route('POST', '/api/plans/bulk', { auth: 'user' }, ({ user, body }) => {
+    if (!isTeacher(user)) throw new HttpError(403, 'Only teachers add lesson plans');
+    if (!approvedTeacher(user)) throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it');
+    const list = Array.isArray(body.plans) ? body.plans : null;
+    if (!list || !list.length || list.length > 60) throw bad('Send between 1 and 60 plans');
+    if (!limiter.hit(`plans-bulk:${user.id}`, 60, 3600e3)) throw new HttpError(429, 'You\'ve copied plans a lot in the last hour. Try again later.');
+    const t = today(), seen = new Set(), items = [];
+    for (const x of list) {
+      if (!isPlainObject(x)) throw bad('Bad plan');
+      const block = typeof x.block === 'string' && PLAN_BLOCKS.includes(x.block) && hasOwn(user.classes, x.block) ? x.block : null;
+      if (!block) throw bad('Pick one of your classes');
+      if (typeof x.date !== 'string' || !okDate(x.date, t)) throw bad('Pick a day within the next year');
+      if (seen.has(`${block}|${x.date}`)) throw bad('Two plans for the same class and day');
+      seen.add(`${block}|${x.date}`);
+      items.push({ block, date: x.date, f: planFields({ objective: '', homework: '', assess: '', links: [], ...x }) });
     }
-    db.save();
-    return view(state.plans[i >= 0 ? i : state.plans.length - 1]);
+    const before = state.plans.slice();
+    try {
+      return { plans: items.map(({ block, date, f }) => { const r = applyPlan(user, block, date, f); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) };
+    } catch (e) { state.plans = before; throw e; } finally { db.save(); }
   });
 
   return {
     // at the class's time that day (src/icalendar.js finds it from the block), titled "Plan · English 10,
     // Hour 2: Poetry unit…" so two sections of a class tell apart; students see whose plan it is
     calendarItems: (user) => { const counts = lastNameCounts(); return state.plans.filter((p) => p.date >= cal.addDays(today(), -14) && visible(user, p, counts)).map((p) => {
-      const first = Array.from(p.text.split('\n')[0]);
+      const first = Array.from(headline(p));
       const t = getUser(p.by);
       const { period } = meeting(p);
       return {
         uid: `plan-${p.id}`, kind: 'plan', date: p.date, time: null, block: p.block, modified: p.updated,
-        title: `Plan · ${p.name}${period && Number.isInteger(period.hour) ? `, Hour ${period.hour}` : ''}: ${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
-        description: isTeacher(user) ? p.text : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${p.text}`
+        title: `Plan · ${p.name}${period && Number.isInteger(period.hour) ? `, Hour ${period.hour}` : ''}: ${p.assess ? `${ASSESS_LABEL[p.assess]}${first.length ? ' · ' : ''}` : ''}${first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('')}`,
+        description: isTeacher(user) ? plain(p) : `Lesson plan from ${t ? t.name : 'your teacher'}:\n${plain(p)}`
       };
     }); },
-    userData: (user) => ({ lessonPlans: state.plans.filter((p) => p.by === user.id).map((p) => ({ date: p.date, class: p.name, text: p.text })) }),
+    userData: (user) => ({ lessonPlans: state.plans.filter((p) => p.by === user.id).map((p) => ({ date: p.date, class: p.name, text: p.text, objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [] })) }),
     status: () => ({ plans: state.plans.length }),
     exportData: () => ({ plans: state.plans }),
     importData(data, users) {
+      // a restored plan keeps its parts; a link that isn't an acceptable https address is dropped
+      const importFields = (p) => ({ text: cleanPlanText(p.text), objective: cleanText(p.objective, 200), homework: cleanText(p.homework, 300), assess: ASSESS.includes(p.assess) ? p.assess : '', links: cleanLinks(p.links) });
       const out = [];
       const t = today();
       const ids = new Set(), slots = new Set(), per = new Map(); // (sets: a big backup restores in moments)
       for (const p of Array.isArray(data.plans) ? data.plans.slice(0, MAX_PLANS) : []) {
         if (!isPlainObject(p) || typeof p.id !== 'string' || !/^[0-9a-f]{16}$/.test(p.id) || ids.has(p.id)) continue;
         if (!hasOwn(users, p.by) || users[p.by].role !== 'teacher' || !PLAN_BLOCKS.includes(p.block) || !okDate(p.date, t)) continue;
-        const text = cleanPlanText(p.text), name = cleanText(p.name, 60), slot = `${p.by}|${p.block}|${p.date}`;
-        if (!text || !name || slots.has(slot) || (per.get(p.by) || 0) >= MAX_PER_TEACHER) continue;
+        const f = importFields(p), name = cleanText(p.name, 60), slot = `${p.by}|${p.block}|${p.date}`;
+        if (isEmpty(f) || !name || slots.has(slot) || (per.get(p.by) || 0) >= MAX_PER_TEACHER) continue;
         ids.add(p.id); slots.add(slot); per.set(p.by, (per.get(p.by) || 0) + 1);
-        out.push({ id: p.id, by: p.by, block: p.block, name, date: p.date, text, updated: num(p.updated) });
+        out.push({ id: p.id, by: p.by, block: p.block, name, date: p.date, ...f, updated: num(p.updated) });
       }
       state.plans = out;
       return {};
