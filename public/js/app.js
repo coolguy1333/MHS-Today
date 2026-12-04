@@ -77,6 +77,22 @@ function toast(message, kind) {
   add(box, t);
   setTimeout(() => t.remove(), kind === 'error' ? 6000 : 2800);
 }
+// A lesson plan's parts as page content (Today, the plans preview, print): a Quiz/Test tag, the goal,
+// what the class is doing, homework, and links (https only; anything else is not shown as a link).
+function planParts(plan, plain) {
+  const links = (plan.links || []).filter((l) => /^https:\/\//.test(l.url || ''));
+  const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
+  return [
+    plan.assess ? h('span', { class: 'badge plan-assess' }, plan.assess === 'test' ? 'Test today' : 'Quiz today') : null,
+    plan.assess ? ' ' : null,
+    plan.objective ? h('div', { class: 'plan-goal' }, h('em', null, 'Goal: '), plan.objective) : null,
+    plan.text ? h('span', null, plan.text) : null,
+    plan.homework ? h('div', { class: 'plan-hw' }, h('em', null, 'Homework: '), plan.homework) : null,
+    links.length ? h('div', { class: 'plan-link-list small' }, links.map((l) => (plain
+      ? h('div', null, `${l.label || host(l.url)}: ${l.url}`)
+      : h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer' }, `${l.label || host(l.url)} ↗`)))) : null
+  ];
+}
 const showError = (e) => toast(e && e.message ? e.message : 'Something went wrong', 'error');
 
 // Runs an async click/submit handler with the button disabled, reporting any error as a toast.

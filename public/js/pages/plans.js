@@ -2,7 +2,9 @@
 //   By week:  each school day of a week, with the classes that meet that day (from the day letter and
 //             that day's schedule: advisory, early release and custom days show their own times).
 //   By class: one class, every day it meets over four weeks, to lay out a unit.
-// Typing saves on its own; clearing a box removes that day's plan. A line at the top says how many
+// Each plan: what the class is doing, plus an optional goal, homework, quiz/test flag and https links.
+// Quick actions copy a plan to a twin section, the later days, last week; or move it to another day.
+// Print gives the week as one class-by-day table. Typing saves on its own; clearing a box removes that day's plan. A line at the top says how many
 // classes are planned and whether everything is saved. Each class shows how many students see its plans,
 // and how to fix it when students typed the class differently or put it in another color.
 // "Student view" swaps the boxes for exactly what students get: the line on their Today page and the
@@ -12,7 +14,7 @@
   const me = await requireLogin();
   if (!isTeacher(me)) { location.replace('index.html'); return; }
   if (me.teacherPending) { // a new teacher account, not approved by an admin yet
-    for (const el of [document.querySelector('.plan-tabs'), $('plan-head'), $('plan-tools')]) if (el) el.hidden = true;
+    for (const el of [document.querySelector('.plan-tabs'), $('plan-head'), $('plan-tools'), $('plan-intro')]) if (el) el.hidden = true;
     fill($('plans'),
       h('p', { class: 'notice' }, 'Your teacher account is waiting for an MHS Today admin (the people who run the site) to check that it is really staff and approve it. You can write lesson plans once it is; your Today page will say so.'),
       h('p', null, 'Meanwhile, add the classes you teach on ', h('a', { href: 'schedule.html' }, 'My classes'), ', so they are ready to plan the moment you are approved.'));
@@ -26,10 +28,11 @@
   const hourName = (hour) => (hour === ADVISORY ? 'Advisory' : `Hour ${hour}`);
   const VIEW_KEY = 'mhs-plan-view';
   const S = {
-    info: null, classes: {}, reach: null, plans: {}, meta: {}, // plans: 'date|block' -> text; meta: -> { meets, hour }
+    info: null, classes: {}, reach: null, plans: {}, meta: {}, // plans: 'date|block' -> { text, objective, homework, assess, links }; meta: -> { meets, hour }
     view: 'week', block: null, start: null, preview: false, days: [],
     boxes: new Map(), // 'date|block' -> the box on screen ({ set, box }), so "Same for Hour 5" can fill it
     pending: new Set(), // boxes with typing not saved yet
+    undo: null, // { label, run }: the last removal, so it can be put back
     failed: new Set() // boxes whose last save failed
   };
 
@@ -67,21 +70,43 @@
     return out;
   }
   const meetsOn = (d, b) => meetingOn(dayInfo(S.info.calendar, d)).list.find((x) => x.block === b) || null;
+  // ---- a plan's parts: what the class is doing, a goal, homework, a quiz/test flag, up to three links
+  const blank = () => ({ text: '', objective: '', homework: '', assess: '', links: [] });
+  const clean = (x) => ({
+    text: String((x && x.text) || '').trim(), objective: String((x && x.objective) || '').trim(), homework: String((x && x.homework) || '').trim(),
+    assess: x && (x.assess === 'quiz' || x.assess === 'test') ? x.assess : '',
+    links: ((x && x.links) || []).filter((l) => l && String(l.url || '').trim()).slice(0, 3).map((l) => ({ url: String(l.url).trim(), label: String(l.label || '').trim() }))
+  });
+  const isBlank = (x) => { const c = clean(x); return !c.text && !c.objective && !c.homework && !c.assess && !c.links.length; };
+  const same = (x, y) => JSON.stringify(clean(x)) === JSON.stringify(clean(y));
+  const ASSESS = { quiz: 'Quiz', test: 'Test' };
+  // the first line of a plan, as the calendar title shows it
+  const headline = (x) => (x.objective || x.text || x.homework || '').split('\n')[0];
+  const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
   // ---- saving
-  async function savePlan(d, b, text) {
-    const res = await api('PUT', '/api/plans', { block: b, date: d, text });
-    if (text.trim()) { S.plans[key(d, b)] = text.trim(); S.meta[key(d, b)] = metaOf(res); } else { delete S.plans[key(d, b)]; delete S.meta[key(d, b)]; }
+  function remember(d, b, plan, res) {
+    const k = key(d, b);
+    if (isBlank(plan)) { delete S.plans[k]; delete S.meta[k]; } else { S.plans[k] = clean(plan); S.meta[k] = metaOf(res); }
+  }
+  async function savePlan(d, b, plan) {
+    const res = await api('PUT', '/api/plans', { block: b, date: d, ...clean(plan) });
+    remember(d, b, plan, res);
     // a new plan can be "the last class" for later empty boxes: offer "Copy from last class" there now
     for (const x of S.boxes.values()) if (x.actions) x.actions();
+  }
+  // Many at once (copy a week or a day, move): all saved or none. items: [{ date, block, plan }]
+  async function savePlans(items) {
+    const res = await api('POST', '/api/plans/bulk', { plans: items.map((i) => ({ block: i.block, date: i.date, ...clean(i.plan) })) });
+    items.forEach((i, n) => remember(i.date, i.block, i.plan, res.plans[n]));
   }
   // what the server says about a plan's day: { meets, hour } (when it says; older servers don't)
   const metaOf = (x) => (x && Object.prototype.hasOwnProperty.call(x, 'meets') ? { meets: x.meets !== false, hour: x.hour == null ? null : x.hour } : null);
   // the latest plan for this class before `d` (for "Copy from last class")
   function lastPlan(d, b) {
     let best = null;
-    for (const [k, text] of Object.entries(S.plans)) {
+    for (const [k, plan] of Object.entries(S.plans)) {
       const [date, block] = k.split('|');
-      if (block === b && date < d && (!best || date > best.date)) best = { date, text };
+      if (block === b && date < d && (!best || date > best.date)) best = { date, plan };
     }
     return best;
   }
@@ -104,81 +129,164 @@
     fill(el, h('strong', null, `${planned} of ${shown.length}`), ` ${what} · `, save,
       lost ? [' · ', h('span', { class: 'bad' }, `${plural(lost, 'plan', 'plans')} students won't see (the calendar changed; see below)`)] : null);
   }
+  const flushAll = () => Promise.all([...S.boxes.values()].map((x) => x.flush && x.flush()));
 
-  // A box that saves itself a moment after you stop typing (and when you leave it), with the save
-  // state and quick actions under it. In Student view: what students see instead.
+  // A plan for one class on one day. The big box is what the class is doing; "Goal, homework, quiz,
+  // links" opens the rest. It saves itself a moment after you stop typing (and when you leave it), with
+  // the save state and quick actions under it. In Student view: what students see instead.
   function planBox(d, b, label) {
     const k = key(d, b);
     if (S.preview) { S.boxes.set(k, { set: null, box: null }); return studentView(d, b); }
-    const box = h('textarea', { rows: '3', maxlength: '600', 'aria-label': `${label}: plan for ${fmtLongDay(d)}`, placeholder: "What's the class doing?", title: 'For example: Quiz on chapter 3, then start Unit 4' });
-    box.value = S.plans[k] || '';
-    const state = h('span', { class: 'plan-state small muted', 'aria-live': 'polite' }, box.value ? 'Saved' : '');
-    let timer = null, saved = box.value;
+    const init = S.plans[k] || blank();
+    const aria = `${label}: `;
+    const box = h('textarea', { rows: '3', maxlength: '600', 'aria-label': `${aria}plan for ${fmtLongDay(d)}`, placeholder: "What's the class doing?", title: 'For example: Quiz on chapter 3, then start Unit 4' });
+    const goal = h('input', { type: 'text', maxlength: '200', 'aria-label': `${aria}goal`, placeholder: 'Goal: what students should know or finish' });
+    const hw = h('input', { type: 'text', maxlength: '300', 'aria-label': `${aria}homework`, placeholder: 'Homework (leave empty for none)' });
+    const assess = h('select', { 'aria-label': `${aria}quiz or test` }, h('option', { value: '' }, 'No quiz or test'), h('option', { value: 'quiz' }, 'Quiz today'), h('option', { value: 'test' }, 'Test today'));
+    const rows = [0, 1, 2].map((i) => ({
+      url: h('input', { type: 'url', maxlength: '300', inputmode: 'url', 'aria-label': `${aria}link ${i + 1} address`, placeholder: 'Link for students: https://…' }),
+      name: h('input', { type: 'text', maxlength: '40', 'aria-label': `${aria}link ${i + 1} name`, placeholder: 'Name (optional)' })
+    }));
+    let shown = 1;
+    const addLink = h('button', { class: 'linklike small', type: 'button', onclick: () => { shown = Math.min(3, shown + 1); layout(); rows[shown - 1].url.focus(); } }, '+ Another link');
+    const more = h('div', { class: 'plan-more' },
+      h('label', { class: 'small' }, 'Goal', goal), h('label', { class: 'small' }, 'Homework', hw), h('label', { class: 'small' }, 'Quiz or test', assess),
+      h('div', { class: 'plan-links' }, h('span', { class: 'small' }, 'Links (https only; students tap them)'),
+        rows.map((r) => h('div', { class: 'plan-link-row' }, r.url, r.name)), addLink),
+      h('p', { class: 'small muted' }, 'Links only, no file uploads. Students will see them. No student names or grades.'));
+    const chips = h('span', { class: 'plan-chips small' });
+    let open = false;
+    const toggle = h('button', { class: 'linklike small', type: 'button', 'aria-expanded': 'false', onclick: () => { open = !open; layout(); } });
+    function layout() {
+      const cur = read();
+      shown = Math.max(shown, 1, cur.links.length);
+      rows.forEach((r, i) => { r.url.parentElement.hidden = i >= shown; });
+      addLink.hidden = shown >= 3;
+      more.hidden = !open;
+      toggle.setAttribute('aria-expanded', String(open));
+      toggle.textContent = open ? 'Hide goal, homework, quiz, links' : '+ Goal, homework, quiz, links';
+      const bits = [cur.assess ? ASSESS[cur.assess] : null, cur.objective ? 'Goal' : null, cur.homework ? 'Homework' : null, cur.links.length ? plural(cur.links.length, 'link', 'links') : null].filter(Boolean);
+      chips.textContent = open || !bits.length ? '' : bits.join(' · ');
+    }
+    const read = () => clean({ text: box.value, objective: goal.value, homework: hw.value, assess: assess.value, links: rows.map((r) => ({ url: r.url.value, label: r.name.value })) });
+    function write(plan) {
+      const p = clean(plan);
+      box.value = p.text; goal.value = p.objective; hw.value = p.homework; assess.value = p.assess;
+      rows.forEach((r, i) => { r.url.value = p.links[i] ? p.links[i].url : ''; r.name.value = p.links[i] ? p.links[i].label : ''; });
+      if (p.objective || p.homework || p.assess || p.links.length) open = true;
+      shown = Math.max(1, p.links.length);
+      layout();
+    }
+    write(init);
+
+    const state = h('span', { class: 'plan-state small muted', 'aria-live': 'polite' }, isBlank(init) ? '' : 'Saved');
+    let timer = null, saved = clean(init), saving = null;
     const save = async () => {
       clearTimeout(timer);
-      const text = box.value;
-      if (text === saved) { S.pending.delete(k); status(); return; }
+      if (saving) await saving.catch(() => {});
+      const cur = read();
+      if (same(cur, saved)) { S.pending.delete(k); status(); return; }
+      const before = saved;
       state.textContent = 'Saving…';
       status();
-      try {
-        await savePlan(d, b, text);
-        saved = text;
-        S.pending.delete(k); S.failed.delete(k);
-        state.textContent = text.trim() ? 'Saved ✓' : 'Removed';
-      } catch (e) {
-        S.failed.add(k);
-        fill(state, h('span', { class: 'bad' }, `Not saved: ${e.message} `), h('button', { class: 'linklike', type: 'button', onclick: save }, 'Try again'));
-      }
+      saving = (async () => {
+        try {
+          await savePlan(d, b, cur);
+          saved = cur;
+          S.pending.delete(k); S.failed.delete(k);
+          if (isBlank(cur)) fill(state, 'Removed ', isBlank(before) ? null : h('button', { class: 'linklike', type: 'button', onclick: () => set(before) }, 'Undo'));
+          else state.textContent = 'Saved ✓';
+        } catch (e) {
+          S.failed.add(k);
+          fill(state, h('span', { class: 'bad' }, `Not saved: ${e.message} `), h('button', { class: 'linklike', type: 'button', onclick: save }, 'Try again'));
+        }
+      })();
+      await saving;
+      saving = null;
       actions();
       status();
     };
-    const set = (text) => { box.value = text; S.pending.add(k); actions(); return save(); };
+    const set = (plan) => { write(plan); S.pending.add(k); actions(); return save(); };
     const copyBtn = h('button', {
       class: 'linklike small', type: 'button',
-      onclick: () => { const p = lastPlan(d, b); if (p) set(p.text); else toast('No earlier plan for this class yet'); }
+      onclick: () => { const p = lastPlan(d, b); if (p) set(p.plan); else toast('No earlier plan for this class yet'); }
     }, 'Copy from last class');
     const sameBtns = twins(d, b).map((x) => h('button', {
       class: 'linklike small', type: 'button', title: `Put this plan on Hour ${x.hour} too`,
       onclick: async (e) => {
-        const text = box.value;
+        const plan = read();
         const other = S.boxes.get(key(d, x.block));
         await busy(e.currentTarget, async () => {
-          if (other && other.set) await other.set(text); else await savePlan(d, x.block, text);
+          if (other && other.set) await other.set(plan); else await savePlan(d, x.block, plan);
           toast(`Hour ${x.hour} has the same plan`);
         });
       }
     }, `Same for Hour ${x.hour}`));
-    // what makes sense right now: copy into an empty box; share a filled one
+    // later days (in what's on screen) this class meets and has no plan yet
+    const later = () => S.days.filter((x) => x > d && meetsOn(x, b) && !S.plans[key(x, b)]);
+    const laterBtn = h('button', {
+      class: 'linklike small', type: 'button', title: 'Put this plan on the days after this one where this class has no plan yet, to edit there',
+      onclick: (e) => busy(e.currentTarget, async () => {
+        await save(); await flushAll();
+        const days = later();
+        await savePlans(days.map((x) => ({ date: x, block: b, plan: read() })));
+        toast(`Copied to ${plural(days.length, 'day', 'days')}`);
+        render();
+      })
+    });
+    const moveInput = h('input', { type: 'date', class: 'plan-move', 'aria-label': `Move this plan to another day`, hidden: true, min: today(), onchange: (e) => {
+      const to = e.currentTarget.value;
+      if (!to || to === d) return;
+      busy(e.currentTarget, async () => {
+        await save(); await flushAll();
+        if (S.plans[key(to, b)] && !confirm(`${S.classes[b].name} already has a plan on ${fmtLongDay(to)}. Replace it?`)) return;
+        const plan = read();
+        await savePlans([{ date: to, block: b, plan }, { date: d, block: b, plan: blank() }]);
+        toast(`Moved to ${fmtShortDay(to)}`);
+        render();
+      });
+    } });
+    const moveBtn = h('button', { class: 'linklike small', type: 'button', onclick: () => { moveInput.hidden = !moveInput.hidden; if (!moveInput.hidden) { if (moveInput.showPicker) { try { moveInput.showPicker(); } catch { /* needs a tap */ } } moveInput.focus(); } } }, 'Move to another day');
+    const clearBtn = h('button', { class: 'linklike small', type: 'button', onclick: () => set(blank()) }, 'Clear');
+    // what makes sense right now: copy into an empty box; share, move or clear a filled one
     function actions() {
-      const empty = !box.value.trim();
+      const empty = isBlank(read());
       copyBtn.hidden = !empty || !lastPlan(d, b);
       for (const btn of sameBtns) btn.hidden = empty;
+      const n = later().length;
+      laterBtn.hidden = empty || !n;
+      laterBtn.textContent = `Copy to ${plural(n, 'later day', 'later days')}`;
+      moveBtn.hidden = empty; if (empty) moveInput.hidden = true;
+      clearBtn.hidden = empty;
     }
-    box.addEventListener('input', () => { state.textContent = ''; S.pending.add(k); actions(); status(); clearTimeout(timer); timer = setTimeout(save, 800); });
-    box.addEventListener('blur', save);
+    const onInput = () => { state.textContent = ''; S.pending.add(k); layout(); actions(); status(); clearTimeout(timer); timer = setTimeout(save, 800); };
+    const wrap = h('div', { class: 'plan-box' }, box, h('div', { class: 'plan-more-bar' }, toggle, chips), more);
+    wrap.addEventListener('input', onInput);
+    wrap.addEventListener('change', onInput);
+    wrap.addEventListener('focusout', (e) => { if (!wrap.contains(e.relatedTarget)) save(); });
     actions();
-    S.boxes.set(k, { set, box, actions });
-    return [box, h('div', { class: 'plan-foot' }, state, h('span', { class: 'plan-actions' }, copyBtn, sameBtns))];
+    S.boxes.set(k, { set, box, actions, flush: save });
+    return [wrap, h('div', { class: 'plan-foot' }, state, h('span', { class: 'plan-actions' }, copyBtn, sameBtns, laterBtn, moveBtn, clearBtn)), moveInput];
   }
 
-  // Exactly what students get for this class on this day: the "In class:" line under the class on their
+  // Exactly what students get for this class on this day: the "In class:" lines under the class on their
   // Today page (under the name they typed for it), and the entry on their calendar.
   function studentView(d, b) {
-    const text = S.plans[key(d, b)];
+    const plan = S.plans[key(d, b)];
     const r = S.reach && S.reach.classes[b];
     const who = !r ? null : r.students ? `${plural(r.students, 'student sees', 'students see')} this.` : 'No students see this yet.';
-    if (!text) return h('div', { class: 'plan-preview empty small muted' }, 'No plan: students just see the class, with nothing under it.');
+    if (!plan) return h('div', { class: 'plan-preview empty small muted' }, 'No plan: students just see the class, with nothing under it.');
     const c = S.classes[b], bi = binfo(b), meta = S.meta[key(d, b)];
     if (meta && !meta.meets) return h('div', { class: 'plan-preview empty small' }, h('strong', null, "Students won't see this: "), 'the class doesn\'t meet that day.');
     // the calendar entry's title, as the server writes it (src/plans.js calendarItems)
-    const first = Array.from(text.split('\n')[0]);
+    const first = Array.from(headline(plan));
     const line = first.length > 80 ? `${first.slice(0, 79).join('').trim()}…` : first.join('');
-    const calTitle = `Plan · ${c.name}${meta && Number.isInteger(meta.hour) ? `, Hour ${meta.hour}` : ''}: ${line}`;
+    const calTitle = `Plan · ${c.name}${meta && Number.isInteger(meta.hour) ? `, Hour ${meta.hour}` : ''}: ${plan.assess ? `${ASSESS[plan.assess]}${first.length ? ' · ' : ''}` : ''}${line}`;
     return h('div', { class: 'plan-preview' },
       h('div', { class: 'pv-today' },
         h('div', null, colorDot(bi.color), h('strong', null, c.name)),
         h('div', { class: 'small muted' }, [bi.label, S.reach && S.reach.lastName].filter(Boolean).join(' · ')),
-        h('div', { class: 'plan-line' }, h('strong', null, 'In class: '), text)),
+        h('div', { class: 'plan-line' }, h('strong', null, 'In class: '), planParts(plan))),
       h('div', { class: 'small muted pv-cal' }, 'Calendar: ', h('span', { class: 'pv-cal-title' }, calTitle)),
       who ? h('div', { class: 'small muted' }, who) : null);
   }
@@ -305,19 +413,19 @@
     return null;
   }
   function unseenNote(d, di, b) {
-    const text = S.plans[key(d, b)];
+    const plan = S.plans[key(d, b)];
     const next = nextFree(d, b);
     return h('div', { class: 'plan-unseen small' },
       h('p', null, h('strong', null, `Students won't see your ${S.classes[b].name} plan for ${fmtShortDay(d)}: `),
-        di.schoolDay ? "the class doesn't meet that day (the school calendar changed)." : `there's no school${di.label ? ` (${di.label})` : ''}.`, ` "${text.split('\n')[0].slice(0, 60)}"`),
+        di.schoolDay ? "the class doesn't meet that day (the school calendar changed)." : `there's no school${di.label ? ` (${di.label})` : ''}.`, ` "${headline(plan).slice(0, 60)}"`),
       h('span', { class: 'plan-actions' },
         next ? h('button', {
           class: 'linklike small', type: 'button', title: `Move it to ${fmtLongDay(next)}`,
-          onclick: (e) => busy(e.currentTarget, async () => { await savePlan(next, b, text); await savePlan(d, b, ''); toast(`Moved to ${fmtShortDay(next)}`); render(); })
+          onclick: (e) => busy(e.currentTarget, async () => { await savePlans([{ date: next, block: b, plan }, { date: d, block: b, plan: blank() }]); toast(`Moved to ${fmtShortDay(next)}`); render(); })
         }, `Move to next class (${fmtShortDay(next)})`) : null,
         h('button', {
           class: 'linklike small', type: 'button',
-          onclick: (e) => busy(e.currentTarget, async () => { await savePlan(d, b, ''); toast('Plan removed'); render(); })
+          onclick: (e) => busy(e.currentTarget, async () => { await savePlan(d, b, blank()); toast('Plan removed'); render(); })
         }, 'Remove it')));
   }
   const unseen = (d, di) => unseenBlocks(d, di).map((b) => unseenNote(d, di, b));
@@ -355,21 +463,61 @@
     for (const { key: b } of plannable()) {
       const was = before.filter((d) => meetsOn(d, b)), will = now.filter((d) => meetsOn(d, b));
       will.forEach((d, i) => {
-        const text = was[i] && S.plans[key(was[i], b)];
+        const plan = was[i] && S.plans[key(was[i], b)];
         const box = S.boxes.get(key(d, b));
-        if (text && box && box.box && !box.box.value.trim()) out.push({ d, b, text, set: box.set });
+        if (plan && box && box.box && !S.plans[key(d, b)] && isBlank({ text: box.box.value })) out.push({ date: d, block: b, plan });
       });
     }
     return out;
   }
   async function copyLastWeek(e) {
+    await flushAll();
     const copies = lastWeekCopies();
     if (!copies.length) { toast("Nothing to copy: last week has no plans for this week's empty boxes"); return; }
     if (!confirm(`Copy ${plural(copies.length, 'plan', 'plans')} from the week of ${short(addDays(S.start, -7))} into this week's empty boxes, class by class? Plans you've already written here stay as they are.`)) return;
     await busy(e.currentTarget, async () => {
-      for (const c of copies) await c.set(c.text);
+      for (let i = 0; i < copies.length; i += 50) await savePlans(copies.slice(i, i + 50));
       toast(`Copied ${plural(copies.length, 'plan', 'plans')} from last week`);
+      render();
     });
+  }
+
+  // ---- print: the week as one table, class by day (what's on screen is for typing, this is for the desk)
+  function printWeek() {
+    const days = weekdays(S.start, 1);
+    const mine = plannable();
+    const cell = (d, b) => {
+      const at = meetsOn(d, b.key);
+      if (!at) return h('td', { class: 'pp-off' }, '–');
+      const plan = S.plans[key(d, b.key)];
+      return h('td', null, h('div', { class: 'small' }, hourName(at.hour)), plan ? planParts(plan, true) : h('span', { class: 'muted' }, ''));
+    };
+    fill($('print-area'),
+      h('h1', null, `Lesson plans: week of ${short(days[0])}`),
+      h('p', { class: 'small' }, `${me.name || 'Teacher'} · printed ${fmtShortDay(today())} · MHS Today`),
+      h('table', { class: 'print-grid' },
+        h('thead', null, h('tr', null, h('th', null, 'Class'), days.map((d) => { const di = dayInfo(S.info.calendar, d); return h('th', null, fmtShortDay(d), h('div', { class: 'small' }, di.schoolDay ? (di.dayLetter ? `Day ${di.dayLetter}` : '') : (di.label || 'No school'))); }))),
+        h('tbody', null, mine.map((b) => h('tr', null, h('th', null, S.classes[b.key].name, h('div', { class: 'small' }, b.label)), days.map((d) => cell(d, b)))))));
+    window.print();
+  }
+
+  // ---- first time: one screen that says what this page does
+  const INTRO_KEY = 'mhs-plan-intro';
+  function intro() {
+    let seen = false;
+    try { seen = localStorage.getItem(INTRO_KEY) === '1'; } catch { /* storage blocked */ }
+    const el = $('plan-intro');
+    if (!el) return;
+    const planned = Object.keys(S.plans).length;
+    el.hidden = seen || planned > 0 || S.preview;
+    if (el.hidden || el.childElementCount) return;
+    fill(el, h('h2', null, 'Plan your week in a minute'),
+      h('ol', { class: 'plan-steps' },
+        h('li', null, h('strong', null, 'Pick a day, type what the class is doing.'), ' Each class is listed on the days it meets, with its time. It saves as you type.'),
+        h('li', null, h('strong', null, 'Add more if you want:'), ' a goal, homework, a quiz or test flag, and links (no file uploads). Students see a Quiz tag on Today.'),
+        h('li', null, h('strong', null, 'Save time:'), ' copy from the last class, the same plan for your other section, the rest of the week, or last week. Moved a day? Use "Move to another day".'),
+        h('li', null, h('strong', null, 'Check what students see:'), ' "Student view" shows it exactly, and the badge on each class says how many students get it.')),
+      h('button', { class: 'btn small', type: 'button', onclick: () => { try { localStorage.setItem(INTRO_KEY, '1'); } catch { /* storage blocked */ } el.hidden = true; } }, 'Got it'));
   }
 
   function render() {
@@ -393,6 +541,7 @@
     $('preview-btn').setAttribute('aria-pressed', String(S.preview));
     $('preview-btn').textContent = S.preview ? 'Back to editing' : 'Student view';
     $('copy-week').hidden = S.view !== 'week' || S.preview;
+    $('print-btn').hidden = S.preview;
     $('preview-note').hidden = !S.preview;
     $('plan-head').hidden = none; $('plan-tools').hidden = none;
     document.querySelector('.plan-tabs').hidden = none;
@@ -413,6 +562,7 @@
     }
     if (S.view === 'class' && !S.block) { fill($('plans'), h('p', { class: 'muted' }, 'All your classes are prep or duty periods.')); status(); return; }
     fill($('plans'), S.view === 'class' ? renderClass(days) : renderWeek(days));
+    intro();
     status();
   }
 
@@ -422,7 +572,7 @@
     const list = await api('GET', `/api/plans?from=${addDays(S.start, -28)}&to=${end}`);
     S.plans = {};
     S.meta = {};
-    for (const x of list) { S.plans[key(x.date, x.block)] = x.text; S.meta[key(x.date, x.block)] = metaOf(x); }
+    for (const x of list) { S.plans[key(x.date, x.block)] = clean(x); S.meta[key(x.date, x.block)] = metaOf(x); }
     render();
   }
   function go(start, jump) {
@@ -447,6 +597,7 @@
     S.preview = !S.preview; render();
   });
   $('copy-week').addEventListener('click', copyLastWeek);
+  $('print-btn').addEventListener('click', async () => { await flushAll(); printWeek(); });
   window.addEventListener('beforeunload', (e) => { if (S.pending.size) { e.preventDefault(); e.returnValue = ''; } });
 
   try {
