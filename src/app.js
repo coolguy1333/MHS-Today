@@ -1280,14 +1280,18 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // "About" an account: something it did, or an admin's action on that person.
   const USER_TARGETED = /^(PUT|DELETE) \/api\/admin\/users\/:id(\/photo)?$|^archived account deleted$/;
   let auditPrunedOn = null;
+  let auditPruning = null; // the tidy-up in progress, so close() can wait for it
   function pruneAudit() {
     if (!config.auditKeepDeletedDays) return Promise.resolve(0);
     auditPrunedOn = today();
-    return auditLog.prune({
+    const run = auditLog.prune({
       before: Date.now() - config.auditKeepDeletedDays * 86400e3,
       gone: (id) => !hasOwn(state.users, id),
       about: (e) => (USER_TARGETED.test(e.action) && e.target && typeof e.target.id === 'string' ? e.target.id : null)
     }).then((n) => { if (n) log(`Audit log: removed ${n} entries about deleted accounts older than ${config.auditKeepDeletedDays} days`); return n; });
+    const tracked = run.catch(() => {}).finally(() => { if (auditPruning === tracked) auditPruning = null; });
+    auditPruning = tracked;
+    return run;
   }
   function maintain() {
     const now = Date.now();
@@ -1331,7 +1335,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       if (reminderTimer) clearInterval(reminderTimer);
       const force = setTimeout(() => server.closeAllConnections(), 3000);
       force.unref();
-      server.close(() => { clearTimeout(force); saveSeen(); db.close(); auditLog.close(); visits.close(); resolve(); }); // also fires if it was never listening
+      server.close(() => { // also fires if it was never listening
+        clearTimeout(force);
+        // Let a running audit tidy-up finish (at most 5 s) before its files are closed.
+        const wait = new Promise((ok) => { const t = setTimeout(ok, 5000); t.unref(); (auditPruning || Promise.resolve()).then(ok); });
+        wait.then(() => { saveSeen(); db.close(); auditLog.close(); visits.close(); resolve(); });
+      });
       server.closeIdleConnections();
     });
   }
