@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.6.0](https://github.com/coolguy1333/MHS-Today/compare/v2.5.0...v2.6.0) (2026-12-05)
+
+
+### Features
+
+* **plans:** delete a lesson with undo, and document lesson start date ([8a2f716](https://github.com/coolguy1333/MHS-Today/commit/8a2f716ef7539ed3feda010daa5c2c5e4634e4c6))
+* **plans:** delete a lesson, docs, Days and One class checks ([245a196](https://github.com/coolguy1333/MHS-Today/commit/245a196b94c7620cfa0ecd6559bf88d8652df85f))
+
+
+### Bug Fixes
+
+* **plans:** keep skip notes out of templates and student views ([d519a42](https://github.com/coolguy1333/MHS-Today/commit/d519a425b2dd60f5d59230d84414f10db5c8e901))
+* **plans:** show empty lessons in the list and left-align narrow Days links ([8edb60a](https://github.com/coolguy1333/MHS-Today/commit/8edb60aeadcc17b3f6736e2edf8289a28e36cb00))
+
 ## [2.5.0](https://github.com/coolguy1333/MHS-Today/compare/v2.4.0...v2.5.0) (2026-12-05)
 
 
