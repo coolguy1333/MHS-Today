@@ -1,5 +1,15 @@
 # Changelog
 
+## [2.6.1](https://github.com/coolguy1333/MHS-Today/compare/v2.6.0...v2.6.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* handle audit tidy-up write errors and let shutdown wait for it ([d8b3e3e](https://github.com/coolguy1333/MHS-Today/commit/d8b3e3ed589f6681910f647cdefcbd82fe3ded1f))
+* handle audit tidy-up write errors and let shutdown wait for it ([a9a4134](https://github.com/coolguy1333/MHS-Today/commit/a9a413476f5352fa0d03608dd463e23f6ca6a337))
+* only an owner can change an owner's role or profile ([f91be5a](https://github.com/coolguy1333/MHS-Today/commit/f91be5a051ab80cdc622377b556c46e05706757a))
+* only an owner can change an owner's role or profile ([e986bb5](https://github.com/coolguy1333/MHS-Today/commit/e986bb54a387fd4131044b228ebb4984a9570b56))
+
 ## [2.6.0](https://github.com/coolguy1333/MHS-Today/compare/v2.5.0...v2.6.0) (2026-12-05)
 
 
