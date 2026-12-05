@@ -124,3 +124,16 @@ test('audit filters: kind of action, who did it, and dates', async () => {
   assert.deepEqual(await list(`to=${cal.addDays(today, -1)}`), [], 'nothing before today');
   assert.deepEqual(await list(`from=${cal.addDays(today, 1)}`), [], 'nothing after today');
 });
+
+test('audit prune: the data folder vanishing mid-prune is handled, not an uncaught stream error', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-gone-'));
+  const a = openAudit(dir);
+  a.record('POST /api/x', { actor: { id: 'gone', name: 'Old', email: 'o@x' } });
+  a.close();
+  // prune() opens its files asynchronously, so removing the folder now makes both opens fail
+  // (as when tests or a shutdown delete the folder while the daily tidy-up runs).
+  const run = a.prune({ before: Date.now() + 1000, gone: () => true });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(await run, 0);
+  await new Promise((r) => setTimeout(r, 50)); // give a stray 'error' event time to surface
+});
