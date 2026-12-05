@@ -38,7 +38,7 @@ async function setup(ctx) {
     }
     return out;
   };
-  const course = await t.post('/api/plans/courses', { name: 'AP US', blocks: ['red', 'blue', 'green'] });
+  const course = await t.post('/api/plans/courses', { name: 'AP US', blocks: ['red', 'blue', 'green'], start });
   assert.equal(course.status, 200);
   const plans = async () => (await t.get(`/api/plans?from=${start}&to=${cal.addDays(start, 100)}`)).data;
   const at = async (block, date) => (await plans()).find((p) => p.block === block && p.date === date);
@@ -60,44 +60,11 @@ test('courses: two or more of your own classes, none in two courses; delete keep
   assert.deepEqual([left.text, left.lesson], ['Causes of the war', null], 'the plan stays, no longer a lesson');
 });
 
-test('lessons: one shared lesson across sections; the next class day of any section gets the next lesson', async () => {
-  const ctx = await startApp({ mock });
-  const { t, days, at, course } = await setup(ctx);
-  const [r1, r2] = days('red', 2), [b1, b2] = days('blue', 2), [g1] = days('green', 1);
-  assert.notEqual(r1, b1, 'sections meet on different days');
-  await t.put('/api/plans', { block: 'red', date: r1, text: 'Causes of the war', objective: 'Name three causes', homework: 'Read ch. 1', assess: 'quiz', links: [{ url: 'https://example.com/ch1' }], lesson: 1 });
-  // blue's first day: the next lesson is 1, with the content already there
-  const next = (await t.get(`/api/plans/lessons/next?block=blue&date=${b1}`)).data;
-  assert.deepEqual([next.course, next.n, next.lesson.objective], [course.id, 1, 'Name three causes']);
-  const taken = await t.put('/api/plans', { block: 'blue', date: b1, text: '', lesson: 1 });
-  assert.equal(taken.status, 200);
-  assert.deepEqual([taken.data.text, taken.data.objective, taken.data.homework, taken.data.assess, taken.data.links.length, taken.data.lesson], ['Causes of the war', 'Name three causes', 'Read ch. 1', 'quiz', 1, 1]);
-  // green too, then everyone is on lesson 2 next
-  await t.put('/api/plans', { block: 'green', date: g1, text: '', lesson: 1 });
-  assert.equal((await t.get(`/api/plans/lessons/next?block=blue&date=${b2}`)).data.n, 2, "blue counts its own meeting days");
-  assert.equal((await t.get(`/api/plans/lessons/next?block=red&date=${r2}`)).data.n, 2);
-  // editing it in one section changes it in all
-  await t.put('/api/plans', { block: 'red', date: r1, text: 'Causes, revised', objective: 'Name four causes', homework: 'Read ch. 1-2', assess: 'test', links: [], agenda: ['Hook', 'Notes'] });
-  for (const [b, d] of [['blue', b1], ['green', g1]]) {
-    const p = await at(b, d);
-    assert.deepEqual([p.text, p.objective, p.homework, p.assess, p.links.length, p.agenda], ['Causes, revised', 'Name four causes', 'Read ch. 1-2', 'test', 0, ['Hook', 'Notes']], b);
-  }
-  // a text-only save from an older page also reaches the others
-  await t.put('/api/plans', { block: 'blue', date: b1, text: 'Old page edit' });
-  assert.equal((await at('green', g1)).text, 'Old page edit');
-  assert.equal((await at('red', r1)).text, 'Old page edit');
-  // lesson 2 only in red: blue's next day is empty until a plan is made
-  await t.put('/api/plans', { block: 'red', date: r2, text: 'The Revolution', lesson: 2 });
-  assert.equal((await at('blue', b2)), undefined);
-  assert.equal((await t.get(`/api/plans/lessons/next?block=blue&date=${b2}`)).data.lesson.text, 'The Revolution');
-});
-
 test('lessons: "only this class" keeps one section\'s own version, marked, and can be put back', async () => {
   const ctx = await startApp({ mock });
   const { t, days, at } = await setup(ctx);
   const [r1] = days('red', 1), [b1] = days('blue', 1);
   await t.put('/api/plans', { block: 'red', date: r1, text: 'Shared', lesson: 1 });
-  await t.put('/api/plans', { block: 'blue', date: b1, text: '', lesson: 1 });
   const mine = await t.put('/api/plans', { block: 'blue', date: b1, text: 'Blue only: lab day', own: true });
   assert.deepEqual([mine.data.own, mine.data.lesson, mine.data.text], [true, 1, 'Blue only: lab day']);
   await t.put('/api/plans', { block: 'red', date: r1, text: 'Shared v2' });
@@ -110,55 +77,103 @@ test('lessons: "only this class" keeps one section\'s own version, marked, and c
   assert.equal((await at('blue', b1)).text, 'Shared v3', 'shared again');
 });
 
-test('lessons: taking another section\'s lesson number keeps your typing only when you say so', async () => {
+test('lessons: linking is enough: write a lesson once and every linked section\'s next meeting day shows it', async () => {
+  const ctx = await startApp({ mock });
+  const { t, days, at, course } = await setup(ctx);
+  const [r1, r2] = days('red', 2), [b1, b2] = days('blue', 2), [g1, g2] = days('green', 1).concat(days('green', 2).slice(1));
+  assert.notEqual(r1, b1, 'sections meet on different days');
+  // typing on an empty day of a linked class makes it the next lesson, no numbering by hand
+  const first = await t.put('/api/plans', { block: 'red', date: r1, text: 'Causes of the war', objective: 'Name three causes', homework: 'Read ch. 1', assess: 'quiz', links: [{ url: 'https://example.com/ch1' }] });
+  assert.equal(first.data.lesson, 1);
+  for (const [b, d] of [['blue', b1], ['green', g1]]) {
+    const p = await at(b, d);
+    assert.deepEqual([p.text, p.objective, p.homework, p.assess, p.links.length, p.lesson], ['Causes of the war', 'Name three causes', 'Read ch. 1', 'quiz', 1, 1], `${b} followed by itself`);
+  }
+  assert.equal((await t.get(`/api/plans/lessons/next?block=blue&date=${b2}`)).data.n, 2, 'blue counts its own meeting days');
+  // lesson 2 is written once, in red; blue and green get it on their own second meeting day
+  const second = await t.put('/api/plans', { block: 'red', date: r2, text: 'The Revolution' });
+  assert.equal(second.data.lesson, 2);
+  assert.equal((await at('blue', b2)).text, 'The Revolution');
+  assert.equal((await at('green', g2)).text, 'The Revolution');
+  assert.equal((await at('blue', b2)).lesson, 2);
+  // editing it in one section changes it in all; so does a text-only save from an older page
+  await t.put('/api/plans', { block: 'red', date: r1, text: 'Causes, revised', objective: 'Name four causes', homework: 'Read ch. 1-2', assess: 'test', links: [], agenda: ['Hook', 'Notes'] });
+  for (const [b, d] of [['blue', b1], ['green', g1]]) {
+    const p = await at(b, d);
+    assert.deepEqual([p.text, p.objective, p.homework, p.assess, p.links.length, p.agenda], ['Causes, revised', 'Name four causes', 'Read ch. 1-2', 'test', 0, ['Hook', 'Notes']], b);
+  }
+  await t.put('/api/plans', { block: 'blue', date: b1, text: 'Old page edit' });
+  assert.equal((await at('green', g1)).text, 'Old page edit');
+  assert.equal((await at('red', r1)).text, 'Old page edit');
+  assert.equal((await t.get('/api/plans/courses')).data[0].id, course.id);
+});
+
+test('lessons: "not a lesson" days and days that already have a plan are passed over; an empty lesson keeps its day', async () => {
   const ctx = await startApp({ mock });
   const { t, days, at } = await setup(ctx);
-  const [r1] = days('red', 1), [b1] = days('blue', 1);
-  await t.put('/api/plans', { block: 'red', date: r1, text: 'Shared', lesson: 1 });
-  await t.put('/api/plans', { block: 'blue', date: b1, text: 'Blue wrote this first' });
-  const joined = await t.put('/api/plans', { block: 'blue', date: b1, text: 'Blue wrote this first', lesson: 1 });
-  assert.equal(joined.data.text, 'Shared', 'the shared lesson wins by default');
-  await t.put('/api/plans', { block: 'blue', date: b1, text: 'Blue is the lesson', lesson: 1, useMine: true });
-  assert.equal((await at('red', r1)).text, 'Blue is the lesson', 'with useMine the lesson becomes this plan');
-  assert.equal((await t.put('/api/plans', { block: 'blue', date: days('blue', 2)[1], text: '', lesson: 7 })).status, 400, 'a new lesson needs something in it');
+  const [b1, b2, b3] = days('blue', 3), [r1, r2] = days('red', 2);
+  const plainDay = await t.put('/api/plans', { block: 'blue', date: b1, text: 'Field trip prep', lesson: null });
+  assert.equal(plainDay.data.lesson, null, 'sent as "not a lesson"');
+  await t.put('/api/plans', { block: 'red', date: r1, text: 'Lesson one' });
+  assert.equal(await at('blue', b1).then((p) => p.text), 'Field trip prep', 'the plan already there is kept');
+  assert.equal((await at('blue', b2)).text, 'Lesson one', 'blue\'s lesson 1 is its next free meeting day');
+  assert.equal((await at('blue', b2)).lesson, 1);
+  assert.equal((await t.put('/api/plans', { block: 'blue', date: b1, text: 'Field trip prep', lesson: 1 })).status, 400, 'another day already is Lesson 1');
+  // writing lesson 3 first leaves lesson 2 empty: its day waits for it
+  await t.put('/api/plans', { block: 'red', date: days('red', 3)[2], text: 'Lesson three', lesson: 3 });
+  assert.equal(await at('red', r2), undefined, 'lesson 2 has no content yet');
+  assert.equal(await at('blue', b3), undefined, 'blue keeps lesson 2\'s day free');
+  assert.equal((await at('blue', days('blue', 4)[3])).text, 'Lesson three');
+});
+
+test('lessons: "Only this class", taking a lesson number and unlinked days', async () => {
+  const ctx = await startApp({ mock });
+  const { t, days, at } = await setup(ctx);
+  const [r1] = days('red', 1), [b1, b2] = days('blue', 2);
+  await t.put('/api/plans', { block: 'red', date: r1, text: 'Shared' });
+  assert.equal((await at('blue', b1)).lesson, 1);
+  // a plain plan (not a lesson) can join the next lesson by number, bringing its own typing only with useMine
+  await t.put('/api/plans', { block: 'blue', date: b2, text: 'Blue wrote this', lesson: null });
+  const joined = await t.put('/api/plans', { block: 'blue', date: b2, text: 'Blue wrote this', lesson: 2, useMine: true });
+  assert.equal(joined.data.lesson, 2);
+  assert.equal((await t.get('/api/plans/courses')).data[0].lessons.find((l) => l.n === 2).text, 'Blue wrote this');
+  assert.equal((await t.put('/api/plans', { block: 'blue', date: days('blue', 3)[2], text: '', lesson: 9 })).status, 400, 'a new lesson needs something in it');
   assert.equal((await t.put('/api/plans', { block: 'yellow', date: r1, text: 'x', lesson: 1 })).status, 400, 'Art is not in a course');
   assert.equal((await t.put('/api/plans', { block: 'red', date: r1, text: 'x', lesson: 0 })).status, 400);
 });
 
-test('lessons: skipping a day for one section moves its later days back one lesson', async () => {
+test('lessons: skipping a day for one section moves its later days back one lesson, and fills the freed lesson', async () => {
   const ctx = await startApp({ mock });
   const { t, days, at } = await setup(ctx);
-  const [r1, r2, r3] = days('red', 3), [b1, b2] = days('blue', 2);
-  for (const [i, d] of [r1, r2, r3].entries()) await t.put('/api/plans', { block: 'red', date: d, text: `Lesson ${i + 1}`, lesson: i + 1 });
-  await t.put('/api/plans', { block: 'blue', date: b1, text: '', lesson: 1 });
-  await t.put('/api/plans', { block: 'blue', date: b2, text: '', lesson: 2 });
+  const [r1, r2, r3, r4] = days('red', 4), [b1, b2] = days('blue', 2);
+  for (const [i, d] of [r1, r2, r3].entries()) await t.put('/api/plans', { block: 'red', date: d, text: `Lesson ${i + 1}` });
+  assert.equal((await at('blue', b2)).text, 'Lesson 2');
   const r = await t.post('/api/plans/lessons/skip', { block: 'red', date: r2 });
   assert.equal(r.status, 200);
   const skipped = await at('red', r2);
   assert.deepEqual([skipped.text, skipped.lesson], ['No new lesson today', null]);
   const third = await at('red', r3);
   assert.deepEqual([third.text, third.lesson], ['Lesson 2', 2], 'red picks up where it left off');
+  assert.deepEqual([(await at('red', r4)).text, (await at('red', r4)).lesson], ['Lesson 3', 3], 'and lesson 3 moves to the next free day by itself');
   assert.equal((await at('blue', b2)).text, 'Lesson 2', 'other sections are not touched');
-  assert.equal((await t.get(`/api/plans/lessons/next?block=red&date=${days('red', 4)[3]}`)).data.n, 3);
 });
 
 test('lessons: inserting a lesson renumbers the later ones for every section', async () => {
   const ctx = await startApp({ mock });
   const { t, days, at, course } = await setup(ctx);
-  const [r1, r2, r3] = days('red', 3), [b1, b2] = days('blue', 2);
-  for (const [i, d] of [r1, r2, r3].entries()) await t.put('/api/plans', { block: 'red', date: d, text: `Lesson ${i + 1}`, lesson: i + 1 });
-  await t.put('/api/plans', { block: 'blue', date: b1, text: '', lesson: 1 });
-  await t.put('/api/plans', { block: 'blue', date: b2, text: '', lesson: 2 });
+  const [r1, r2, r3, r4] = days('red', 4), [b1, b2, b3] = days('blue', 3);
+  for (const [i, d] of [r1, r2, r3].entries()) await t.put('/api/plans', { block: 'red', date: d, text: `Lesson ${i + 1}` });
   const ins = await t.post('/api/plans/lessons/insert', { course: course.id, n: 2 });
   assert.equal(ins.status, 200);
   assert.deepEqual(ins.data.lessons.map((l) => [l.n, l.text]), [[1, 'Lesson 1'], [3, 'Lesson 2'], [4, 'Lesson 3']]);
   assert.equal((await at('red', r1)).text, 'Lesson 1');
   assert.equal(await at('red', r2), undefined, 'the new lesson 2 is empty until written');
-  assert.equal((await at('red', r3)).text, 'Lesson 2', 'what was lesson 2 is now on lesson 3\'s day');
+  assert.equal((await at('red', r3)).text, 'Lesson 2');
+  assert.equal((await at('red', r4)).text, 'Lesson 3', 'the last lesson moved on a day');
   assert.equal(await at('blue', b2), undefined);
-  await t.put('/api/plans', { block: 'blue', date: b2, text: 'A new lesson', lesson: 2 });
-  assert.deepEqual((await t.get(`/api/plans/lessons/next?block=red&date=${r2}`)).data.lesson.text, 'A new lesson', 'written once, offered to the other section');
-  assert.equal((await t.put('/api/plans', { block: 'red', date: r2, text: '', lesson: 2 })).data.text, 'A new lesson');
+  assert.equal((await at('blue', b3)).text, 'Lesson 2');
+  await t.put('/api/plans', { block: 'blue', date: b2, text: 'A new lesson' });
+  assert.equal((await at('red', r2)).text, 'A new lesson', 'written once, shown in the other section');
 });
 
 test('lessons: moving a lesson reorders the course', async () => {
@@ -175,11 +190,12 @@ test('lessons: a section without the lesson, other teachers and students are unt
   const ctx = await startApp({ mock });
   const { t, kim, days, start } = await setup(ctx);
   const [r1] = days('red', 1);
-  await t.put('/api/plans', { block: 'red', date: r1, text: 'Plain old plan' });
-  assert.equal((await t.get(`/api/plans?from=${r1}&to=${r1}`)).data[0].lesson, null, 'an old plan has no lesson');
+  await t.put('/api/plans', { block: 'red', date: r1, text: 'Plain old plan', lesson: null });
+  assert.equal((await t.get(`/api/plans?from=${r1}&to=${r1}`)).data[0].lesson, null, 'a plain plan has no lesson');
   await t.put('/api/plans', { block: 'red', date: r1, text: 'Shared lesson', objective: 'A goal', lesson: 1 });
   const seen = (await kim.get(`/api/plans?from=${r1}&to=${r1}`)).data;
   assert.deepEqual(seen.map((p) => p.text), ['Shared lesson'], 'the student in red sees it as before');
+  assert.equal('lesson' in seen[0] || 'own' in seen[0] || 'updated' in seen[0], false, 'students get no lesson bookkeeping');
   const { url } = (await kim.post('/api/me/calendar')).data;
   const ics = await (await ctx.client().raw('GET', new URL(url).pathname, { xhr: false })).text();
   checkIcs(ics);
@@ -191,13 +207,13 @@ test('lessons: a section without the lesson, other teachers and students are unt
 
 test('lessons: courses, lessons and lesson numbers survive backup and restore', async () => {
   const ctx = await startApp({ mock });
-  const { t, boss, days, at } = await setup(ctx);
+  const { t, boss, days, at, start } = await setup(ctx);
   const [r1] = days('red', 1), [b1] = days('blue', 1);
-  await t.put('/api/plans', { block: 'red', date: r1, text: 'Shared', lesson: 1 });
-  await t.put('/api/plans', { block: 'blue', date: b1, text: '', lesson: 1 });
+  await t.put('/api/plans', { block: 'red', date: r1, text: 'Shared' });
   await t.put('/api/plans', { block: 'blue', date: b1, text: 'Blue own', own: true });
   const backup = (await boss.get('/api/admin/backup')).data;
   assert.equal(backup.planCourses.length, 1);
+  assert.equal(backup.planCourses[0].start, start);
   assert.equal(backup.planLessons.length, 1);
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
   const red = await at('red', r1), blue = await at('blue', b1);
