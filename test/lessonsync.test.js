@@ -213,6 +213,36 @@ test('lessons: a failed delete leaves everything as it was', async () => {
   assert.equal((await at('red', r2)).text, 'Lesson 2');
 });
 
+test('lessons: the skip note is not shown to students and is not saved in a week template', async () => {
+  const ctx = await startApp({ mock });
+  const { t, kim, days, at } = await setup(ctx);
+  const [r1, r2] = days('red', 2);
+  await t.put('/api/plans', { block: 'red', date: r1, text: 'Lesson 1' });
+  assert.equal((await t.post('/api/plans/lessons/skip', { block: 'red', date: r2 })).status, 200);
+  assert.equal((await at('red', r2)).text, 'No new lesson today', 'the teacher keeps the note');
+  const mine = (await kim.get(`/api/plans?from=${r1}&to=${cal.addDays(r2, 1)}`)).data;
+  assert.deepEqual(mine.map((p) => p.text), ['Lesson 1'], 'students do not get the skip note');
+  const tpl = await t.post('/api/plans/templates', { name: 'Week', kind: 'week', items: [{ n: 0, className: 'AP US', parts: { text: 'Lesson 1' } }, { n: 1, className: 'AP US', parts: { text: 'No new lesson today' } }] });
+  assert.equal(tpl.status, 200);
+  assert.deepEqual(tpl.data.items.map((i) => i.parts.text), ['Lesson 1']);
+  const only = await t.post('/api/plans/templates', { name: 'Skip', kind: 'week', items: [{ n: 0, className: 'AP US', parts: { text: 'No new lesson today' } }] });
+  assert.equal(only.status, 400);
+  assert.equal((await t.post('/api/plans/templates', { name: 'Skip day', kind: 'day', parts: { text: 'No new lesson today' } })).status, 400);
+});
+
+test('lessons: a copied ordinary plan on a linked class stays ordinary and the lessons pass over its day', async () => {
+  const ctx = await startApp({ mock });
+  const { t, days, at } = await setup(ctx);
+  const [r1, r2, r3] = days('red', 3);
+  await t.put('/api/plans', { block: 'red', date: r1, text: 'Lesson 1' });
+  const bulk = await t.post('/api/plans/bulk', { plans: [{ block: 'red', date: r2, text: 'Copied', lesson: null }] });
+  assert.equal(bulk.status, 200);
+  assert.equal((await at('red', r2)).lesson, null, 'ordinary plan, not a lesson');
+  await t.put('/api/plans', { block: 'red', date: r3, text: 'Lesson 2' });
+  assert.equal((await at('red', r3)).lesson, 2);
+  assert.equal((await at('red', r2)).text, 'Copied');
+});
+
 test('lessons: moving a lesson reorders the course', async () => {
   const ctx = await startApp({ mock });
   const { t, days, at, course } = await setup(ctx);
