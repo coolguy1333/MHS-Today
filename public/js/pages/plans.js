@@ -111,6 +111,7 @@
   async function savePlans(items) {
     const res = await api('POST', '/api/plans/bulk', { plans: items.map((i) => ({ block: i.block, date: i.date, ...clean(i.plan), lesson: null })) }); // copies are ordinary plans, never new lessons
     items.forEach((i, n) => remember(i.date, i.block, i.plan, res.plans[n]));
+    if (items.some((i) => S.courses.some((c) => c.blocks.includes(i.block)))) toast('Heads up: on a linked class a copied plan is an ordinary plan, so its lessons skip that day');
   }
   // what the server says about a plan's day: { meets, hour } (when it says; older servers don't)
   const metaOf = (x) => (x && Object.prototype.hasOwnProperty.call(x, 'meets') ? { meets: x.meets !== false, hour: x.hour == null ? null : x.hour } : null);
@@ -561,7 +562,7 @@
       will.forEach((d, i) => {
         const plan = was[i] && S.plans[key(was[i], b)];
         // lessons of linked classes follow the course by themselves, and "no new lesson" notes are not for copying
-        if (plan && !plan.lesson && plan.text !== 'No new lesson today' && !S.plans[key(d, b)]) out.push({ date: d, block: b, plan: plain(plan) });
+        if (plan && !plan.lesson && plan.text !== SKIP_NOTE && !S.plans[key(d, b)]) out.push({ date: d, block: b, plan: plain(plan) });
       });
     }
     return out;
@@ -703,11 +704,12 @@
       })
     }, 'Save as template')));
   }
+  const SKIP_NOTE = 'No new lesson today'; // what "Skip this day" writes; never copied or saved in a template
   function weekCells() { // the week on screen, class by class: each plan with its number among the class's meetings
     const days = weekdays(S.start, 1), out = [];
     for (const b of plannable()) {
       const same = plannable().filter((x) => norm(S.classes[x.key].name) === norm(S.classes[b.key].name)); // sections of one class
-      days.filter((d) => meetsOn(d, b.key)).forEach((d, n) => { if (S.plans[key(d, b.key)]) out.push({ n, s: same.findIndex((x) => x.key === b.key), b: b.key, d, plan: S.plans[key(d, b.key)] }); });
+      days.filter((d) => meetsOn(d, b.key)).forEach((d, n) => { if (S.plans[key(d, b.key)] && S.plans[key(d, b.key)].text !== SKIP_NOTE) out.push({ n, s: same.findIndex((x) => x.key === b.key), b: b.key, d, plan: S.plans[key(d, b.key)] }); });
     }
     return out;
   }
@@ -742,6 +744,7 @@
     for (const it of t.items) {
       const same = plannable().filter((b) => norm(S.classes[b.key].name) === norm(it.className));
       // an item knows which of several same-named sections it came from; an older one fills them all
+      if (it.parts && it.parts.text === SKIP_NOTE && !it.parts.objective && !it.parts.homework) continue; // old templates may hold a skip note
       const targets = Number.isInteger(it.s) ? [same[it.s]].filter(Boolean) : same;
       for (const b of targets) {
         const d = days.filter((x) => meetsOn(x, b.key))[it.n];
@@ -758,8 +761,12 @@
   }
 
   // ---- lessons for several hours of one course
+  // a lesson with no content yet (just inserted) has no card, so show its place in the numbering
+  const withGaps = (ls) => { const out = []; const top = ls.reduce((m, l) => Math.max(m, l.n), 0); for (let n = 1; n <= top; n++) out.push(ls.find((l) => l.n === n) || { n, gap: true }); return out; };
   function openLessons() {
     const body = h('div', { class: 'plan-courses' });
+    let note = null; // a line shown after the list changes
+    let undone = null; // the lesson just deleted, so Undo can bring it back
     async function paint() {
       S.courses = await api('GET', '/api/plans/courses');
       const free = plannable().filter((b) => b.key !== ADVISORY && !S.courses.some((c) => c.blocks.includes(b.key)));
@@ -771,16 +778,25 @@
       const startIn = h('input', { type: 'date', 'aria-label': 'First lesson on or after', value: today() });
       const first = boxes.find((x) => x.input.checked);
       if (first) nm.value = S.classes[first.b.key].name;
+      const gone = undone; undone = null; const say = note; note = null;
       fill(body,
+        say ? h('p', { class: 'plan-undo', role: 'status' }, say) : null,
+        gone ? h('p', { class: 'plan-undo', role: 'status' }, `Deleted lesson ${gone.n}. `, h('button', { class: 'linklike', type: 'button', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/insert', { course: gone.course, n: gone.n, parts: gone.parts }); toast(`Lesson ${gone.n} is back`); await paint(); await load(); }) }, 'Undo')) : null,
         h('p', { class: 'small muted' }, 'Teach the same course in more than one hour? Link the hours. Then the plans you write in any of them are Lesson 1, 2, 3… in order, and every linked class gets each lesson on its own next class day, by itself. A day that already has its own plan is skipped. You can still change one class on its own day.'),
         S.courses.map((c) => h('div', { class: 'plan-course' },
           h('div', { class: 'plan-course-head' }, h('strong', null, c.name), h('span', { class: 'small muted' }, ` ${c.blocks.map((x) => (S.classes[x] ? binfo(x).label : x)).join(', ')}`),
             h('button', { class: 'linklike small', type: 'button', onclick: (e) => busy(e.currentTarget, async () => { if (!confirm(`Unlink "${c.name}"? Every plan stays as it is, but the classes stop sharing lessons.`)) return; await api('DELETE', `/api/plans/courses/${c.id}`); await paint(); await load(); }) }, 'Unlink')),
-          c.lessons.length ? h('ol', { class: 'plan-lesson-list' }, c.lessons.map((l) => h('li', { value: l.n }, h('span', { class: 'plan-lesson-title' }, l.title || '(empty)'),
+          c.lessons.length ? h('ol', { class: 'plan-lesson-list' }, withGaps(c.lessons).map((l) => h('li', { value: l.n }, h('span', { class: l.gap ? 'plan-lesson-title muted' : 'plan-lesson-title' }, l.gap ? '(empty: write it on any linked class day)' : (l.title || '(empty)')),
             h('span', { class: 'plan-actions' },
               h('button', { class: 'plan-mini', type: 'button', 'aria-label': `Move lesson ${l.n} earlier`, disabled: l.n <= 1, onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/reorder', { course: c.id, from: l.n, to: l.n - 1 }); await paint(); await load(); }) }, '↑'),
               h('button', { class: 'plan-mini', type: 'button', 'aria-label': `Move lesson ${l.n} later`, onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/reorder', { course: c.id, from: l.n, to: l.n + 1 }); await paint(); await load(); }) }, '↓'),
-              h('button', { class: 'linklike small', type: 'button', title: 'Add a new lesson before this one; the later ones move on', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/insert', { course: c.id, n: l.n }); toast(`New lesson ${l.n}: write it on any linked class. The later lessons move one class day on.`); await paint(); await load(); }) }, 'Insert before')))))
+              h('button', { class: 'linklike small', type: 'button', title: 'Add a new lesson before this one; the later ones move on', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/insert', { course: c.id, n: l.n }); note = `New empty lesson ${l.n}: write it on any linked class day. The later lessons move one class day on.`; await paint(); await load(); }) }, 'Insert before'),
+              h('button', { class: 'linklike small', type: 'button', 'aria-label': `Delete lesson ${l.n}`, title: 'Delete this lesson; the later ones move up', onclick: (e) => busy(e.currentTarget, async () => {
+                if (!confirm(`Delete lesson ${l.n}${l.title ? ` ("${l.title}")` : ''} from every linked class? The later lessons move up one, so each class's days show what comes next. You can undo it right after.`)) return;
+                const r = await api('POST', '/api/plans/lessons/delete', { course: c.id, n: l.n });
+                undone = r.removed ? { course: c.id, n: l.n, parts: r.removed } : null;
+                await paint(); await load();
+              }) }, 'Delete')))))
             : h('p', { class: 'small muted' }, 'No lessons yet: open a class day and choose "Make this Lesson 1".'))),
         boxes.length >= 2 ? h('div', { class: 'plan-course-new' }, h('strong', null, 'Link hours of one course'),
           boxes.map((x) => h('label', { class: 'plan-check' }, x.input, ` ${S.classes[x.b.key].name} · ${x.b.label}`)), nm,

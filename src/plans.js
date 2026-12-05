@@ -89,7 +89,10 @@ module.exports = function plans(app) {
     return !isTeacher(user) && approvedTeacher(t) && !t.archived && sameSection(hasOwn(user.classes, p.block) ? user.classes[p.block] : null, t, p.name, counts, p.block) && meeting(p).meets
       && reports.visible('plan', p.id, p.by, user); // hidden from students while reports are reviewed, like anything else
   }
-  const visible = (user, p, counts) => (isTeacher(user) ? p.by === user.id : forStudent(user, p, counts));
+  // "Skip this day" leaves this note for the teacher; it is not a plan, so students (and their feeds) never get it
+  const SKIP_NOTE = 'No new lesson today';
+  const isSkipNote = (p) => !!p && p.text === SKIP_NOTE && !p.objective && !p.homework && !p.assess && !(p.links && p.links.length) && !(p.agenda && p.agenda.length);
+  const visible = (user, p, counts) => (isTeacher(user) ? p.by === user.id : !isSkipNote(p) && forStudent(user, p, counts));
   // `meets` (false: students don't see it) and the hour it meets in that day (null when unknown)
   const view = (p) => {
     const t = getUser(p.by);
@@ -480,9 +483,33 @@ module.exports = function plans(app) {
     if (!Number.isInteger(body.n) || body.n < 1 || body.n > MAX_LESSON) throw bad('Pick a lesson number');
     const cards = state.planLessons.filter((l) => l.course === course.id && l.n >= body.n);
     if (cards.some((l) => l.n + 1 > MAX_LESSON)) throw bad(`A course can have ${MAX_LESSON} lessons`);
-    atomic(user, () => { for (const l of cards) l.n++; refreshAll(user, course); fillCourse(user, course); });
+    // `parts` puts content in the new lesson (how Undo of a delete brings the lesson back)
+    const parts = isPlainObject(body.parts) ? planFields({ objective: '', homework: '', assess: '', links: [], agenda: [], ...body.parts }) : null;
+    atomic(user, () => {
+      for (const l of cards) l.n++;
+      if (parts && !isEmpty(parts)) setCard(course, body.n, parts);
+      refreshAll(user, course); fillCourse(user, course);
+    });
     db.save();
     return courseView(course);
+  });
+  // Delete lesson n for the whole course: later lessons are renumbered (n + 1 becomes n...), each section's
+  // days keep their numbers so they show what comes next, and the last days that have no lesson any more
+  // are cleared. A class's "only this class" version on that day is kept as an ordinary plan.
+  route('POST', '/api/plans/lessons/delete', { auth: 'user' }, ({ user, body }) => {
+    teacherOnly(user);
+    const course = mineCourse(user, body.course);
+    if (!Number.isInteger(body.n) || body.n < 1 || body.n > MAX_LESSON) throw bad('Pick a lesson number');
+    const card = cardOf(course.id, body.n);
+    const removed = card ? partsOf(card) : null;
+    atomic(user, () => {
+      state.planLessons = state.planLessons.filter((l) => l !== card);
+      for (const l of state.planLessons) if (l.course === course.id && l.n > body.n) l.n--;
+      for (const p of state.plans) if (p.by === user.id && p.own && p.lesson === body.n && course.blocks.includes(p.block)) { delete p.lesson; delete p.own; }
+      refreshAll(user, course); fillCourse(user, course);
+    });
+    db.save();
+    return { ...courseView(course), removed };
   });
   // Move lesson `from` to place `to`; the ones between shift by one. Days keep their numbers.
   route('POST', '/api/plans/lessons/reorder', { auth: 'user' }, ({ user, body }) => {
@@ -512,8 +539,8 @@ module.exports = function plans(app) {
     if (typeof body.date !== 'string' || !okDate(body.date, today())) throw bad('Pick a day within the next year');
     const later = atomic(user, () => {
       const cur = findPlan(user.id, block, body.date);
-      if (cur && cur.lesson) { Object.assign(cur, partsOf({ text: 'No new lesson today' }), { updated: Date.now() }); delete cur.lesson; delete cur.own; }
-      else if (!cur) applyPlan(user, block, body.date, { text: 'No new lesson today' });
+      if (cur && cur.lesson) { Object.assign(cur, partsOf({ text: SKIP_NOTE }), { updated: Date.now() }); delete cur.lesson; delete cur.own; }
+      else if (!cur) applyPlan(user, block, body.date, { text: SKIP_NOTE });
       const later = state.plans.filter((p) => p.by === user.id && p.block === block && p.lesson && p.date > body.date).sort((a, b) => a.date.localeCompare(b.date));
       for (const p of later) {
         p.lesson--;
@@ -553,7 +580,7 @@ module.exports = function plans(app) {
     const t = { id: same ? same.id : randomId(), by: user.id, name, kind, updated: Date.now() };
     if (kind === 'day') {
       t.parts = tplParts(body.parts);
-      if (isEmpty(t.parts)) throw bad('That day has nothing in it to save');
+      if (isEmpty(t.parts) || isSkipNote(t.parts)) throw bad('That day has nothing in it to save');
     } else {
       const list = Array.isArray(body.items) ? body.items.slice(0, MAX_TEMPLATE_ITEMS) : [];
       t.items = list.map((i) => {
@@ -561,7 +588,7 @@ module.exports = function plans(app) {
         const n = isPlainObject(i) && Number.isInteger(i.n) && i.n >= 0 && i.n < 10 ? i.n : null;
         const parts = tplParts(isPlainObject(i) ? i.parts : null);
         const sec = isPlainObject(i) && Number.isInteger(i.s) && i.s >= 0 && i.s < 8 ? i.s : null; // which of several same-named sections
-        return className && n !== null && !isEmpty(parts) ? { n, className, ...(sec !== null ? { s: sec } : {}), parts } : null;
+        return className && n !== null && !isEmpty(parts) && !isSkipNote(parts) ? { n, className, ...(sec !== null ? { s: sec } : {}), parts } : null;
       }).filter(Boolean);
       if (!t.items.length) throw bad('That week has no plans in it to save');
     }
