@@ -90,13 +90,13 @@ test('the About page has the teacher guide and says which calendar link to use',
     return m[1].replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/\s+/g, ' ');
   };
   const guide = section('teachers');
-  for (const step of [/pick Teacher/, /checks that every new teacher account is staff/, /Profile → My classes/, /Week grid/, /One class/, /Goal/, /Homework/, /Quiz or test/, /Copy to later days/, /Move to another day/, /Print week/, /template/, /Lesson 5/, /Only this class/, /Skip this day/, /Insert before/, /off right now/,
+  for (const step of [/pick Teacher/, /checks that every new teacher account is staff/, /Profile → My classes/, /Week grid/, /One class/, /Goal/, /Homework/, /Quiz or test/, /Copy to later days/, /Move to another day/, /Print week/, /template/, /Lesson 5/, /Only this class/, /Skip this day/, /Insert before/, /Delete/, /on or after/, /Not a lesson/, /off right now/,
     /Copy from last class/, /Same for Hour/, /Copy last week/, /Student view/, /another color/, /You're approved as a teacher/, /Get set up/, /tell your students/, /Move to next class/, /first name or initial/, /advisory/, /Calendar page shows your lesson plans/, /lists you as the teacher/, /private information/, /how many students see it/, /Today page/, /Groups/]) {
     assert.match(guide, step);
   }
   // the buttons and views the guide names are really on the Lesson plans page
   const plansPage = read('public/plans.html') + read('public/js/pages/plans.js');
-  for (const label of ['>Week<', '>Days<', '>One class<', 'Copy to', 'Move to another day', 'Print week', 'Only this class', 'Skip this day', 'Insert before', 'Lessons for several hours', 'Use or manage templates', 'Add a step', 'Send to Google Calendar', 'Add homework to Google Tasks', 'Post to Classroom', 'Copy from last class', 'Same for Hour', 'Copy last week', 'Student view', 'Move to next class', 'Remove it', "won't see"]) {
+  for (const label of ['>Week<', '>Days<', '>One class<', 'Copy to', 'Move to another day', 'Print week', 'Only this class', 'Skip this day', 'Insert before', 'Delete lesson', 'Not a lesson', 'Lesson 1 is on or after', 'Lessons for several hours', 'Use or manage templates', 'Add a step', 'Send to Google Calendar', 'Add homework to Google Tasks', 'Post to Classroom', 'Copy from last class', 'Same for Hour', 'Copy last week', 'Student view', 'Move to next class', 'Remove it', "won't see"]) {
     assert.ok(plansPage.includes(label), `the plans page still has "${label}"`);
   }
   // and the Today and Calendar wording it quotes

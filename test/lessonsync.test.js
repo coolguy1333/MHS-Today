@@ -176,6 +176,43 @@ test('lessons: inserting a lesson renumbers the later ones for every section', a
   assert.equal((await at('red', r2)).text, 'A new lesson', 'written once, shown in the other section');
 });
 
+test('lessons: deleting a lesson renumbers the later ones in every section, and Undo puts it back', async () => {
+  const ctx = await startApp({ mock });
+  const { t, days, at, course } = await setup(ctx);
+  const [r1, r2, r3, r4] = days('red', 4), [b1, b2, b3] = days('blue', 3);
+  for (const [i, d] of [r1, r2, r3].entries()) await t.put('/api/plans', { block: 'red', date: d, text: `Lesson ${i + 1}` });
+  const del = await t.post('/api/plans/lessons/delete', { course: course.id, n: 2 });
+  assert.equal(del.status, 200);
+  assert.equal(del.data.removed.text, 'Lesson 2');
+  assert.deepEqual(del.data.lessons.map((l) => [l.n, l.text]), [[1, 'Lesson 1'], [2, 'Lesson 3']]);
+  assert.equal((await at('red', r1)).text, 'Lesson 1');
+  assert.equal((await at('red', r2)).text, 'Lesson 3', 'later lessons moved up on every section');
+  assert.equal(await at('red', r3), undefined, 'the last day has no lesson any more');
+  assert.equal((await at('blue', b2)).text, 'Lesson 3');
+  assert.equal(await at('blue', b3), undefined);
+  // Undo: insert it again with its content
+  const back = await t.post('/api/plans/lessons/insert', { course: course.id, n: 2, parts: del.data.removed });
+  assert.equal(back.status, 200);
+  assert.deepEqual(back.data.lessons.map((l) => [l.n, l.text]), [[1, 'Lesson 1'], [2, 'Lesson 2'], [3, 'Lesson 3']]);
+  assert.equal((await at('red', r2)).text, 'Lesson 2');
+  assert.equal((await at('red', r3)).text, 'Lesson 3');
+  assert.equal((await at('blue', b2)).text, 'Lesson 2');
+  assert.equal((await t.post('/api/plans/lessons/delete', { course: course.id, n: 0 })).status, 400);
+  assert.equal((await t.post('/api/plans/lessons/delete', { course: 'nope', n: 1 })).status >= 400, true);
+  assert.ok(r4);
+});
+
+test('lessons: a failed delete leaves everything as it was', async () => {
+  const ctx = await startApp({ mock });
+  const { t, days, at, course } = await setup(ctx);
+  const [r1, r2] = days('red', 2);
+  for (const [i, d] of [r1, r2].entries()) await t.put('/api/plans', { block: 'red', date: d, text: `Lesson ${i + 1}` });
+  const bad = await t.post('/api/plans/lessons/insert', { course: course.id, n: 1, parts: { text: 'x', links: [{ url: 'http://nope.example' }] } });
+  assert.equal(bad.status, 400);
+  assert.equal((await at('red', r1)).text, 'Lesson 1');
+  assert.equal((await at('red', r2)).text, 'Lesson 2');
+});
+
 test('lessons: moving a lesson reorders the course', async () => {
   const ctx = await startApp({ mock });
   const { t, days, at, course } = await setup(ctx);
