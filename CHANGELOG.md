@@ -1,5 +1,18 @@
 # Changelog
 
+## [2.5.0](https://github.com/coolguy1333/MHS-Today/compare/v2.4.0...v2.5.0) (2026-12-05)
+
+
+### Features
+
+* linked sections follow lessons automatically ([d1033fe](https://github.com/coolguy1333/MHS-Today/commit/d1033feea8677f1dd51bed99b290a6ee330f6187))
+
+
+### Bug Fixes
+
+* planner templates, copy week and automatic lesson sync ([c075a3f](https://github.com/coolguy1333/MHS-Today/commit/c075a3f516fd6f3826f20f6ee8c9e99be598b034))
+* week templates per section, copy week from the grid, automatic lesson sync in the pop-up ([f7fe3f3](https://github.com/coolguy1333/MHS-Today/commit/f7fe3f3ae54f9a8cb498f1c04b315e59e039accc))
+
 ## [2.4.0](https://github.com/coolguy1333/MHS-Today/compare/v2.3.0...v2.4.0) (2026-12-04)
 
 
