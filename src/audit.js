@@ -122,6 +122,9 @@ function openAudit(dataDir, log = () => {}) {
     let removed = 0;
     try {
       const out = fs.createWriteStream(tmp, { mode: 0o600 });
+      // Without a listener a write error (disk full, folder gone at shutdown) is an uncaught exception.
+      let outError = null;
+      out.on('error', (e) => { outError = outError || e; });
       const lines = readline.createInterface({ input: fs.createReadStream(file, { encoding: 'utf8' }), crlfDelay: Infinity });
       for await (const line of lines) {
         if (!line.trim()) continue;
@@ -135,9 +138,12 @@ function openAudit(dataDir, log = () => {}) {
           }
         } catch { /* a damaged line stays as it is */ }
         if (drop) { removed++; continue; }
-        if (!out.write(line + '\n')) await new Promise((ok) => out.once('drain', ok));
+        if (outError) throw outError;
+        if (!out.write(line + '\n')) {
+          await new Promise((ok, no) => { out.once('drain', ok); out.once('error', no); });
+        }
       }
-      await new Promise((ok, no) => out.end((e) => (e ? no(e) : ok())));
+      await new Promise((ok, no) => out.end((e) => (e || outError ? no(e || outError) : ok())));
       if (removed) {
         if (fd !== null) { fs.closeSync(fd); fd = null; }
         fs.renameSync(tmp, file);
