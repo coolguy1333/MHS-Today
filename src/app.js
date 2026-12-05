@@ -850,6 +850,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   route('PUT', '/api/admin/users/:id', { auth: 'admin' }, ({ user, params, body }) => {
     const target = getUser(params.id);
     if (!target) throw new HttpError(404, 'No such user');
+    // Owners (ADMIN_EMAILS) can only be changed by another owner, as with removing one.
+    if (isOwner(target) && !isOwner(user)) throw new HttpError(403, 'Only an owner can change an owner');
     for (const k of ['verified', 'profileLocked', 'admin', 'teacherApproved']) if (body[k] !== undefined && typeof body[k] !== 'boolean') throw bad('Invalid setting');
     if (body.teacherApproved !== undefined) { // a teacher sign-up waiting for approval (or approved by mistake)
       if (target.role !== 'teacher') throw bad('Only teacher accounts need approval');
