@@ -760,6 +760,7 @@
   // ---- lessons for several hours of one course
   function openLessons() {
     const body = h('div', { class: 'plan-courses' });
+    let undone = null; // the lesson just deleted, so Undo can bring it back
     async function paint() {
       S.courses = await api('GET', '/api/plans/courses');
       const free = plannable().filter((b) => b.key !== ADVISORY && !S.courses.some((c) => c.blocks.includes(b.key)));
@@ -771,7 +772,9 @@
       const startIn = h('input', { type: 'date', 'aria-label': 'First lesson on or after', value: today() });
       const first = boxes.find((x) => x.input.checked);
       if (first) nm.value = S.classes[first.b.key].name;
+      const gone = undone; undone = null;
       fill(body,
+        gone ? h('p', { class: 'plan-undo', role: 'status' }, `Deleted lesson ${gone.n}. `, h('button', { class: 'linklike', type: 'button', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/insert', { course: gone.course, n: gone.n, parts: gone.parts }); toast(`Lesson ${gone.n} is back`); await paint(); await load(); }) }, 'Undo')) : null,
         h('p', { class: 'small muted' }, 'Teach the same course in more than one hour? Link the hours. Then the plans you write in any of them are Lesson 1, 2, 3… in order, and every linked class gets each lesson on its own next class day, by itself. A day that already has its own plan is skipped. You can still change one class on its own day.'),
         S.courses.map((c) => h('div', { class: 'plan-course' },
           h('div', { class: 'plan-course-head' }, h('strong', null, c.name), h('span', { class: 'small muted' }, ` ${c.blocks.map((x) => (S.classes[x] ? binfo(x).label : x)).join(', ')}`),
@@ -780,7 +783,13 @@
             h('span', { class: 'plan-actions' },
               h('button', { class: 'plan-mini', type: 'button', 'aria-label': `Move lesson ${l.n} earlier`, disabled: l.n <= 1, onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/reorder', { course: c.id, from: l.n, to: l.n - 1 }); await paint(); await load(); }) }, '↑'),
               h('button', { class: 'plan-mini', type: 'button', 'aria-label': `Move lesson ${l.n} later`, onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/reorder', { course: c.id, from: l.n, to: l.n + 1 }); await paint(); await load(); }) }, '↓'),
-              h('button', { class: 'linklike small', type: 'button', title: 'Add a new lesson before this one; the later ones move on', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/insert', { course: c.id, n: l.n }); toast(`New lesson ${l.n}: write it on any linked class. The later lessons move one class day on.`); await paint(); await load(); }) }, 'Insert before')))))
+              h('button', { class: 'linklike small', type: 'button', title: 'Add a new lesson before this one; the later ones move on', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/insert', { course: c.id, n: l.n }); toast(`New lesson ${l.n}: write it on any linked class. The later lessons move one class day on.`); await paint(); await load(); }) }, 'Insert before'),
+              h('button', { class: 'linklike small', type: 'button', 'aria-label': `Delete lesson ${l.n}`, title: 'Delete this lesson; the later ones move up', onclick: (e) => busy(e.currentTarget, async () => {
+                if (!confirm(`Delete lesson ${l.n}${l.title ? ` ("${l.title}")` : ''} from every linked class? The later lessons move up one, so each class's days show what comes next. You can undo it right after.`)) return;
+                const r = await api('POST', '/api/plans/lessons/delete', { course: c.id, n: l.n });
+                undone = r.removed ? { course: c.id, n: l.n, parts: r.removed } : null;
+                await paint(); await load();
+              }) }, 'Delete')))))
             : h('p', { class: 'small muted' }, 'No lessons yet: open a class day and choose "Make this Lesson 1".'))),
         boxes.length >= 2 ? h('div', { class: 'plan-course-new' }, h('strong', null, 'Link hours of one course'),
           boxes.map((x) => h('label', { class: 'plan-check' }, x.input, ` ${S.classes[x.b.key].name} · ${x.b.label}`)), nm,

@@ -480,9 +480,33 @@ module.exports = function plans(app) {
     if (!Number.isInteger(body.n) || body.n < 1 || body.n > MAX_LESSON) throw bad('Pick a lesson number');
     const cards = state.planLessons.filter((l) => l.course === course.id && l.n >= body.n);
     if (cards.some((l) => l.n + 1 > MAX_LESSON)) throw bad(`A course can have ${MAX_LESSON} lessons`);
-    atomic(user, () => { for (const l of cards) l.n++; refreshAll(user, course); fillCourse(user, course); });
+    // `parts` puts content in the new lesson (how Undo of a delete brings the lesson back)
+    const parts = isPlainObject(body.parts) ? planFields({ objective: '', homework: '', assess: '', links: [], agenda: [], ...body.parts }) : null;
+    atomic(user, () => {
+      for (const l of cards) l.n++;
+      if (parts && !isEmpty(parts)) setCard(course, body.n, parts);
+      refreshAll(user, course); fillCourse(user, course);
+    });
     db.save();
     return courseView(course);
+  });
+  // Delete lesson n for the whole course: later lessons are renumbered (n + 1 becomes n...), each section's
+  // days keep their numbers so they show what comes next, and the last days that have no lesson any more
+  // are cleared. A class's "only this class" version on that day is kept as an ordinary plan.
+  route('POST', '/api/plans/lessons/delete', { auth: 'user' }, ({ user, body }) => {
+    teacherOnly(user);
+    const course = mineCourse(user, body.course);
+    if (!Number.isInteger(body.n) || body.n < 1 || body.n > MAX_LESSON) throw bad('Pick a lesson number');
+    const card = cardOf(course.id, body.n);
+    const removed = card ? partsOf(card) : null;
+    atomic(user, () => {
+      state.planLessons = state.planLessons.filter((l) => l !== card);
+      for (const l of state.planLessons) if (l.course === course.id && l.n > body.n) l.n--;
+      for (const p of state.plans) if (p.by === user.id && p.own && p.lesson === body.n && course.blocks.includes(p.block)) { delete p.lesson; delete p.own; }
+      refreshAll(user, course); fillCourse(user, course);
+    });
+    db.save();
+    return { ...courseView(course), removed };
   });
   // Move lesson `from` to place `to`; the ones between shift by one. Days keep their numbers.
   route('POST', '/api/plans/lessons/reorder', { auth: 'user' }, ({ user, body }) => {
