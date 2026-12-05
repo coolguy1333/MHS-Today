@@ -40,7 +40,16 @@ test('admins: an admin can promote and demote people; owners and yourself are pr
 
   // a promoted admin can promote others, but can't touch owners or their own role
   assert.equal((await kim.put(`/api/admin/users/${leeId}`, { admin: true })).status, 200);
-  assert.equal((await kim.put(`/api/admin/users/${bossId}`, { admin: false })).status, 400);
+  assert.equal((await kim.put(`/api/admin/users/${bossId}`, { admin: false })).status, 403);
+  // ...nor change an owner's role or profile
+  const bossBefore = (await boss.me());
+  assert.equal((await kim.put(`/api/admin/users/${bossId}`, { role: 'teacher' })).status, 403);
+  assert.equal((await kim.put(`/api/admin/users/${bossId}`, { reset: true })).status, 403);
+  assert.equal((await kim.put(`/api/admin/users/${bossId}`, { bio: 'hacked', profileLocked: true })).status, 403);
+  const bossAfter = (await boss.me());
+  assert.deepEqual([bossAfter.role, bossAfter.bio, bossAfter.name], [bossBefore.role, bossBefore.bio, bossBefore.name]);
+  // an owner can still edit themselves (another owner's profile works the same way)
+  assert.equal((await boss.put(`/api/admin/users/${bossId}`, { verified: true })).status, 200);
   assert.equal((await kim.put(`/api/admin/users/${kimId}`, { admin: false })).status, 400);
   assert.equal((await kim.del(`/api/admin/users/${bossId}`)).status, 403);
   assert.equal((await lee.put(`/api/admin/users/${kimId}`, { admin: false })).status, 200);
