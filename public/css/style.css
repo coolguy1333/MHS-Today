@@ -1036,3 +1036,4 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 
 /* link targets on the plans page are at least 24px tall */
 .reach-panel a, .reach-fix a, .plan-help a, #plans a:not(.btn) { display: inline-block; min-height: 24px; line-height: 24px; }
+.plan-toggle, .plan-actions .linklike { text-align: left; }

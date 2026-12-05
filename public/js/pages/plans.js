@@ -758,6 +758,8 @@
   }
 
   // ---- lessons for several hours of one course
+  // a lesson with no content yet (just inserted) has no card, so show its place in the numbering
+  const withGaps = (ls) => { const out = []; const top = ls.reduce((m, l) => Math.max(m, l.n), 0); for (let n = 1; n <= top; n++) out.push(ls.find((l) => l.n === n) || { n, gap: true }); return out; };
   function openLessons() {
     const body = h('div', { class: 'plan-courses' });
     let undone = null; // the lesson just deleted, so Undo can bring it back
@@ -779,7 +781,7 @@
         S.courses.map((c) => h('div', { class: 'plan-course' },
           h('div', { class: 'plan-course-head' }, h('strong', null, c.name), h('span', { class: 'small muted' }, ` ${c.blocks.map((x) => (S.classes[x] ? binfo(x).label : x)).join(', ')}`),
             h('button', { class: 'linklike small', type: 'button', onclick: (e) => busy(e.currentTarget, async () => { if (!confirm(`Unlink "${c.name}"? Every plan stays as it is, but the classes stop sharing lessons.`)) return; await api('DELETE', `/api/plans/courses/${c.id}`); await paint(); await load(); }) }, 'Unlink')),
-          c.lessons.length ? h('ol', { class: 'plan-lesson-list' }, c.lessons.map((l) => h('li', { value: l.n }, h('span', { class: 'plan-lesson-title' }, l.title || '(empty)'),
+          c.lessons.length ? h('ol', { class: 'plan-lesson-list' }, withGaps(c.lessons).map((l) => h('li', { value: l.n }, h('span', { class: l.gap ? 'plan-lesson-title muted' : 'plan-lesson-title' }, l.gap ? '(empty: write it on any linked class day)' : (l.title || '(empty)')),
             h('span', { class: 'plan-actions' },
               h('button', { class: 'plan-mini', type: 'button', 'aria-label': `Move lesson ${l.n} earlier`, disabled: l.n <= 1, onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/reorder', { course: c.id, from: l.n, to: l.n - 1 }); await paint(); await load(); }) }, '↑'),
               h('button', { class: 'plan-mini', type: 'button', 'aria-label': `Move lesson ${l.n} later`, onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/lessons/reorder', { course: c.id, from: l.n, to: l.n + 1 }); await paint(); await load(); }) }, '↓'),
