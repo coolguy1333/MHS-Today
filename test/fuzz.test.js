@@ -117,7 +117,8 @@ test('the health check says so when data stops being saved', async () => {
   assert.deepEqual((await c.get('/api/health')).data, { ok: true, version: require('../package.json').version });
   // the data folder goes away under the app (a full or unmounted disk behaves the same: writes fail)
   const realNow = Date.now;
-  fs.rmSync(ctx.dataDir, { recursive: true, force: true });
+  // The app may still be writing a file into it (ENOTEMPTY), so let rmSync retry.
+  fs.rmSync(ctx.dataDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   fs.writeFileSync(ctx.dataDir, 'not a folder');
   try {
     await c.signIn(mock, { sub: 'h1', email: 'h1@school.test' }); // a change that needs saving
