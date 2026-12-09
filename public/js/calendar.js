@@ -7,9 +7,11 @@
 //   noSchool      { 'YYYY-MM-DD': 'label' }   holidays/breaks (weekends are implicit)
 //   types         { 'YYYY-MM-DD': 'advisory' | 'early_release' | 'daily' }   one-off overrides
 //   weekdayTypes  { '1'..'5': 'advisory' | 'early_release' }   repeating pattern (1 = Monday)
-//   customTypes   { 'x-…': { label, periods: [{ label, start, end, hour, info }], lunches } }
+//   customTypes   { 'x-…': { label, periods: [{ label, start, end, hour, block, info }], lunches } }
 //                 schedules admins make (MukReady…); `types` and `weekdayTypes` can use their keys.
 //                 hour: 1-6 (the color block for the day letter), 'advisory', or null (not a class).
+//                 block: a color ('yellow'…) when the period is for that color whatever the day
+//                 letter (exam days: "Yellow exam"); then hour is null.
 // The letter advances by one on every school day (weekday that is not in noSchool).
 (function (root) {
   'use strict';
@@ -21,6 +23,7 @@
   const CUSTOM_KEY = /^x-[a-z0-9-]{1,24}$/;
   const MAX_CUSTOM = 12, MAX_PERIODS = 16;
   const HOURS = [1, 2, 3, 4, 5, 6, 'advisory'];
+  const COLORS = ['yellow', 'red', 'pink', 'green', 'orange', 'purple', 'silver', 'blue']; // the color blocks (bellSchedule.js BLOCKS)
   const LUNCH_NAMES = ['A', 'B', 'C']; // don't loop forever for absurd dates
   const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const pad = (n, w = 2) => String(n).padStart(w, '0');
@@ -156,6 +159,8 @@
       const name = cleanLabel(p.label).slice(0, 30);
       if (!name || (periods.length && p.start < periods[periods.length - 1].end)) continue;
       const out = { label: name, start: p.start, end: p.end, hour: HOURS.includes(p.hour) ? p.hour : null };
+      // a period for one color whatever the day letter (an exam day's "Yellow exam"): the color wins over an hour
+      if (COLORS.includes(p.block)) { out.block = p.block; out.hour = null; }
       const info = cleanLabel(p.info);
       if (info) out.info = info; // shown where the class would be ("Your track's room is in Infinite Campus")
       periods.push(out);

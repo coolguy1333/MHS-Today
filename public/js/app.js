@@ -377,10 +377,12 @@ const sameClass = (a, b) => MHSBell.sameClass(a, b);
 // Classes are saved per color block; the day letter picks the block for each hour.
 // Advisory (hour 'advisory') is saved as classes.advisory.
 const classAt = (classes, letter, hour) => MHSBell.classAt(classes, letter, hour);
-// What is a friend doing in `hour` on day `letter`? -> { text, muted }
+// What is a friend doing in `hour` on day `letter`? -> { text, muted }. `hour` can be the period
+// itself (a custom day's period can be for a color, whatever the day letter).
 function friendClassText(friend, letter, hour) {
   if (!friend.classes) return { text: 'Schedule hidden', muted: true };
-  const c = classAt(friend.classes, letter, hour);
+  const c = hour && typeof hour === 'object' ? MHSBell.classFor(friend.classes, letter, hour) : classAt(friend.classes, letter, hour);
+  if (hour && typeof hour === 'object') hour = hour.hour;
   if (MHSBell.outOfSchool(c)) return { text: 'Out of school', muted: true };
   if (!c && hour === 'advisory') return { text: 'Advisory', muted: false };
   if (!c) return { text: 'No class set', muted: true };
@@ -416,13 +418,13 @@ function friendNowText(friend, live) {
   if (live.status === 'before-school') return { text: "School hasn't started", muted: true };
   if (live.status === 'after-school') return { text: "School's out", muted: true };
   if (live.status === 'passing') return { text: 'Passing period', muted: true };
-  if (live.cur.period.hour === null) return { text: live.cur.period.label, muted: false }; // not a class (a custom day's assembly…)
+  if (!MHSBell.isClassPeriod(live.cur.period)) return { text: live.cur.period.label, muted: false }; // not a class (a custom day's assembly…)
   if (live.cur.period.hour === MHSBell.LUNCH_HOUR) {
     const lunch = friendLunch(friend, live.day.dayLetter);
     if (MHSBell.atLunch(live.day.scheduleType, lunch, live.now.minutes)) return { text: `At ${lunch} Lunch`, muted: false };
   }
   if (!friend.classes) return { text: 'Shares lunch only', muted: true };
-  return friendClassText(friend, live.day.dayLetter, live.cur.period.hour);
+  return friendClassText(friend, live.day.dayLetter, live.cur.period);
 }
 // One event in a list: when, who can see it, its group, the sign-up list, and delete for organizers.
 // `reload` runs after a change.

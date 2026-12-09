@@ -373,7 +373,11 @@
 
   // ---- custom day schedules (MukReady…): periods with times, each one an hour (its color comes from
   // the day letter), advisory, or not a class; lunch times; pasted from Infinite Campus or typed in
-  const HOUR_CHOICES = [['1', 'Hour 1'], ['2', 'Hour 2'], ['3', 'Hour 3'], ['4', 'Hour 4 (+ lunch)'], ['5', 'Hour 5'], ['6', 'Hour 6'], ['advisory', 'Advisory'], ['', 'Not a class']];
+  // An hour (the day letter picks its color), or a color outright (exam days: "Yellow exam" is Yellow
+  // whatever the day letter), advisory, or not a class.
+  const HOUR_CHOICES = [['1', 'Hour 1'], ['2', 'Hour 2'], ['3', 'Hour 3'], ['4', 'Hour 4 (+ lunch)'], ['5', 'Hour 5'], ['6', 'Hour 6'], ['advisory', 'Advisory'],
+    ...MHSBell.BLOCKS.map((b) => [`b:${b.key}`, `${b.label} classes (any day letter)`]), ['', 'Not a class']];
+  const whatOf = (p) => (p.block ? `b:${p.block}` : String(p.hour == null ? '' : p.hour));
   const { LUNCH_NAMES, LUNCH_HOUR, SCHEDULES, LUNCHES, timeToMinutes, minutesToTime, formatTime } = MHSBell;
   let editing = null; // { key, label, periods, lunches, dates } while the editor is open
   const usesOf = (key) => Object.values(info.calendar.types).filter((t) => t === key).length + Object.values(info.calendar.weekdayTypes).filter((t) => t === key).length;
@@ -425,9 +429,10 @@
     editing.label = form.querySelector('[name=label]').value;
     editing.periods = [...form.querySelectorAll('.period-edit:not(.head)')].map((row) => {
       const what = row.querySelector('[name=hour]').value;
+      const block = what.startsWith('b:') ? what.slice(2) : null;
       return {
         label: row.querySelector('[name=plabel]').value, start: row.querySelector('[name=start]').value, end: row.querySelector('[name=end]').value,
-        hour: what === 'advisory' ? 'advisory' : what ? Number(what) : null, info: what ? '' : row.querySelector('[name=info]').value
+        hour: block ? null : what === 'advisory' ? 'advisory' : what ? Number(what) : null, ...(block ? { block } : {}), info: what ? '' : row.querySelector('[name=info]').value
       };
     });
     for (const l of LUNCH_NAMES) {
@@ -446,8 +451,8 @@
     const rebuild = (fn) => () => { readEditor(); fn(); renderEditor(); };
     const periodRow = (p, i) => {
       const what = h('select', { name: 'hour', 'aria-label': `Period ${i + 1}: what it is` },
-        HOUR_CHOICES.map(([v, label]) => h('option', { value: v, selected: String(p.hour == null ? '' : p.hour) === v }, label)));
-      const infoBox = h('input', { type: 'text', name: 'info', maxlength: '60', value: p.info || '', placeholder: 'Shown instead of a class (optional)', 'aria-label': `Period ${i + 1}: note`, disabled: p.hour != null });
+        HOUR_CHOICES.map(([v, label]) => h('option', { value: v, selected: whatOf(p) === v }, label)));
+      const infoBox = h('input', { type: 'text', name: 'info', maxlength: '60', value: p.info || '', placeholder: 'Shown instead of a class (optional)', 'aria-label': `Period ${i + 1}: note`, disabled: p.hour != null || !!p.block });
       what.addEventListener('change', () => { infoBox.disabled = what.value !== ''; if (what.value === String(LUNCH_HOUR) || hasH4) rebuild(() => {})(); });
       return h('div', { class: 'period-edit' },
         h('input', { type: 'text', name: 'plabel', maxlength: '30', value: p.label, placeholder: 'Name, like Speaker 1', 'aria-label': `Period ${i + 1}: name`, required: true }),
