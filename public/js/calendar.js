@@ -161,6 +161,8 @@
       const out = { label: name, start: p.start, end: p.end, hour: HOURS.includes(p.hour) ? p.hour : null };
       // a period for one color whatever the day letter (an exam day's "Yellow exam"): the color wins over an hour
       if (COLORS.includes(p.block)) { out.block = p.block; out.hour = null; }
+      // lunch happens in this period instead of Hour 4 (one period at most; a class period)
+      if (p.lunch === true && (out.block || out.hour != null) && !periods.some((x) => x.lunch)) out.lunch = true;
       const info = cleanLabel(p.info);
       if (info) out.info = info; // shown where the class would be ("Your track's room is in Infinite Campus")
       periods.push(out);
@@ -173,6 +175,56 @@
       if (t && okTime(t.start) && okTime(t.end) && t.start < t.end) lunches[l] = { start: t.start, end: t.end };
     }
     return { label, periods, lunches };
+  }
+
+  // What's wrong with a custom schedule as typed (admin input), in words an admin can act on; [] when
+  // it's fine. cleanCustomType() drops what it can't use, which is right for old files and backups
+  // but would lose an admin's work without a word, so the server refuses these instead.
+  const fmt12 = (t) => { const [h, m] = t.split(':').map(Number); return `${h % 12 === 0 ? 12 : h % 12}:${pad(m)} ${h < 12 ? 'AM' : 'PM'}`; };
+  function customTypeProblems(src) {
+    const out = [];
+    if (!src || typeof src !== 'object') return ['The schedule is missing.'];
+    if (!cleanLabel(src.label)) out.push('Give the schedule a name.');
+    const list = Array.isArray(src.periods) ? src.periods : [];
+    if (!list.length) out.push('Add at least one period.');
+    if (list.length > MAX_PERIODS) out.push(`A schedule can have up to ${MAX_PERIODS} periods (this one has ${list.length}).`);
+    const named = (p, i) => (p && cleanLabel(p.label)) || `Period ${i + 1}`;
+    const good = [];
+    list.forEach((p, i) => {
+      if (!p || typeof p !== 'object') { out.push(`Period ${i + 1} is missing.`); return; }
+      if (!cleanLabel(p.label)) out.push(`Period ${i + 1} needs a name.`);
+      if (!okTime(p.start) || !okTime(p.end)) out.push(`${named(p, i)} needs a start and an end time.`);
+      else if (p.start >= p.end) out.push(`${named(p, i)}: the end time has to be after the start time.`);
+      else good.push({ p, i });
+    });
+    good.sort((a, b) => (a.p.start < b.p.start ? -1 : a.p.start > b.p.start ? 1 : 0));
+    for (let k = 1; k < good.length; k++) {
+      const a = good[k - 1], b = good[k];
+      if (b.p.start < a.p.end) out.push(`${named(b.p, b.i)} (${fmt12(b.p.start)}) starts before ${named(a.p, a.i)} ends (${fmt12(a.p.end)}).`);
+    }
+    if (list.filter((p) => p && p.lunch === true).length > 1) out.push('Lunch can be in one period only.');
+    const host = list.find((p) => p && p.lunch === true) || list.find((p) => p && p.hour === 4 && !p.block);
+    const ls = src.lunches && typeof src.lunches === 'object' ? src.lunches : {};
+    for (const l of LUNCH_NAMES) {
+      const t = ls[l];
+      if (!t || (!t.start && !t.end)) continue;
+      if (!okTime(t.start) || !okTime(t.end) || t.start >= t.end) out.push(`Check the ${l} Lunch times.`);
+      else if (host && okTime(host.start) && okTime(host.end) && (t.start < host.start || t.end > host.end)) out.push(`${l} Lunch (${fmt12(t.start)} – ${fmt12(t.end)}) has to be inside ${named(host, 0)} (${fmt12(host.start)} – ${fmt12(host.end)}).`);
+    }
+    return out;
+  }
+  // The same for every custom schedule in a calendar an admin is saving (plus the limit on how many).
+  function calendarProblems(input) {
+    const ct = input && typeof input === 'object' && input.customTypes && typeof input.customTypes === 'object' && !Array.isArray(input.customTypes) ? input.customTypes : {};
+    const keys = Object.keys(ct);
+    const out = [];
+    if (keys.length > MAX_CUSTOM) out.push(`There can be up to ${MAX_CUSTOM} custom schedules (there are ${keys.length}). Delete one you no longer use first.`);
+    for (const k of keys) {
+      const name = ct[k] && typeof ct[k] === 'object' && cleanLabel(ct[k].label) ? cleanLabel(ct[k].label) : 'A custom schedule';
+      if (!CUSTOM_KEY.test(k)) { out.push(`${name} can't be saved (its key isn't valid).`); continue; }
+      for (const p of customTypeProblems(ct[k])) out.push(`${name}: ${p}`);
+    }
+    return out;
   }
 
   // Validate + normalise untrusted calendar data (admin input, backup files).
@@ -212,7 +264,7 @@
   }
 
   const api = {
-    LETTERS, TYPES, CUSTOM_KEY, parseDate, formatDate, addDays, emptyCalendar, dayInfo, nextSchoolDay, schoolNow, cleanCalendar
+    LETTERS, TYPES, CUSTOM_KEY, MAX_CUSTOM, MAX_PERIODS, customTypeProblems, calendarProblems, parseDate, formatDate, addDays, emptyCalendar, dayInfo, nextSchoolDay, schoolNow, cleanCalendar
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MHSCalendar = api;

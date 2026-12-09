@@ -81,7 +81,7 @@
     const out = { now, day, title: '', left: null, leftLabel: 'left', next: null, current: null };
     if (!day.schoolDay) { out.title = noSchoolText(day); return out; }
     const cur = getCurrentPeriod(day.scheduleType, now.minutes);
-    const lunch = cur.status === 'in-class' && cur.period.hour === LUNCH_HOUR ? lunchFor(S.classes, day.dayLetter) : null;
+    const lunch = cur.status === 'in-class' && MHSBell.isLunchPeriod(day.scheduleType, cur.period) ? lunchFor(S.classes, day.dayLetter) : null;
     const eating = lunch && atLunch(day.scheduleType, lunch, now.minutes);
     if (eating) Object.assign(out, { title: `${lunch} Lunch`, left: eating.minutesLeft });
     else if (cur.status === 'in-class') Object.assign(out, { title: periodName(day, cur.period), left: cur.minutesLeft });
@@ -114,7 +114,7 @@
         h('span', { class: 'sm-s-time' }, `${fmtTime(p.start)} – ${fmtTime(p.end)}`),
         h('span', { class: 'sm-s-name' }, periodName(st.day, p),
           p.note ? h('small', null, ` · ${p.note.text} until ${fmtTime(p.note.end)}`) : null)),
-      ...(p.hour === LUNCH_HOUR ? lunchRows() : [])]));
+      ...(MHSBell.isLunchPeriod(st.day.scheduleType, p) ? lunchRows() : [])]));
     }
     const mins = Math.floor(st.now.minutes);
     const myLunch = lunchFor(S.classes, st.day.dayLetter);
