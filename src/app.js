@@ -923,6 +923,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return state.links;
   });
   route('PUT', '/api/admin/calendar', { auth: 'admin' }, ({ body }) => {
+    // a custom schedule that can't be used as typed (periods that overlap, a 13th schedule…) is refused
+    // with the reason: cleaning it up silently would save something else than what the admin sees
+    const problems = cal.calendarProblems(body);
+    if (problems.length) throw bad(problems[0]);
     state.calendar = cal.cleanCalendar(body, today());
     db.save();
     return state.calendar;
