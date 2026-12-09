@@ -85,6 +85,7 @@ function planParts(plan, plain) {
   return [
     plan.assess ? h('span', { class: 'badge plan-assess' }, plan.assess === 'test' ? 'Test today' : 'Quiz today') : null,
     plan.assess ? ' ' : null,
+    plan.title ? h('strong', { class: 'plan-title' }, plan.title, plan.text || plan.objective || plan.homework || (plan.agenda || []).length ? ': ' : '') : null,
     plan.objective ? h('div', { class: 'plan-goal' }, h('em', null, 'Goal: '), plan.objective) : null,
     plan.text ? h('span', null, plan.text) : null,
     (plan.agenda || []).length ? h('ol', { class: 'plan-agenda-list' }, plan.agenda.map((x) => h('li', null, x))) : null,
