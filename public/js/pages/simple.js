@@ -70,7 +70,7 @@
     return n >= 60 ? `${Math.floor(n / 60)} h ${n % 60} min` : `${n} min`;
   }
   function periodName(day, p) {
-    const c = classAt(S.classes, day.dayLetter, p.hour);
+    const c = MHSBell.classFor(S.classes, day.dayLetter, p);
     if (MHSBell.outOfSchool(c)) return `${p.label} – out of school`;
     return c && !(p.hour === 'advisory' && c.name === 'Advisory') ? `${p.label} – ${c.name}` : p.label;
   }

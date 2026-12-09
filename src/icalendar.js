@@ -62,9 +62,9 @@ module.exports = function icalendar(app) {
     const info = cal.dayInfo(state.calendar, it.date);
     const p = bell.blockPeriod(info, it.block, state.calendar.customTypes);
     const color = it.block === bell.ADVISORY ? 'Advisory' : bell.blockInfo(it.block).label;
-    const where = p ? (Number.isInteger(p.hour) ? `${color}, Hour ${p.hour} on Day ${info.dayLetter}` : `${color} (${bell.formatTime(p.start)})`)
+    const where = p ? (Number.isInteger(p.hour) ? `${color}, Hour ${p.hour} on Day ${info.dayLetter}` : `${color}${p.block && p.label !== color ? `, ${p.label}` : ''} (${bell.formatTime(p.start)})`)
       : !info.schoolDay ? (info.reason === 'weekend' ? '' : `No school that day${info.label ? ` (${info.label})` : ''}`)
-        : bell.classHoursKnown(info, state.calendar.customTypes, it.block) ? (it.block === bell.ADVISORY ? 'No advisory that day' : `${color} doesn't meet on Day ${info.dayLetter}`) : ''; // else unknown
+        : bell.classHoursKnown(info, state.calendar.customTypes, it.block) ? (it.block === bell.ADVISORY ? 'No advisory that day' : info.dayLetter ? `${color} doesn't meet on Day ${info.dayLetter}` : `${color} doesn't meet that day`) : ''; // else unknown
     return { ...it, ...(p ? { time: p.start, endTime: p.end } : {}), where }; // `where` starts the feed's description
   }
   const itemsFor = (user, opts) => features.flatMap((f) => (f.calendarItems ? f.calendarItems(user, opts) : [])).map(withBlockTime);
