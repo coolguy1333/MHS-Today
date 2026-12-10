@@ -104,6 +104,30 @@ async function scheduleEditorE2e({ browser, mock, step, shots }) {
     await ap.click('#custom-list .list-row:has-text("Late lunch") button:has-text("Edit")');
     assert.deepEqual(await table(), saved.periods.map((p) => `${p.label} ${p.start}-${p.end}`));
     assert.equal(await ap.locator('#custom-editor [name=lunch-in] option:checked').innerText(), 'Hour 5');
+    // an exam day built by hand, like the school's: exams by color, help sessions and an open-campus
+    // lunch as periods that aren't classes (back to back with the exams), and no A/B/C lunches
+    const want = require('../src/examdays').EXAM_DAYS['x-exam-1'];
+    await ap.click('#custom-editor button:has-text("Cancel")');
+    await ap.click('#custom-new');
+    await ap.fill('#custom-editor [name=label]', 'Finals by hand');
+    for (const [i, p] of want.periods.entries()) {
+      await ap.click('#custom-editor button:has-text("+ Add period")');
+      if (i === 0) await ap.uncheck('#custom-editor [name=keep-step]');
+      const row = rows.nth(i);
+      await row.locator('[name=plabel]').fill(p.label);
+      await row.locator('[name=start]').fill(p.start);
+      await row.locator('[name=end]').fill(p.end);
+      await row.locator('[name=hour]').selectOption(p.block ? `b:${p.block}` : '');
+    }
+    assert.deepEqual(await table(), want.periods.map((p) => `${p.label} ${p.start}-${p.end}`));
+    assert.equal(await ap.locator('#custom-editor [name=lunch-in] option:checked').innerText(), 'No lunch on this schedule');
+    assert.equal(await ap.locator('#custom-editor .custom-problems').isHidden(), true, await fixes().catch(() => ''));
+    await ap.click('#custom-editor button[type=submit]');
+    await ap.waitForFunction(() => /Finals by hand/.test(document.querySelector('#custom-list').innerText));
+    const finals = Object.values((await ap.evaluate(() => fetch('/api/calendar').then((r) => r.json()))).calendar.customTypes).find((t) => t.label === 'Finals by hand');
+    assert.deepEqual(finals.periods, want.periods);
+    assert.deepEqual(finals.lunches, {});
+    step('schedule editor: an exam day typed in by hand (exams by color, help sessions, open-campus lunch, no A/B/C lunches) saves exactly');
     // a phone: the editor doesn't run off the side
     await ap.setViewportSize({ width: 360, height: 740 });
     assert.equal(await ap.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

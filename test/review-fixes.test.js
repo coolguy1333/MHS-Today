@@ -112,3 +112,26 @@ test('a custom schedule says so when lunch is put in a period that is not a clas
   ct['x-a'].periods[0].hour = 3;
   assert.ok(!cal.calendarProblems({ customTypes: ct }).some((x) => /Lunch has to be/.test(x)));
 });
+
+test('a teacher\'s link for students: signed in, and only for those who list the teacher', async () => {
+  const { ctx, t, kim, day } = await school();
+  const id = (await t.me()).id;
+  await t.put('/api/plans', { block: 'red', date: day(0), text: 'Read chapter 1' });
+  await t.put('/api/plans', { block: 'red', date: day(1), text: 'teacher notes', private: true });
+  for (const n of [0, 1, 2, 3]) await t.put('/api/plans', { block: 'blue', date: day(n), text: 'Blue only' }); // (blue meets on some of these)
+  assert.equal((await ctx.client().get(`/api/plans/teacher/${id}`)).status, 401, 'signed-out people get nothing');
+  const mine = (await kim.get(`/api/plans/teacher/${id}`)).data;
+  assert.equal(mine.listed, true);
+  assert.deepEqual(mine.classes, [{ block: 'red', name: 'English 10' }]);
+  assert.deepEqual(mine.plans.map((p) => p.text), ['Read chapter 1'], 'her class only, never the private plan');
+  assert.equal('private' in mine.plans[0] || 'locked' in mine.plans[0] || 'lesson' in mine.plans[0], false);
+  const ben = await as(ctx, 31, { given_name: 'Ben' });
+  const other = (await ben.get(`/api/plans/teacher/${id}`)).data;
+  assert.deepEqual([other.listed, other.plans, other.teacher.lastName], [false, [], 'Wienke'], 'not their teacher yet: told how, shown nothing');
+  await ben.put('/api/classes', { blue: { name: 'Eng', teacher: 'Wienke' } });
+  assert.deepEqual([...new Set((await ben.get(`/api/plans/teacher/${id}`)).data.plans.map((p) => p.text))], ['Blue only']);
+  const self = (await t.get(`/api/plans/teacher/${id}`)).data;
+  assert.deepEqual([self.self, [...new Set(self.plans.map((p) => p.text))].sort()], [true, ['Blue only', 'Read chapter 1']]);
+  assert.equal((await kim.get('/api/plans/teacher/nobody')).status, 404);
+  assert.equal((await kim.get(`/api/plans/teacher/${(await kim.me()).id}`)).status, 404, 'a student is not a teacher');
+});
