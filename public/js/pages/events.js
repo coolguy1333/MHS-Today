@@ -3,6 +3,8 @@
 (async function () {
   renderNav('events');
   await requireLogin();
+  $('share-page').hidden = false;
+  $('share-page').addEventListener('click', () => openShare('events'));
   let events = [];
   let info = null;
   let me = null;

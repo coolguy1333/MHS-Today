@@ -553,9 +553,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   const tasks = require('./tasks')(shared);
   feedbackFeature = require('./feedback')(shared);
   photosFeature = require('./photos')(shared);
-  features.push(reports, require('./study')(shared), require('./classevents')(shared), require('./plans')(shared), require('./todos')(shared), tasks, require('./groups')(shared), require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, calendarFeed, require('./integrations')(shared));
+  const plansFeature = require('./plans')(shared), groupsFeature = require('./groups')(shared);
+  features.push(reports, require('./study')(shared), require('./classevents')(shared), plansFeature, require('./todos')(shared), tasks, groupsFeature, require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, calendarFeed, require('./integrations')(shared));
   push = require('./push')(shared);
   features.push(push);
+  features.push(require('./shares')(shared, { plans: plansFeature, groups: groupsFeature, calendarFeed }));
   for (const f of features) if (f.upgrade) f.upgrade();
 
   // What the host checks: fine while the server answers and its data is being saved.

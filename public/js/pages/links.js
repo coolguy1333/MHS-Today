@@ -3,6 +3,8 @@
 (async function () {
   renderNav('links');
   await requireLogin();
+  $('share-page').hidden = false;
+  $('share-page').addEventListener('click', () => openShare('links'));
   const host = (url) => new URL(url).hostname.replace(/^www\./, '');
   const card = (title, url, description) => (url
     ? h('a', { class: 'link-card', href: url, target: '_blank', rel: 'noopener noreferrer' },

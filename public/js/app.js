@@ -679,3 +679,63 @@ function colorDot(color) {
   if (/^#[0-9a-fA-F]{6}$/.test(color || '')) d.style.background = color;
   return d;
 }
+
+// ---- public share links (src/shares.js) ----------------------------------------------
+// A read-only page anyone with the link can open without signing in. `openShare('plans', { block })`
+// shows this person's links of that kind, makes new ones and turns them off.
+const SHARE_WHAT = {
+  plans: 'Your lesson plans, as students see them: this week onward, read-only. Plans you hid from students are never in it.',
+  calendar: 'Your calendar: school days, public events, and your own plans, to-dos and classwork posts. Never other people\'s posts, private events or study sessions.',
+  schedule: 'Your classes by color block with their rooms, on the bell schedule. No teacher names.',
+  group: 'What the group is and its public events. Never its members.',
+  school: 'The school calendar: day letters, days off and each day\'s bell schedule.',
+  events: 'The school\'s public events.',
+  lunch: 'The lunch menu.',
+  links: 'The school\'s links and tools.'
+};
+const SHARE_EXPIRES = [['30', 'for 30 days'], ['7', 'for a week'], ['180', 'for 6 months'], ['365', 'for a year'], ['never', 'until I turn it off']];
+function shareRow(l, reload) {
+  const box = h('input', { type: 'text', readonly: true, value: l.url, class: 'share-url', 'aria-label': `Public link: ${l.title}` });
+  box.addEventListener('focus', () => box.select());
+  return h('div', { class: 'share-row' },
+    h('div', { class: 'share-meta' }, h('strong', null, l.title),
+      h('span', { class: 'small muted' }, ` · ${l.expires ? `works until ${fmtShortDay(new Date(l.expires).toISOString().slice(0, 10))}` : 'no end date'} · opened ${l.views === 1 ? 'once' : `${l.views} times`}`)),
+    h('div', { class: 'share-acts' }, box,
+      h('button', { class: 'btn small', type: 'button', onclick: () => copyText(l.url) }, 'Copy'),
+      h('a', { class: 'btn small secondary', href: l.url, target: '_blank', rel: 'noopener' }, 'Open'),
+      h('button', { class: 'btn small danger', type: 'button', 'aria-label': `Turn off the link: ${l.title}`, onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', `/api/shares/${l.id}`); toast('Link turned off'); reload(); }) }, 'Turn off')));
+}
+function openShare(kind, opts = {}) {
+  const dlg = h('dialog', { class: 'dialog share-dialog', 'aria-labelledby': 'share-title' });
+  const list = h('div', { class: 'share-list', 'aria-live': 'polite' });
+  const how = h('select', { id: 'share-expires', 'aria-label': 'How long the link works' }, SHARE_EXPIRES.map(([v, t]) => h('option', { value: v }, t)));
+  // lesson plans: every class or one of them
+  const which = kind === 'plans' && opts.classes ? h('select', { id: 'share-block', 'aria-label': 'Which classes' }, h('option', { value: '' }, 'All my classes'),
+    opts.classes.map(([k, name]) => h('option', { value: k, selected: k === opts.block }, name))) : null;
+  const make = h('button', { class: 'btn', type: 'button', id: 'share-make' }, 'Make a link');
+  const form = h('div', { class: 'share-new' }, which, h('label', { class: 'small', for: 'share-expires' }, 'It works'), how, make);
+  const note = h('p', { class: 'notice', hidden: true });
+  async function reload() {
+    const r = await api('GET', '/api/shares');
+    const mine = r.links.filter((l) => l.kind === kind && (kind !== 'group' || l.group === opts.group));
+    fill(list, mine.length ? mine.map((l) => shareRow(l, reload)) : h('p', { class: 'small muted' }, 'No link yet.'));
+    form.hidden = !r.allowed;
+    note.hidden = r.allowed;
+    note.textContent = r.mode === 'off' ? 'Public links are turned off for this school.' : 'Public links are for teachers at this school.';
+  }
+  make.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+    const l = await api('POST', '/api/shares', { kind, expires: how.value, ...(which && which.value ? { block: which.value } : {}), ...(opts.group ? { group: opts.group } : {}) });
+    await reload();
+    copyText(l.url);
+  }));
+  add(dlg, h('div', { class: 'dialog-head' }, h('h2', { id: 'share-title' }, 'Share a public link'),
+    h('button', { class: 'linklike', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, '×')),
+  h('p', null, 'Anyone with the link can open it without signing in. It is read-only, and you can turn it off at any time.'),
+  h('p', { class: 'small muted' }, SHARE_WHAT[kind]), list, note, form);
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  reload().catch(showError);
+  return dlg;
+}
+const shareButton = (kind, opts, text) => h('button', { class: 'btn small secondary share-btn', type: 'button', onclick: () => openShare(kind, typeof opts === 'function' ? opts() : opts) }, text || 'Share');

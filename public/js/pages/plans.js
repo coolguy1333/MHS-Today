@@ -1323,6 +1323,7 @@
   inMenu('menu-dense', () => { D.dense = !D.dense; saveDisplay(); render(); });
   inMenu('menu-student', () => { if (!S.preview && S.pending.size) { toast('Wait a moment: a plan is still saving'); return; } S.preview = !S.preview; render(); });
   inMenu('menu-trash', (e) => busy(e.currentTarget, openTrash));
+  inMenu('menu-share', () => openShare('plans', { classes: plannable().map((b) => [b.key, S.classes[b.key].name + (norm(S.classes[b.key].name) === norm(b.label) ? '' : ` (${b.label})`)]), block: S.view === 'class' ? S.block : null }));
   $('plan-search').addEventListener('submit', (e) => { e.preventDefault(); const q = $('plan-q').value.trim(); if (q.length < 3) { toast('Type at least 3 letters to search', 'error'); return; } busy(e.submitter, () => search(q)); });
   inMenu('menu-print', async () => { await flushAll(); printWeek(); });
   inMenu('menu-savetpl', saveWeekTemplate);

@@ -39,6 +39,7 @@
         g.approved ? null : [' · ', h('span', { class: 'badge vis' }, 'Waiting for an admin to approve it')]),
       g.description ? h('p', null, g.description) : null,
       g.advisor ? h('p', { class: 'small' }, h('strong', null, 'Advisor: '), g.advisor) : null,
+      g.canManage && g.approved && (g.myRole === 'leader' || g.myRole === 'advisor') ? h('p', null, shareButton('group', { group: g.id }, 'Share a public page')) : null,
       g.links.length ? h('ul', { class: 'menu-items' }, g.links.map((l) => h('li', null, h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer' }, l.title)))) : null,
       h('div', { class: 'row' }, action,
         me.admin && !g.approved ? h('button', {
