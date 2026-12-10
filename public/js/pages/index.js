@@ -95,7 +95,7 @@
       isTeacher(S.me) ? [' ', h('a', { class: 'small', href: `plans.html?date=${m.viewDate}` }, 'Edit')] : [' ', reportButton('plan', { id: plan.id }, `${plan.teacher}'s lesson plan`)]);
   }
   function classCell(p, cls, m, hasAny) {
-    if (p.hour === null) return p.info ? h('span', { class: 'muted small' }, p.info) : null; // not a class (a custom day's assembly…)
+    if (!MHSBell.isClassPeriod(p)) return p.info ? h('span', { class: 'muted small' }, p.info) : null; // not a class (a custom day's assembly…)
     if (p.hour === 'advisory') {
       if (!cls) return h('span', { class: 'muted' }, 'Advisory', S.me ? [' · ', h('a', { class: 'small', href: 'schedule.html#advisory' }, 'Add your advisory')] : null);
       const buddies = S.friends.filter((f) => f.classes && sameClass(f.classes.advisory, cls)).map((f) => f.name);
@@ -106,7 +106,7 @@
         planLine('advisory', m) // the advisory teacher's plan for it
       ];
     }
-    const block = blockInfo(blockFor(m.view.dayLetter, p.hour));
+    const block = blockInfo(MHSBell.periodBlock(p, m.view.dayLetter)); // the hour's color for the day letter, or the color the period names (exam days)
     if (MHSBell.outOfSchool(cls)) return [h('div', null, colorDot(block.color), h('strong', null, 'Out of school')), h('div', { class: 'small muted' }, `${block.label} · ${cls.name}`)];
     if (cls) {
       const buddies = S.friends.filter((f) => f.classes && sameClass(f.classes[block.key], cls)).map((f) => f.name);
@@ -143,7 +143,7 @@
     }
     const schedule = SCHEDULES[m.view.scheduleType] || SCHEDULES.daily;
     schedule.periods.forEach((p, i) => {
-      const cls = classAt(S.classes, m.view.dayLetter, p.hour);
+      const cls = MHSBell.classFor(S.classes, m.view.dayLetter, p);
       add(body, h('tr', { class: 'period-row', dataset: { hour: String(p.hour), index: String(i) } },
         h('th', { scope: 'row' }, p.label),
         h('td', { class: 'time small muted' }, `${formatTime(p.start)} – ${formatTime(p.end)}`,
@@ -229,7 +229,7 @@
     const cur = getCurrentPeriod(v.scheduleType, m.now.minutes);
     const nameFor = (p) => {
       if (!p) return null;
-      const c = classAt(S.classes, v.dayLetter, p.hour);
+      const c = MHSBell.classFor(S.classes, v.dayLetter, p);
       if (MHSBell.outOfSchool(c)) return `out of school (${c.name})`;
       if (p.hour === 'advisory' && c) return c.name === 'Advisory' ? (c.room ? `Rm ${c.room}` : null) : c.name + (c.room ? ` (Rm ${c.room})` : '');
       return c ? c.name + (c.room ? ` (Rm ${c.room})` : '') : null;
@@ -240,13 +240,13 @@
     const eating = lunch && atLunch(v.scheduleType, lunch, m.now.minutes);
     // Early Release / Late Arrival: out of school, back for the next real class
     const periods = (SCHEDULES[v.scheduleType] || SCHEDULES.daily).periods;
-    const off = (p) => MHSBell.outOfSchool(classAt(S.classes, v.dayLetter, p.hour));
+    const off = (p) => MHSBell.outOfSchool(MHSBell.classFor(S.classes, v.dayLetter, p));
     const backFor = (from) => periods.slice(from).find((p) => !off(p)) || null;
     const offNow = cur.status === 'in-class' && off(cur.period);
     const lateStart = cur.status === 'before-school' && off(cur.next) ? backFor(periods.indexOf(cur.next)) : null;
     if (offNow) {
       const back = backFor(periods.indexOf(cur.period) + 1);
-      title = `Out of school (${classAt(S.classes, v.dayLetter, cur.period.hour).name})`;
+      title = `Out of school (${MHSBell.classFor(S.classes, v.dayLetter, cur.period).name})`;
       detail = back ? `Back for ${periodText(back)} at ${formatTime(back.start)}` : 'Nothing else today';
     } else if (lateStart) {
       const mins = MHSBell.timeToMinutes(lateStart.start) - m.now.minutes;
