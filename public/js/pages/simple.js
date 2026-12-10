@@ -103,19 +103,31 @@
     const key = JSON.stringify([st.now.date, st.day.scheduleType, st.day.dayLetter, S.classes, opts.h24]);
     if (key !== S.scheduleKey) {
       S.scheduleKey = key;
+      // Lunch gets its own row, with its own times, right after the hour it happens in: your lunch
+      // when it's known (signed in, set on My classes), else all three.
       const lunch = lunchFor(S.classes, st.day.dayLetter);
-      const lt = lunch ? lunchTimes(st.day.scheduleType, lunch) : null;
-      fill(list, (SCHEDULES[st.day.scheduleType] || SCHEDULES.daily).periods.map((p) => h('li', { dataset: { start: p.start, end: p.end } },
+      const lunchRows = () => (lunch ? [lunch] : MHSBell.LUNCH_NAMES).map((l) => [l, lunchTimes(st.day.scheduleType, l)]).filter(([, t]) => t)
+        .map(([l, t]) => h('li', { class: 'sm-lunch', dataset: { start: t.start, end: t.end, lunch: l } },
+          h('span', { class: 'sm-s-time' }, `${fmtTime(t.start)} – ${fmtTime(t.end)}`),
+          h('span', { class: 'sm-s-name' }, `${l} Lunch`, lunch ? null : h('small', null, ' · if it\'s yours'))));
+      fill(list, (SCHEDULES[st.day.scheduleType] || SCHEDULES.daily).periods.flatMap((p) => [h('li', { dataset: { start: p.start, end: p.end } },
         h('span', { class: 'sm-s-time' }, `${fmtTime(p.start)} – ${fmtTime(p.end)}`),
         h('span', { class: 'sm-s-name' }, periodName(st.day, p),
-          p.hour === LUNCH_HOUR && lt ? h('small', null, ` · ${lunch} Lunch ${fmtTime(lt.start)}`) : null,
-          p.note ? h('small', null, ` · ${p.note.text} until ${fmtTime(p.note.end)}`) : null))));
+          p.note ? h('small', null, ` · ${p.note.text} until ${fmtTime(p.note.end)}`) : null)),
+      ...(p.hour === LUNCH_HOUR ? lunchRows() : [])]));
     }
     const mins = Math.floor(st.now.minutes);
+    const myLunch = lunchFor(S.classes, st.day.dayLetter);
+    const eating = !!myLunch && !!atLunch(st.day.scheduleType, myLunch, st.now.minutes);
     for (const li of list.children) {
-      const end = MHSBell.timeToMinutes(li.dataset.end);
-      li.classList.toggle('now', !!st.current && li.dataset.start === st.current.start);
-      li.classList.toggle('done', mins >= end);
+      const start = MHSBell.timeToMinutes(li.dataset.start), end = MHSBell.timeToMinutes(li.dataset.end);
+      if (li.dataset.lunch) { // a lunch row: lit while you're at that lunch; done once it's over
+        li.classList.toggle('now', eating && li.dataset.lunch === myLunch);
+        li.classList.toggle('done', mins >= end);
+        continue;
+      }
+      li.classList.toggle('now', !eating && !!st.current && li.dataset.start === st.current.start);
+      li.classList.toggle('done', mins >= end && start < end);
     }
   }
 
