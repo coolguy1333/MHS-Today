@@ -35,6 +35,8 @@
     boxes: new Map(), // 'date|block' -> the box on screen ({ set, box }), so "Same for Hour 5" can fill it
     pending: new Set(), // boxes with typing not saved yet
     undo: null, // { label, run }: the last removal, so it can be put back
+    srvUndo: null, // what the last bump, clear or drag did (the server can take it back), for the Undo line
+    drag: null, phoneDay: null, focusKey: null, monthOff: new Set(), // the box being dragged; the day a phone shows; a box to point at after a search; classes hidden in Month
     failed: new Set() // boxes whose last save failed
   };
 
@@ -45,7 +47,7 @@
   // a prep or duty period: nothing for students to see, so no plan box
   const free = (name) => /\b(prep|planning|plan period|duty|office hours?)\b/i.test(name || '');
   const plannable = () => [...BLOCKS, ADV].filter((b) => S.classes[b.key] && !free(S.classes[b.key].name));
-  const weeks = () => (S.view === 'class' ? 4 : 1);
+  const weeks = () => (S.view === 'class' ? 4 : S.view === 'month' ? 5 : 1);
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const weekdays = (start, n) => Array.from({ length: n * 7 }, (_, i) => addDays(start, i)).filter((d) => { const wd = utcDate(d).getUTCDay(); return wd > 0 && wd < 6; });
   const short = (d) => fmtShortDay(d).replace(/^\w+, /, '');
@@ -80,8 +82,9 @@
   }
   const meetsOn = (d, b) => meetingOn(dayInfo(S.info.calendar, d)).list.find((x) => x.block === b) || null;
   // ---- a plan's parts: what the class is doing, a goal, homework, a quiz/test flag, up to three links
-  const blank = () => ({ text: '', objective: '', homework: '', assess: '', links: [], agenda: [], lesson: null, own: false, off: false });
+  const blank = () => ({ title: '', locked: false, private: false, text: '', objective: '', homework: '', assess: '', links: [], agenda: [], lesson: null, own: false, off: false });
   const clean = (x) => ({
+    title: String((x && x.title) || '').trim(), locked: !!(x && x.locked), private: !!(x && x.private),
     text: String((x && x.text) || '').trim(), objective: String((x && x.objective) || '').trim(), homework: String((x && x.homework) || '').trim(),
     assess: x && (x.assess === 'quiz' || x.assess === 'test') ? x.assess : '',
     links: ((x && x.links) || []).filter((l) => l && String(l.url || '').trim()).slice(0, 3).map((l) => ({ url: String(l.url).trim(), label: String(l.label || '').trim() })),
@@ -89,12 +92,12 @@
     lesson: x && Number.isInteger(x.lesson) ? x.lesson : null, own: !!(x && x.own), off: !!(x && x.off)
   });
   // a copy with no lesson number: for copying a plan to another day or class
-  const plain = (x) => ({ ...clean(x), lesson: null, own: false, off: true });
-  const isBlank = (x) => { const c = clean(x); return !c.text && !c.objective && !c.homework && !c.assess && !c.links.length && !c.agenda.length; };
+  const plain = (x) => ({ ...clean(x), locked: false, private: false, lesson: null, own: false, off: true });
+  const isBlank = (x) => { const c = clean(x); return !c.title && !c.text && !c.objective && !c.homework && !c.assess && !c.links.length && !c.agenda.length; };
   const same = (x, y) => JSON.stringify({ ...clean(x), off: false }) === JSON.stringify({ ...clean(y), off: false });
   const ASSESS = { quiz: 'Quiz', test: 'Test' };
   // the first line of a plan, as the calendar title shows it
-  const headline = (x) => (x.objective || x.text || x.homework || '').split('\n')[0];
+  const headline = (x) => (x.title || x.objective || x.text || x.homework || '').split('\n')[0];
   const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return u; } };
   // ---- saving
   function remember(d, b, plan, res) {
@@ -112,6 +115,7 @@
   }
   async function savePlan(d, b, plan) {
     const res = await api('PUT', '/api/plans', { block: b, date: d, ...putParts(plan) });
+    if (S.srvUndo) { S.srvUndo = null; paintUndo(); } // any other change ends the chance to undo
     remember(d, b, plan, res);
     // a new plan can be "the last class" for later empty boxes: offer "Copy from last class" there now
     for (const x of S.boxes.values()) if (x.actions) x.actions();
@@ -164,6 +168,12 @@
     const init = S.plans[k] || blank();
     const aria = `${label}: `;
     const box = h('textarea', { rows: opts.menu ? '5' : '3', maxlength: '600', 'aria-label': `${aria}plan for ${fmtLongDay(d)}`, placeholder: "What's the class doing?", title: 'For example: Quiz on chapter 3, then start Unit 4' });
+    const titleBox = h('input', { type: 'text', class: 'plan-titlebox', maxlength: '100', 'aria-label': `${aria}title`, placeholder: 'Title (optional), like "Fractions on a number line"' });
+    const lockBox = h('input', { type: 'checkbox', 'aria-label': `${aria}lock this plan to this day` });
+    const privBox = h('input', { type: 'checkbox', 'aria-label': `${aria}hide from students` });
+    const extras = h('fieldset', { class: 'plain plan-extras' }, h('legend', { class: 'small' }, 'Extras'),
+      h('label', { class: 'check small' }, privBox, h('span', null, 'Hide from students (only you see it)')),
+      h('label', { class: 'check small' }, lockBox, h('span', null, 'Lock this plan to this day (bumping goes around it)')));
     const goal = h('input', { type: 'text', maxlength: '200', 'aria-label': `${aria}goal`, placeholder: 'Goal: what students should know or finish' });
     const hw = h('input', { type: 'text', maxlength: '300', 'aria-label': `${aria}homework`, placeholder: 'Homework (leave empty for none)' });
     const assess = h('select', { 'aria-label': `${aria}quiz or test` }, h('option', { value: '' }, 'No quiz or test'), h('option', { value: 'quiz' }, 'Quiz today'), h('option', { value: 'test' }, 'Test today'));
@@ -209,10 +219,10 @@
       h('label', { class: 'small' }, 'Goal', goal), stepsWrap, h('label', { class: 'small' }, 'Homework', hw), h('label', { class: 'small' }, 'Quiz or test', assess),
       h('div', { class: 'plan-links' }, h('span', { class: 'small' }, 'Links (https only; students tap them)'),
         rows.map((r) => h('div', { class: 'plan-link-row' }, r.url, r.name)), addLink),
-      h('p', { class: 'small muted' }, 'Links only, no file uploads. Students will see them. No student names or grades.'));
+      h('p', { class: 'small muted' }, 'Links only, no file uploads. Students will see them. No student names or grades.'), extras);
     const chips = h('span', { class: 'plan-chips small' });
-    let open = false;
-    const toggle = h('button', { class: 'linklike small plan-toggle', type: 'button', 'aria-expanded': 'false', onclick: () => { open = !open; layout(); } });
+    let open = !!opts.full;
+    const toggle = h('button', { class: 'linklike small plan-toggle', hidden: !!opts.full, type: 'button', 'aria-expanded': 'false', onclick: () => { open = !open; layout(); } });
     // lessons: this plan's place in its course, shared with the other sections (see src/plans.js)
     const L = { lesson: init.lesson || null, own: !!init.own, off: false };
     const course = S.courses.find((c) => c.blocks.includes(b));
@@ -224,17 +234,18 @@
       more.hidden = !open;
       toggle.setAttribute('aria-expanded', String(open));
       toggle.textContent = open ? 'Hide goal, homework, quiz, links' : '+ Goal, homework, quiz, links';
-      const bits = [cur.assess ? ASSESS[cur.assess] : null, cur.objective ? 'Goal' : null, cur.agenda.length ? plural(cur.agenda.length, 'step', 'steps') : null, cur.homework ? 'Homework' : null, cur.links.length ? plural(cur.links.length, 'link', 'links') : null].filter(Boolean);
+      const bits = [cur.assess ? ASSESS[cur.assess] : null, cur.objective ? 'Goal' : null, cur.agenda.length ? plural(cur.agenda.length, 'step', 'steps') : null, cur.homework ? 'Homework' : null, cur.private ? 'Hidden from students' : null, cur.locked ? 'Locked' : null, cur.links.length ? plural(cur.links.length, 'link', 'links') : null].filter(Boolean);
       chips.textContent = open || !bits.length ? '' : bits.join(' · ');
     }
-    const read = () => clean({ text: box.value, objective: goal.value, homework: hw.value, assess: assess.value, links: rows.map((r) => ({ url: r.url.value, label: r.name.value })), agenda: steps.map((x) => x.value), lesson: L.lesson, own: L.own, off: L.off });
+    const read = () => clean({ title: titleBox.value, locked: lockBox.checked, private: privBox.checked, text: box.value, objective: goal.value, homework: hw.value, assess: assess.value, links: rows.map((r) => ({ url: r.url.value, label: r.name.value })), agenda: steps.map((x) => x.value), lesson: L.lesson, own: L.own, off: L.off });
     function write(plan) {
       const p = clean(plan);
+      titleBox.value = p.title; lockBox.checked = p.locked; privBox.checked = p.private;
       box.value = p.text; goal.value = p.objective; hw.value = p.homework; assess.value = p.assess;
       rows.forEach((r, i) => { r.url.value = p.links[i] ? p.links[i].url : ''; r.name.value = p.links[i] ? p.links[i].label : ''; });
       steps.length = 0; p.agenda.forEach((x) => addStep(x)); repaintSteps();
       L.lesson = p.lesson; L.own = p.own; L.off = p.off;
-      if (p.objective || p.homework || p.assess || p.links.length || p.agenda.length) open = true;
+      if (p.objective || p.homework || p.assess || p.links.length || p.agenda.length || p.locked || p.private) open = true;
       shown = Math.max(1, p.links.length);
       layout(); paintLesson();
     }
@@ -364,14 +375,14 @@
       skipBtn.hidden = !(course && (L.lesson || empty));
     }
     const onInput = () => { state.textContent = ''; S.pending.add(k); layout(); actions(); status(); clearTimeout(timer); timer = setTimeout(save, 800); };
-    const wrap = h('div', { class: 'plan-box' }, lessonBar, box, h('div', { class: 'plan-more-bar' }, toggle, chips), more);
+    const wrap = h('div', { class: 'plan-box' }, lessonBar, h('div', { class: 'plan-main' }, titleBox, box), h('div', { class: 'plan-more-bar' }, toggle, chips), more);
     wrap.addEventListener('input', onInput);
     wrap.addEventListener('change', onInput);
     wrap.addEventListener('focusout', (e) => { if (!wrap.contains(e.relatedTarget)) save(); });
     actions();
     S.boxes.set(k, { set, box, actions, flush: save });
     const actionEls = h('span', { class: 'plan-actions' }, copyBtn, sameBtns, laterBtn, moveBtn, clearBtn, skipBtn);
-    if (opts.menu) return { main: [wrap, h('div', { class: 'plan-foot' }, state)], actionEls, moveInput, read, set, save, flush: save, empty: () => isBlank(read()) };
+    if (opts.menu) return { main: wrap, state, actionEls, moveInput, read, set, save, flush: save, empty: () => isBlank(read()) };
     return [wrap, h('div', { class: 'plan-foot' }, state, actionEls), moveInput];
   }
 
@@ -589,8 +600,8 @@
   }
 
   // ---- print: the week as one table, class by day (what's on screen is for typing, this is for the desk)
-  function printWeek() {
-    const days = weekdays(S.start, 1);
+  function printWeek(only) {
+    const days = only || weekdays(S.start, 1);
     const mine = plannable();
     const cell = (d, b) => {
       const at = meetsOn(d, b.key);
@@ -599,7 +610,7 @@
       return h('td', null, h('div', { class: 'small' }, hourOf(at)), plan ? planParts(plan, true) : h('span', { class: 'muted' }, ''));
     };
     fill($('print-area'),
-      h('h1', null, `Lesson plans: week of ${short(days[0])}`),
+      h('h1', null, only ? `Lesson plans: ${fmtLongDay(days[0])}` : `Lesson plans: week of ${short(days[0])}`),
       h('p', { class: 'small' }, `${me.name || 'Teacher'} · printed ${fmtShortDay(today())} · MHS Today`),
       h('table', { class: 'print-grid' },
         h('thead', null, h('tr', null, h('th', null, 'Class'), days.map((d) => { const di = dayInfo(S.info.calendar, d); return h('th', null, fmtShortDay(d), h('div', { class: 'small' }, di.schoolDay ? (di.dayLetter ? `Day ${di.dayLetter}` : '') : (di.label || 'No school'))); }))),
@@ -620,74 +631,390 @@
     if (el.hidden || el.childElementCount) return;
     fill(el, h('h2', null, 'Plan your week in a minute'),
       h('ol', { class: 'plan-steps' },
-        h('li', null, h('strong', null, 'Tap a class and day.'), ' Each class is a row; each day it meets is a box.'),
-        h('li', null, h('strong', null, 'Type what the class is doing.'), ' It saves by itself. Goal, homework, quiz and links are one tap away.'),
-        h('li', null, h('strong', null, 'Students see it on Today.'), ' The pop-up shows exactly what they see, and the badge on each class says how many students get it.')),
+        h('li', null, h('strong', null, 'Tap "Add plan" on a class and day.'), ' Each class is a row; each day it meets is a box.'),
+        h('li', null, h('strong', null, 'Type a title, the plan and homework, then Save.'), ' "Full editor" has the goal, steps, quiz, links and repeating.'),
+        h('li', null, h('strong', null, 'Lost a day?'), ' The ⚙ next to the day bumps its plans to the next class day. Drag a box to move or copy it.'),
+        h('li', null, h('strong', null, 'Students see it on Today.'), ' The editor shows exactly what they see, and the badge on each class says how many students get it.')),
       h('p', { class: 'small muted' }, 'Teaching the same course in several hours? "More" has Lessons, so one lesson is written once for all of them.'),
       h('div', { class: 'row' },
-        S.view === 'grid' ? h('button', { class: 'btn', type: 'button', onclick: () => { const c = document.querySelector('button.pg-cell'); if (c) c.click(); } }, 'Show me') : null,
+        S.view === 'grid' ? h('button', { class: 'btn', type: 'button', onclick: () => { const c = document.querySelector('.pb-add'); if (c) c.click(); } }, 'Show me') : null,
         h('button', { class: 'btn secondary', type: 'button', onclick: () => { try { localStorage.setItem(INTRO_KEY, '1'); } catch { /* storage blocked */ } el.hidden = true; } }, 'Got it')));
   }
 
-  // ---- the week grid: classes down, days across; tap a cell to edit that class on that day
+  // ---- the week grid (the home screen): one box per class and day. Classes run down the side and
+  // days across the top, or the other way round (Display). A box has the class and its time that day,
+  // the plan's title in bold, a few lines of it, and "HW:" last. Double-click a box to type in it;
+  // Edit opens the whole plan; drag a box onto another day or class to move or copy it; the cog on
+  // each day bumps, clears or prints that day. On a phone it's one day at a time, with the week's
+  // days as tabs.
+  const DISPLAY_KEY = 'mhs-plan-display';
+  const D = { flip: false, dense: false };
+  try { Object.assign(D, JSON.parse(localStorage.getItem(DISPLAY_KEY) || '{}')); } catch { /* storage blocked */ }
+  const saveDisplay = () => { try { localStorage.setItem(DISPLAY_KEY, JSON.stringify({ flip: !!D.flip, dense: !!D.dense })); } catch { /* storage blocked */ } };
+  const timesShort = (p) => `${formatTime(p.start).replace(/ [AP]M$/, '')}–${formatTime(p.end).replace(/ [AP]M$/, '')}`;
+  const dayHeadText = (d, di) => [fmtShortDay(d), di.schoolDay ? [di.dayLetter ? `Day ${di.dayLetter}` : null, dayKind(di) || null].filter(Boolean).join(' · ') : null];
+  // a plan stranded on a day its class doesn't meet (a day off or an exam day added after it was written)
+  const strandedOn = (d, b) => { const m = S.meta[key(d, b)]; return !!S.plans[key(d, b)] && !!m && !m.meets; };
+  let menuOpen = null; // the open pop-up menu (a day's cog, a box's "more")
+  function closeMenu() { if (menuOpen) { menuOpen.remove(); menuOpen = null; } }
+  document.addEventListener('click', (e) => { if (menuOpen && !menuOpen.contains(e.target) && !e.target.closest('[data-menu]')) closeMenu(); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); });
+  // a small menu under `anchor`: items are [label, fn, { danger }] (null entries are left out)
+  function popMenu(anchor, label, items) {
+    const again = menuOpen && menuOpen.anchor === anchor;
+    closeMenu();
+    if (again) return;
+    const menu = h('div', { class: 'pb-menu', role: 'menu', 'aria-label': label },
+      items.filter(Boolean).map(([text, fn, o]) => h('button', { class: 'linklike' + (o && o.danger ? ' danger' : ''), type: 'button', role: 'menuitem', onclick: () => { closeMenu(); fn(); } }, text)));
+    menu.anchor = anchor;
+    anchor.after(menu);
+    menuOpen = menu;
+    menu.querySelector('button').focus();
+  }
+  // after a bump, clear or drag the server can take exactly that step back
+  async function acted(res, message) {
+    S.srvUndo = res && res.undo ? res.undo : null;
+    S.boxes.clear();
+    await load();
+    if (message) toast(message);
+  }
+  function paintUndo() {
+    const el = $('plan-undo');
+    el.hidden = !S.srvUndo;
+    if (!S.srvUndo) return;
+    fill(el, `${S.srvUndo}. `, h('button', {
+      class: 'linklike', type: 'button', id: 'undo-btn',
+      onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/undo'); S.srvUndo = null; S.boxes.clear(); await load(); toast('Undone'); })
+    }, 'Undo'));
+  }
+  const bump = (d, b, dir) => api('POST', '/api/plans/bump', { date: d, ...(b ? { block: b } : {}), dir: dir || 'forward' });
+
+  // the cog next to a day's name
+  function dayMenu(anchor, d, di) {
+    const has = plannable().some((b) => S.plans[key(d, b.key)]);
+    popMenu(anchor, `${fmtLongDay(d)}: day actions`, [
+      ['Bump: move this day\'s plans to the next class day', () => bumpDay(d)],
+      has ? null : ['Got this day back: pull later plans in', () => busy(null, async () => { const r = await bump(d, null, 'back'); await acted(r, r.moved ? `${plural(r.moved, 'plan', 'plans')} moved back` : 'Nothing to move back'); })],
+      has ? ['Clear this day…', () => clearDay(d), { danger: true }] : null,
+      ['Print this day', async () => { await flushAll(); printWeek([d]); }],
+      ['Open in Days view', () => { S.view = 'week'; go(mondayOf(d)); }]
+    ]);
+  }
+  function bumpDay(d) {
+    const dlg = openPanel(`Bump ${fmtLongDay(d)}`,
+      h('p', null, 'Every class that lost this day gets its plan on the next day it meets, and its later plans move along one class day too.'),
+      h('p', { class: 'small muted' }, 'Plans you locked to their day stay put, and the others go around them. Days off and exam days are skipped. You can undo it straight after.'));
+    const foot = dlg.querySelector('.sheet-foot');
+    fill(foot, h('button', { class: 'btn secondary', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
+      h('button', { class: 'btn', type: 'button', id: 'bump-go', onclick: (e) => busy(e.currentTarget, async () => { const r = await bump(d); dlg.close(); await acted(r, r.moved ? `${plural(r.moved, 'plan', 'plans')} bumped forward` : 'No plans to bump'); }) }, 'Bump forward'));
+  }
+  function clearDay(d) {
+    const back = h('input', { type: 'checkbox', id: 'clear-back' });
+    const dlg = openPanel(`Clear ${fmtLongDay(d)}`,
+      h('p', null, 'Every plan on this day is removed (locked ones stay). They can be put back from Recently deleted for three days.'),
+      h('label', { class: 'check' }, back, h('span', null, 'Bump plans back: later plans move one class day earlier to close the gap')));
+    fill(dlg.querySelector('.sheet-foot'), h('button', { class: 'btn secondary', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
+      h('button', { class: 'btn danger', type: 'button', id: 'clear-go', onclick: (e) => busy(e.currentTarget, async () => { const r = await api('POST', '/api/plans/clear-day', { date: d, bumpBack: back.checked }); dlg.close(); await acted(r, `${plural(r.cleared, 'plan', 'plans')} cleared`); }) }, 'Clear the day'));
+  }
+  // "Move or copy plan?" after a drag (or from a box's menu, where the day and class are picked here)
+  function moveDialog(d, b, td, tb) {
+    const plan = S.plans[key(d, b)];
+    if (!plan) return;
+    const classPick = h('select', { 'aria-label': 'To class' }, plannable().map((x) => h('option', { value: x.key, selected: x.key === (tb || b) }, S.classes[x.key].name + (norm(S.classes[x.key].name) === norm(x.label) ? '' : ` (${x.label})`))));
+    const dayPick = h('input', { type: 'date', 'aria-label': 'To day', value: td || '', min: addDays(today(), -60), required: true });
+    const doBump = h('input', { type: 'checkbox', id: 'move-bump' });
+    const dir = h('select', { 'aria-label': 'Which way to bump', id: 'move-dir' }, h('option', { value: 'forward' }, 'Forward'), h('option', { value: 'back' }, 'Backward'));
+    const hint = h('p', { class: 'small muted' });
+    const target = () => ({ date: td || dayPick.value, block: tb || classPick.value });
+    // backward only makes sense one class day back, in the same class
+    const prevMeet = () => { for (let x = addDays(d, -1), n = 0; n < 14; x = addDays(x, -1), n++) if (meetsOn(x, b)) return x; return null; };
+    function paint() {
+      const to = target();
+      const canBack = to.block === b && to.date === prevMeet();
+      dir.querySelector('[value=back]').disabled = !canBack;
+      if (!canBack) dir.value = 'forward';
+      dir.hidden = !doBump.checked;
+      hint.textContent = !doBump.checked ? (S.plans[key(to.date, to.block)] ? 'There is a plan there already: it will be replaced.' : '')
+        : dir.value === 'back' ? 'The plan moves one class day earlier, and this class\'s later plans follow it.'
+          : 'The plan that is there, and this class\'s later plans, move forward one class day to make room.';
+    }
+    const dlg = openPanel('Move or copy plan?',
+      h('p', null, td ? `"${headline(plan).slice(0, 60) || 'This plan'}" to ${S.classes[tb].name} on ${fmtLongDay(td)}.` : `"${headline(plan).slice(0, 60) || 'This plan'}": where to?`),
+      td ? null : h('div', { class: 'row' }, dayPick, classPick),
+      h('label', { class: 'check' }, doBump, h('span', null, 'Bump this class\'s plans')), dir, hint);
+    for (const el of [doBump, dir, dayPick, classPick]) el.addEventListener('change', paint);
+    paint();
+    const run = (mode) => (e) => busy(e.currentTarget, async () => {
+      const to = target();
+      if (!to.date) { toast('Pick a day first', 'error'); return; }
+      await flushAll();
+      const r = await api('POST', '/api/plans/move', { from: { date: d, block: b }, to, mode, bump: doBump.checked ? dir.value : null });
+      dlg.close();
+      await acted(r, mode === 'copy' ? `Copied to ${fmtShortDay(to.date)}` : `Moved to ${fmtShortDay(to.date)}`);
+    });
+    fill(dlg.querySelector('.sheet-foot'), h('button', { class: 'btn secondary', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
+      h('button', { class: 'btn secondary', type: 'button', id: 'move-copy', onclick: run('copy') }, 'Copy'), h('button', { class: 'btn', type: 'button', id: 'move-move', onclick: run('move') }, 'Move'));
+  }
+  // a box's own menu (what dragging and double-clicking do, for touch and keyboard)
+  function boxMenu(anchor, d, b) {
+    const plan = S.plans[key(d, b)];
+    const flag = (name, on, off) => [plan[name] ? off : on, () => busy(null, async () => { await savePlan(d, b, { ...plan, [name]: !plan[name] }); S.srvUndo = null; render(); })];
+    popMenu(anchor, `${S.classes[b].name}, ${fmtLongDay(d)}: plan actions`, [
+      ['Quick edit', () => quickEdit(d, b)],
+      ['Move or copy…', () => moveDialog(d, b)],
+      ['Bump this class forward', () => busy(null, async () => { const r = await bump(d, b); await acted(r, `${plural(r.moved, 'plan', 'plans')} bumped forward`); })],
+      flag('locked', 'Lock to this day', 'Unlock'),
+      flag('private', 'Hide from students', 'Show to students'),
+      ['Delete', () => busy(null, async () => { await savePlan(d, b, blank()); S.srvUndo = null; render(); toast('Deleted. It is in Recently deleted for three days.'); }), { danger: true }]
+    ]);
+  }
+  // Type straight into the grid: title, what the class is doing, homework. Everything else stays as it was.
+  function quickEdit(d, b) {
+    const cell = document.querySelector(`.pb-cell[data-k="${key(d, b)}"]`);
+    if (!cell || S.preview) return;
+    const plan = S.plans[key(d, b)] || blank();
+    const name = `${S.classes[b].name}, ${fmtLongDay(d)}: `;
+    const title = h('input', { type: 'text', maxlength: '100', value: plan.title, placeholder: 'Title', 'aria-label': `${name}title` });
+    const text = h('textarea', { rows: '4', maxlength: '600', placeholder: "What's the class doing?", 'aria-label': `${name}plan` });
+    text.value = plan.text;
+    const hw = h('input', { type: 'text', maxlength: '300', value: plan.homework, placeholder: 'HW (leave empty for none)', 'aria-label': `${name}homework` });
+    const save = (e) => busy(e && e.currentTarget, async () => {
+      await savePlan(d, b, { ...plan, title: title.value, text: text.value, homework: hw.value });
+      S.srvUndo = null;
+      render();
+      const again = document.querySelector(`.pb-cell[data-k="${key(d, b)}"] .pb-box, .pb-cell[data-k="${key(d, b)}"] .pb-add`);
+      if (again) again.focus();
+    });
+    const form = h('form', { class: 'pb-quick', onsubmit: (e) => { e.preventDefault(); save({ currentTarget: e.submitter }); } }, title, text, hw,
+      h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'submit' }, 'Save'), h('button', { class: 'btn small secondary', type: 'button', onclick: () => render() }, 'Cancel'),
+        h('button', { class: 'linklike small', type: 'button', onclick: () => { render(); openSheet(d, b); } }, 'Full editor')));
+    form.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.stopPropagation(); render(); } if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); form.requestSubmit(); } });
+    fill(cell, form);
+    cell.classList.add('editing');
+    (plan.title || !plan.text ? title : text).focus();
+  }
+  // one plan as a box in the grid (or the month)
+  function planBoxView(d, b, m, opts = {}) {
+    const k = key(d, b), plan = S.plans[k], c = S.classes[b], bi = binfo(b);
+    const label = h('div', { class: 'pb-strip' },
+      h('span', { class: 'pb-label' }, c.name), m ? h('span', { class: 'pb-time', title: `${hourOf(m)} · ${times(m.period)}` }, timesShort(m.period)) : null);
+    const box = h('div', { class: 'pb-box' + (plan.locked ? ' locked' : '') + (plan.private ? ' private' : '') + (opts.stranded ? ' stranded' : ''), tabindex: '0', draggable: S.preview ? 'false' : 'true', 'data-k': k,
+      'aria-label': `${c.name}, ${fmtLongDay(d)}: ${headline(plan) || 'plan'}. Enter to edit, or double-click to type here.` },
+    label,
+    h('div', { class: 'pb-flags small' },
+      plan.assess ? h('span', { class: 'badge plan-assess' }, ASSESS[plan.assess]) : null,
+      plan.lesson ? h('span', { class: 'badge muted' }, `Lesson ${plan.lesson}${plan.own ? ' (own)' : ''}`) : null,
+      plan.locked ? h('span', { class: 'badge muted', title: 'Locked to this day: bumping goes around it' }, 'Locked') : null,
+      plan.private ? h('span', { class: 'badge muted', title: 'Only you see this plan' }, 'Hidden from students') : null),
+    plan.title ? h('div', { class: 'pb-title' }, plan.title) : null,
+    D.dense && plan.title ? null : h('div', { class: 'pb-text' }, plan.objective ? h('div', null, h('em', null, 'Goal: '), plan.objective) : null, plan.text || null,
+      plan.agenda.length ? h('ol', null, plan.agenda.map((x) => h('li', null, x))) : null),
+    plan.homework ? h('div', { class: 'pb-hw' }, h('strong', null, 'HW: '), plan.homework) : null,
+    !D.dense && plan.links.length ? h('div', { class: 'pb-links small' }, plan.links.map((l) => h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer' }, `${l.label || hostOf(l.url)} ↗`))) : null,
+    opts.stranded ? h('div', { class: 'pb-warn small' }, 'Students won\'t see this: the class doesn\'t meet this day. ',
+      h('button', { class: 'linklike small', type: 'button', onclick: (e) => { e.stopPropagation(); busy(e.currentTarget, async () => { const r = await bump(d, b); await acted(r, 'Bumped to the next class day'); }); } }, 'Bump it forward')) : null,
+    S.preview ? null : h('div', { class: 'pb-tools' },
+      h('button', { class: 'pb-edit', type: 'button', 'aria-label': `Edit ${c.name}, ${fmtShortDay(d)}`, onclick: (e) => { e.stopPropagation(); openSheet(d, b); } }, 'Edit'),
+      h('button', { class: 'pb-more', type: 'button', 'data-menu': '1', 'aria-label': `More for ${c.name}, ${fmtShortDay(d)}`, 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); boxMenu(e.currentTarget, d, b); } }, '⋯')));
+    box.style.setProperty('--pb-color', bi.color || 'var(--primary)');
+    if (S.preview) return box;
+    box.addEventListener('dblclick', (e) => { if (!e.target.closest('a, button')) quickEdit(d, b); });
+    box.addEventListener('keydown', (e) => { if (e.target === box && e.key === 'Enter') { e.preventDefault(); openSheet(d, b); } });
+    box.addEventListener('dragstart', (e) => { S.drag = { d, b }; e.dataTransfer.effectAllowed = 'copyMove'; e.dataTransfer.setData('text/plain', k); box.classList.add('dragging'); });
+    box.addEventListener('dragend', () => { S.drag = null; box.classList.remove('dragging'); document.querySelectorAll('.pb-cell.over').forEach((x) => x.classList.remove('over')); });
+    return box;
+  }
   function renderGrid(days) {
     const t = today();
     const list = plannable();
     S.cells = [];
-    const notSet = days.some((d) => { const di = dayInfo(S.info.calendar, d); return di.schoolDay && !di.dayLetter; });
-    const head = h('div', { class: 'pg-head', 'aria-hidden': 'true' }, h('span'), days.map((d) => h('span', { class: 'pg-colhead' + (d === t ? ' today' : '') }, fmtShortDay(d))));
-    const rows = list.map((b) => {
-      const c = S.classes[b.key];
-      const cells = days.map((d) => {
-        const di = dayInfo(S.info.calendar, d);
-        const m = di.schoolDay && di.dayLetter ? meetingOn(di).list.find((x) => x.block === b.key) : null;
-        const dayLabel = h('span', { class: 'pg-day' }, d === t ? `Today · ${fmtShortDay(d)}` : fmtShortDay(d));
-        if (!m) return h('div', { class: 'pg-cell off' }, dayLabel, h('span', { class: 'small muted' }, !di.schoolDay ? (di.label || 'No school') : !di.dayLetter ? 'Day not set' : '–'));
-        const k = key(d, b.key);
-        S.cells.push(k);
-        const plan = S.plans[k];
-        const what = plan ? (headline(plan) || (plan.agenda[0]) || 'Plan') : '';
-        return h('button', {
-          class: 'pg-cell' + (plan ? ' has' : '') + (d === t ? ' today' : ''), type: 'button', 'data-k': k,
-          onclick: () => openSheet(d, b.key)
-        }, h('span', { class: 'sr-only' }, `${c.name}, ${fmtLongDay(d)}: `), dayLabel,
-        plan ? h('span', { class: 'pg-line' }, plan.assess ? h('span', { class: 'badge plan-assess' }, ASSESS[plan.assess]) : null, plan.assess ? ' ' : null, what) : h('span', { class: 'pg-add' }, '+ Plan'),
-        h('span', { class: 'pg-meta small' }, [plan && plan.lesson ? `Lesson ${plan.lesson}${plan.own ? ' (own)' : ''}` : null, times(m.period)].filter(Boolean).join(' · ')));
-      });
-      return h('div', { class: 'pg-row' }, h('div', { class: 'pg-class' }, h('span', null, colorDot(b.color), h('strong', null, c.name)), h('span', { class: 'small muted' }, b.label), reachBadge(b.key)), cells);
+    if (!days.includes(S.phoneDay)) S.phoneDay = days.includes(t) ? t : days.find((d) => dayInfo(S.info.calendar, d).schoolDay) || days[0];
+    const notSet = days.some((d) => { const di = dayInfo(S.info.calendar, d); return di.schoolDay && !di.dayLetter && !meetingOn(di).list.length; });
+    // where things go: classes down and days across, or flipped
+    const at = (el, classIx, dayIx) => { el.style.gridRow = String((D.flip ? dayIx : classIx) + 1); el.style.gridColumn = String((D.flip ? classIx : dayIx) + 1); return el; };
+    const grid = h('div', { class: 'pb-grid' + (D.flip ? ' flip' : '') + (D.dense ? ' dense' : ''), role: 'group', 'aria-label': 'This week, class by class' });
+    grid.style.setProperty('--pb-cols', String(D.flip ? list.length : days.length));
+    add(grid, at(h('div', { class: 'pb-corner' }), 0, 0));
+    const stranded = [];
+    days.forEach((d, j) => {
+      const di = dayInfo(S.info.calendar, d);
+      const [name, sub] = dayHeadText(d, di);
+      add(grid, at(h('div', { class: 'pb-dayhead' + (d === t ? ' today' : '') + (di.schoolDay ? '' : ' off'), 'data-d': d },
+        h('button', { class: 'pb-dayname', type: 'button', title: 'Open this day on its own', onclick: () => { S.view = 'week'; go(mondayOf(d)); } }, d === t ? `Today · ${name}` : name),
+        sub ? h('span', { class: 'small muted' }, sub) : null,
+        S.preview ? null : h('button', { class: 'pb-cog', type: 'button', 'data-menu': '1', 'aria-label': `${fmtLongDay(d)}: bump, clear, print`, 'aria-haspopup': 'menu', onclick: (e) => dayMenu(e.currentTarget, d, di) }, '⚙')), 0, j + 1));
     });
+    list.forEach((b, i) => {
+      const c = S.classes[b.key];
+      const head = at(h('div', { class: 'pb-classhead' }, h('strong', null, c.name), norm(c.name) === norm(b.label) ? null : h('span', { class: 'small muted' }, b.label), reachBadge(b.key)), i + 1, 0);
+      head.style.setProperty('--pb-color', b.color || 'var(--primary)');
+      add(grid, head);
+    });
+    days.forEach((d, j) => {
+      const di = dayInfo(S.info.calendar, d);
+      if (!di.schoolDay) { // a day off: its name instead of boxes (and any plan left on it, to bump)
+        const left = list.filter((b) => S.plans[key(d, b.key)]);
+        left.forEach((b) => stranded.push([d, b.key]));
+        const off = h('div', { class: 'pb-offday', 'data-d': d }, h('strong', null, di.label || 'No school'), left.map((b) => planBoxView(d, b.key, null, { stranded: true })));
+        if (D.flip) { off.style.gridRow = String(j + 2); off.style.gridColumn = `2 / span ${Math.max(1, list.length)}`; } else { off.style.gridColumn = String(j + 2); off.style.gridRow = `2 / span ${Math.max(1, list.length)}`; }
+        add(grid, off);
+        return;
+      }
+      const meets = meetingOn(di).list;
+      list.forEach((b, i) => {
+        const k = key(d, b.key), m = meets.find((x) => x.block === b.key) || null, plan = S.plans[k];
+        const cell = at(h('div', { class: 'pb-cell' + (m ? '' : ' off') + (d === t ? ' today' : ''), 'data-k': k, 'data-d': d, 'data-b': b.key }), i + 1, j + 1);
+        cell.style.setProperty('--pb-color', b.color || 'var(--primary)');
+        if (m) S.cells.push(k);
+        if (plan) { const lost = !m && strandedOn(d, b.key); if (lost) stranded.push([d, b.key]); add(cell, planBoxView(d, b.key, m, { stranded: lost })); }
+        else if (m && !S.preview) add(cell, h('div', { class: 'pb-strip' }, h('span', { class: 'pb-label' }, c0(b)), h('span', { class: 'pb-time', title: `${hourOf(m)} · ${times(m.period)}` }, timesShort(m.period))),
+          h('button', { class: 'pb-add', type: 'button', 'aria-label': `Add plan: ${S.classes[b.key].name}, ${fmtLongDay(d)}`, onclick: () => quickEdit(d, b.key), ondblclick: () => quickEdit(d, b.key) }, 'Add plan'));
+        else add(cell, h('span', { class: 'small muted pb-none' }, m ? 'No plan' : !di.dayLetter && !meets.length ? 'Day not set' : '–'));
+        if (m && !S.preview) { // a box can be dropped here
+          cell.addEventListener('dragover', (e) => { if (S.drag && key(S.drag.d, S.drag.b) !== k) { e.preventDefault(); cell.classList.add('over'); } });
+          cell.addEventListener('dragleave', () => cell.classList.remove('over'));
+          cell.addEventListener('drop', (e) => { e.preventDefault(); cell.classList.remove('over'); const from = S.drag; S.drag = null; if (from && key(from.d, from.b) !== k) moveDialog(from.d, from.b, d, b.key); });
+        }
+        add(grid, cell);
+      });
+    });
+    // a phone shows one day: the week's days are tabs
+    const tabs = h('div', { class: 'pb-daytabs', role: 'tablist', 'aria-label': 'Day' }, days.map((d) => {
+      const di = dayInfo(S.info.calendar, d);
+      return h('button', { class: 'pb-daytab' + (d === S.phoneDay ? ' on' : '') + (d === t ? ' today' : ''), type: 'button', role: 'tab', 'aria-selected': String(d === S.phoneDay), 'data-d': d,
+        onclick: () => { S.phoneDay = d; showPhoneDay(); } }, h('span', null, fmtShortDay(d).slice(0, 3)), h('strong', null, String(Number(d.slice(8)))), h('span', { class: 'small' }, di.schoolDay ? (di.dayLetter || '') : 'off'));
+    }));
+    const wrap = h('div', { class: 'pg pb' }, tabs, grid);
+    const fix = stranded.length ? h('p', { class: 'notice pb-stranded' }, h('strong', null, `${plural(stranded.length, 'plan is', 'plans are')} on a day the class doesn't meet`), ' (a day off or a special schedule), so students won\'t see ' + (stranded.length === 1 ? 'it' : 'them') + '. ',
+      h('button', { class: 'btn small', type: 'button', id: 'fix-stranded', onclick: (e) => busy(e.currentTarget, async () => {
+        // per class, from its first stranded day: that plan and the ones after it move to days the class meets
+        const first = new Map();
+        for (const [d, b] of stranded) if (!first.has(b) || d < first.get(b)) first.set(b, d);
+        let r = null, moved = 0;
+        for (const [b, d] of first) { r = await bump(d, b); moved += r.moved; }
+        await acted(first.size === 1 ? r : null, `${plural(moved, 'plan', 'plans')} bumped to days the class meets`);
+      }) }, 'Bump to the next class day')) : null;
+    setTimeout(showPhoneDay, 0);
     return [
       notSet ? h('p', { class: 'small muted' }, "Some days don't have a day letter yet, so there's no telling which classes meet. An admin sets those.") : null,
-      h('div', { class: 'pg' }, head, rows), days.map((d) => unseen(d, dayInfo(S.info.calendar, d)))
+      fix, wrap
     ];
+  }
+  const c0 = (b) => S.classes[b.key].name;
+  function showPhoneDay() {
+    for (const el of document.querySelectorAll('.pb-grid [data-d]')) el.classList.toggle('cur', el.dataset.d === S.phoneDay);
+    for (const el of document.querySelectorAll('.pb-daytab')) { const on = el.dataset.d === S.phoneDay; el.classList.toggle('on', on); el.setAttribute('aria-selected', String(on)); }
+  }
+
+  // ---- the month: every class's plan titles, to check pacing; chips pick the classes
+  function renderMonth(days) {
+    const t = today();
+    const list = plannable().filter((b) => !S.monthOff.has(b.key));
+    const chips = h('div', { class: 'plan-classes', role: 'group', 'aria-label': 'Classes shown' },
+      h('button', { class: 'plan-class-btn' + (S.monthOff.size ? '' : ' on'), type: 'button', 'aria-pressed': String(!S.monthOff.size), onclick: () => { if (S.monthOff.size) S.monthOff.clear(); else plannable().forEach((b) => S.monthOff.add(b.key)); render(); } }, 'All'),
+      plannable().map((b) => h('button', { class: 'plan-class-btn' + (S.monthOff.has(b.key) ? '' : ' on'), type: 'button', 'aria-pressed': String(!S.monthOff.has(b.key)),
+        onclick: () => { if (S.monthOff.has(b.key)) S.monthOff.delete(b.key); else S.monthOff.add(b.key); render(); } }, colorDot(b.color), S.classes[b.key].name)));
+    const weeksOf = [];
+    for (let i = 0; i < days.length; i += 5) weeksOf.push(days.slice(i, i + 5));
+    const cell = (d) => {
+      const di = dayInfo(S.info.calendar, d);
+      const [name, sub] = dayHeadText(d, di);
+      const meets = di.schoolDay ? meetingOn(di).list : [];
+      const lines = list.filter((b) => S.plans[key(d, b.key)]).map((b) => {
+        const plan = S.plans[key(d, b.key)];
+        const line = h('button', { class: 'pm-line', type: 'button', title: `${S.classes[b.key].name}: open this plan`, onclick: () => openSheet(d, b.key) }, colorDot(b.color), plan.assess ? `${ASSESS[plan.assess]}: ` : '', headline(plan) || 'Plan');
+        return line;
+      });
+      const empty = list.filter((b) => !S.plans[key(d, b.key)] && meets.some((x) => x.block === b.key)).length;
+      return h('td', { class: 'pm-day' + (d === t ? ' today' : '') + (di.schoolDay ? '' : ' off') },
+        h('button', { class: 'pm-date', type: 'button', title: 'Open this week', onclick: () => { S.view = 'grid'; go(mondayOf(d)); } }, name), sub ? h('div', { class: 'small muted' }, sub) : null,
+        di.schoolDay ? lines : h('div', { class: 'small muted' }, di.label || 'No school'),
+        di.schoolDay && empty ? h('div', { class: 'small muted pm-empty' }, `${plural(empty, 'class', 'classes')} with no plan`) : null);
+    };
+    return [chips, h('div', { class: 'table-wrap' }, h('table', { class: 'pm' },
+      h('thead', null, h('tr', null, ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((x) => h('th', { scope: 'col' }, x)))),
+      h('tbody', null, weeksOf.map((w) => h('tr', null, w.map(cell))))))];
+  }
+
+  // ---- search: your own plans, by their words
+  async function search(q) {
+    const r = await api('GET', `/api/plans/search?q=${encodeURIComponent(q)}`);
+    const dlg = openPanel(`Plans with "${q}"`,
+      r.plans.length ? h('div', { class: 'pb-results' }, r.plans.map((p) => h('div', { class: 'list-row' },
+        h('div', null, h('strong', null, p.title || headline(clean(p)) || 'Plan'), h('div', { class: 'small muted' }, `${fmtLongDay(p.date)} · ${p.className}`), p.title && p.text ? h('div', { class: 'small' }, p.text.slice(0, 140)) : null),
+        h('button', { class: 'btn small secondary', type: 'button', onclick: () => { dlg.close(); S.view = 'grid'; S.focusKey = key(p.date, p.block); go(mondayOf(p.date)); } }, 'Open week'))),
+      r.total > r.plans.length ? h('p', { class: 'small muted' }, `The first ${r.plans.length} of ${r.total}. Add a word to narrow it down.`) : null)
+        : h('p', { class: 'muted' }, 'No plans have those words. Search looks at plans from two months back to a year ahead.'));
+    return dlg;
+  }
+  // ---- recently deleted: put a plan back within three days
+  async function openTrash() {
+    const list = await api('GET', '/api/plans/trash');
+    const dlg = openPanel('Recently deleted',
+      h('p', { class: 'small muted' }, 'Deleted plans stay here for three days, then they are gone for good.'),
+      list.length ? list.map((p) => h('div', { class: 'list-row' },
+        h('div', null, h('strong', null, p.title || headline(clean(p)) || 'Plan'), h('div', { class: 'small muted' }, `${p.className} · ${fmtLongDay(p.date)}`)),
+        p.hasClass ? h('button', { class: 'btn small', type: 'button', disabled: p.taken, title: p.taken ? 'That class has another plan on that day now: move it first' : `Back on ${fmtShortDay(p.date)}`,
+          onclick: (e) => busy(e.currentTarget, async () => { await api('POST', `/api/plans/trash/${p.id}/restore`); dlg.close(); toast('Put back'); S.view = 'grid'; go(mondayOf(p.date)); }) }, p.taken ? 'Day is taken' : 'Put back') : null))
+        : h('p', { class: 'muted' }, 'Nothing was deleted in the last three days.'));
   }
 
   // ---- a pop-up (a sheet on a phone) for one class on one day
   function openPanel(title, ...body) {
     const dlg = h('dialog', { class: 'plan-sheet', 'aria-label': title });
-    add(dlg, h('div', { class: 'sheet-head' }, h('h2', null, title)), body, h('div', { class: 'sheet-foot' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Done')));
+    add(dlg, h('div', { class: 'sheet-head' }, h('h2', null, title)), h('div', { class: 'sheet-body' }, body), h('div', { class: 'sheet-foot' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Done')));
     dlg.addEventListener('close', () => dlg.remove());
     add(document.body, dlg);
     dlg.showModal();
     return dlg;
   }
+  // The full editor: the plan on the left (title, what the class is doing), everything attached to it
+  // on the right (goal, steps, homework, quiz or test, links, extras), and how often it should appear.
   function openSheet(d, b) {
     const c = S.classes[b], bi = binfo(b);
     const at = meetsOn(d, b);
-    const dlg = h('dialog', { class: 'plan-sheet', 'aria-label': `${c.name}, ${fmtLongDay(d)}` });
+    const dlg = h('dialog', { class: 'plan-sheet pb-editor', 'aria-label': `${c.name}, ${fmtLongDay(d)}` });
     const preview = h('div', { class: 'plan-sheet-preview' });
     const paintPreview = () => fill(preview, h('div', { class: 'small muted' }, 'What students see'), studentView(d, b));
-    const ed = planBox(d, b, c.name, { menu: true, onSaved: paintPreview, onChanged: () => dlg.close() });
+    const ed = planBox(d, b, c.name, { menu: true, full: true, onSaved: paintPreview, onChanged: () => dlg.close() });
+    // "This plan should appear…": once, on every day the class meets, or weekly on this weekday
+    const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', weekday: 'long' }).format(utcDate(d));
+    const often = h('select', { id: 'repeat-often', 'aria-label': 'This plan should appear' }, h('option', { value: '' }, 'once'), h('option', { value: 'daily' }, 'every day this class meets'), h('option', { value: 'weekly' }, `every week on ${weekday}`));
+    const span = h('select', { id: 'repeat-span', 'aria-label': 'For how long', hidden: true }, [[1, 'for the rest of this week'], [2, 'for 2 weeks'], [4, 'for 4 weeks'], [9, 'for 9 weeks (a quarter)']].map(([n, t]) => h('option', { value: String(n) }, t)));
+    const repeatBtn = h('button', { class: 'btn small secondary', type: 'button', id: 'repeat-go', hidden: true }, 'Repeat it');
+    const repeatDays = () => {
+      const end = span.value === '1' ? addDays(mondayOf(d), 4) : addDays(d, Number(span.value) * 7 - 1);
+      const out = [];
+      for (let x = addDays(d, 1); x <= end && out.length < 60; x = addDays(x, 1)) if ((often.value === 'daily' || utcDate(x).getUTCDay() === utcDate(d).getUTCDay()) && meetsOn(x, b)) out.push(x);
+      return out;
+    };
+    often.addEventListener('change', () => { span.hidden = repeatBtn.hidden = !often.value; if (often.value === 'weekly' && span.value === '1') span.value = '4'; });
+    repeatBtn.addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      if (ed.empty()) { toast('Write the plan first, then repeat it'); return; }
+      await ed.save();
+      const all = repeatDays();
+      const known = await api('GET', `/api/plans?from=${d}&to=${all.length ? all[all.length - 1] : d}`);
+      const taken = new Set(known.filter((p) => p.block === b).map((p) => p.date));
+      const free = all.filter((x) => !taken.has(x));
+      if (!free.length) { toast(all.length ? 'Those days all have a plan already, so nothing was changed' : 'The class doesn\'t meet again in that time'); return; }
+      await savePlans(free.map((x) => ({ date: x, block: b, plan: plain(ed.read()) })));
+      often.value = ''; span.hidden = repeatBtn.hidden = true;
+      toast(`On ${plural(free.length, 'more day', 'more days')}${all.length > free.length ? ` (${plural(all.length - free.length, 'day', 'days')} already had a plan and were left alone)` : ''}`);
+    }));
     const menu = h('details', { class: 'plan-moremenu' }, h('summary', null, 'More: copy, move, templates'),
       h('div', { class: 'plan-moreitems' }, ed.actionEls, ed.moveInput, dayTemplates(ed), googleBlock(ed, d, b)));
     add(dlg,
-      h('div', { class: 'sheet-head' }, h('div', null, h('h2', null, colorDot(bi.color), c.name),
-        h('div', { class: 'small muted' }, [fmtLongDay(d), at ? `${hourOf(at)} ${times(at.period)}` : null].filter(Boolean).join(' · ')))),
-      ed.main, menu, preview,
-      h('div', { class: 'sheet-foot' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Done')));
+      h('div', { class: 'sheet-head' },
+        h('div', { class: 'pb-ed-title' }, h('h2', null, fmtShortDay(d)), h('span', { class: 'pb-chip' }, [at ? hourOf(at) : null, c.name].filter(Boolean).join(' · ')), at ? h('span', { class: 'small muted' }, times(at.period)) : null),
+        h('div', { class: 'pb-repeat small' }, h('label', { for: 'repeat-often' }, 'This plan should appear'), often, span, repeatBtn)),
+      h('div', { class: 'sheet-body' }, ed.main, menu, preview),
+      h('div', { class: 'sheet-foot' },
+        h('button', { class: 'btn secondary danger', type: 'button', id: 'ed-delete', onclick: () => { if (ed.empty()) { dlg.close(); return; } ed.set(blank()).then(() => { toast('Deleted. It is in Recently deleted for three days.'); dlg.close(); }); } }, 'Delete'),
+        ed.state, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Done')));
+    dlg.querySelector('.pb-chip').style.setProperty('--pb-color', bi.color || 'var(--primary)');
     dlg.addEventListener('close', async () => {
       try { await ed.flush(); } catch { /* shown in the box */ }
-      S.boxes.clear(); dlg.remove();
+      S.srvUndo = null; S.boxes.clear(); dlg.remove();
       await load();
     });
     add(document.body, dlg);
@@ -838,7 +1165,7 @@
     const mine = plannable();
     const none = !Object.keys(S.classes).length;
     if (S.view === 'class' && !mine.some((b) => b.key === S.block)) S.block = mine.length ? mine[0].key : null;
-    for (const [id, v] of [['tab-grid', 'grid'], ['tab-week', 'week'], ['tab-class', 'class']]) {
+    for (const [id, v] of [['tab-grid', 'grid'], ['tab-week', 'week'], ['tab-month', 'month'], ['tab-class', 'class']]) {
       $(id).setAttribute('aria-selected', String(S.view === v));
       $(id).classList.toggle('on', S.view === v);
     }
@@ -848,11 +1175,18 @@
 
     const days = weekdays(S.start, weeks());
     S.days = days;
-    $('range-title').textContent = S.view === 'class' ? `${short(days[0])} – ${short(days[days.length - 1])}` : `Week of ${short(S.start)}`;
-    $('range-prev').setAttribute('aria-label', S.view === 'class' ? 'Earlier weeks' : 'Previous week');
-    $('range-next').setAttribute('aria-label', S.view === 'class' ? 'Later weeks' : 'Next week');
-    const grid = S.view === 'grid';
+    $('range-title').textContent = S.view === 'class' || S.view === 'month' ? `${short(days[0])} – ${short(days[days.length - 1])}` : `Week of ${short(S.start)}`;
+    const many = S.view === 'class' || S.view === 'month';
+    $('range-prev').setAttribute('aria-label', many ? 'Earlier weeks' : 'Previous week');
+    $('range-next').setAttribute('aria-label', many ? 'Later weeks' : 'Next week');
+    const grid = S.view === 'grid' || S.view === 'month';
     $('plan-basic').hidden = grid; $('plan-menu').hidden = !grid;
+    $('menu-flip').textContent = D.flip ? 'Days across the top' : 'Days down the side';
+    $('menu-dense').textContent = D.dense ? 'Show full plans' : 'Titles only';
+    $('menu-student').textContent = S.preview ? 'Back to editing' : 'Student view';
+    $('menu-student').setAttribute('aria-pressed', String(S.preview));
+    for (const id of ['menu-flip', 'menu-dense', 'menu-copy', 'menu-savetpl', 'menu-usetpl']) $(id).hidden = S.view === 'month';
+    paintUndo();
     $('menu-lessons').hidden = mine.filter((b) => b.key !== ADVISORY).length < 2;
     $('menu-google').hidden = !(S.google && S.google.enabled && (S.google.features || []).some((f) => f.id === 'calendar' && f.on));
     $('preview-btn').setAttribute('aria-pressed', String(S.preview));
@@ -878,7 +1212,9 @@
       return;
     }
     if (S.view === 'class' && !S.block) { fill($('plans'), h('p', { class: 'muted' }, 'All your classes are prep or duty periods.')); status(); return; }
-    fill($('plans'), S.view === 'class' ? renderClass(days) : S.view === 'grid' ? renderGrid(days) : renderWeek(days));
+    closeMenu();
+    fill($('plans'), S.view === 'class' ? renderClass(days) : S.view === 'grid' ? renderGrid(days) : S.view === 'month' ? renderMonth(days) : renderWeek(days));
+    if (S.focusKey) { const el = document.querySelector(`.pb-box[data-k="${S.focusKey}"]`); S.focusKey = null; if (el) { S.phoneDay = el.dataset.k.split('|')[0]; showPhoneDay(); el.focus(); el.scrollIntoView({ block: 'center' }); } }
     intro();
     status();
   }
@@ -896,6 +1232,7 @@
     if (S.pending.size && !confirm('Some plans are still saving. Leave them?')) return;
     S.pending.clear(); S.failed.clear();
     S.start = start;
+    S.srvUndo = null; // (Undo is for straight after: moving on ends it)
     api('GET', '/api/plans/courses').then((c) => { S.courses = c; }).catch(() => {});
     fill($('plans'), h('p', { class: 'muted' }, 'Loading…'));
     load().then(() => {
@@ -911,6 +1248,7 @@
   $('tab-grid').addEventListener('click', () => { if (S.view !== 'grid') { S.view = 'grid'; go(S.start); } });
   $('tab-week').addEventListener('click', () => { if (S.view !== 'week') { S.view = 'week'; go(S.start); } });
   $('tab-class').addEventListener('click', () => { if (S.view !== 'class') { S.view = 'class'; go(S.start); } });
+  $('tab-month').addEventListener('click', () => { if (S.view !== 'month') { S.view = 'month'; go(S.start); } });
   $('preview-btn').addEventListener('click', () => {
     if (!S.preview && S.pending.size) { toast('Wait a moment: a plan is still saving'); return; }
     S.preview = !S.preview; render();
@@ -918,6 +1256,11 @@
   $('copy-week').addEventListener('click', copyLastWeek);
   const inMenu = (id, fn) => $(id).addEventListener('click', (e) => { $('plan-menu').open = false; fn(e); });
   inMenu('menu-copy', copyLastWeek);
+  inMenu('menu-flip', () => { D.flip = !D.flip; saveDisplay(); render(); });
+  inMenu('menu-dense', () => { D.dense = !D.dense; saveDisplay(); render(); });
+  inMenu('menu-student', () => { if (!S.preview && S.pending.size) { toast('Wait a moment: a plan is still saving'); return; } S.preview = !S.preview; render(); });
+  inMenu('menu-trash', (e) => busy(e.currentTarget, openTrash));
+  $('plan-search').addEventListener('submit', (e) => { e.preventDefault(); const q = $('plan-q').value.trim(); if (q.length < 3) { toast('Type at least 3 letters to search', 'error'); return; } busy(e.submitter, () => search(q)); });
   inMenu('menu-print', async () => { await flushAll(); printWeek(); });
   inMenu('menu-savetpl', saveWeekTemplate);
   inMenu('menu-usetpl', useWeekTemplate);
@@ -935,7 +1278,7 @@
   const asked = params.get('date');
   if (!asked && !params.has('view')) { try { params = new URLSearchParams(localStorage.getItem(VIEW_KEY) || ''); } catch { /* storage blocked */ } }
   const wanted = params.get('view');
-  S.view = !asked && wanted === 'class' ? 'class' : wanted === 'week' ? 'week' : 'grid';
+  S.view = !asked && wanted === 'class' ? 'class' : wanted === 'week' ? 'week' : !asked && wanted === 'month' ? 'month' : 'grid';
   S.block = params.get('class');
   go(mondayOf(asked && MHSCalendar.parseDate(asked) !== null ? asked : today()), true);
 })();

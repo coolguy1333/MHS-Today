@@ -21,24 +21,30 @@
   <main class="container" id="main">
     <noscript><p class="notice">MHS Today needs JavaScript turned on to work.</p></noscript>
     <h1>Lesson plans</h1>
-    <p class="muted">Write what each class is doing, with an optional goal, homework, quiz or test and links. Your students see it next to the class on their Today page and calendar. Everything saves as you type.</p>
+    <p class="muted">Your week, class by class. Double-click a box to type in it; Edit opens the whole plan. Students see each plan next to the class on their Today page and calendar.</p>
     <div class="card plan-intro" id="plan-intro" hidden></div>
     <div class="plan-tabs" role="tablist" aria-label="How to plan">
       <button class="plan-tab" type="button" role="tab" id="tab-grid" aria-controls="plan-panel">Week</button>
       <button class="plan-tab" type="button" role="tab" id="tab-week" aria-controls="plan-panel">Days</button>
+      <button class="plan-tab" type="button" role="tab" id="tab-month" aria-controls="plan-panel">Month</button>
       <button class="plan-tab" type="button" role="tab" id="tab-class" aria-controls="plan-panel">One class</button>
     </div>
     <div class="card" id="plan-panel" role="tabpanel">
       <div class="plan-classes" id="class-pick" hidden role="group" aria-label="Class"></div>
       <div id="reach" hidden></div>
-      <div class="row between month-head" id="plan-head">
-        <h2 id="range-title">This week</h2>
-        <div class="row nowrap">
-          <button class="btn small secondary" type="button" id="range-prev" aria-label="Earlier">←</button>
-          <button class="btn small secondary" type="button" id="range-today">Today</button>
-          <button class="btn small secondary" type="button" id="range-next" aria-label="Later">→</button>
+      <div class="pb-head" id="plan-head">
+        <div class="pb-week">
+          <button class="btn small secondary" type="button" id="range-prev" aria-label="Earlier">‹</button>
+          <h2 id="range-title">This week</h2>
+          <button class="btn small secondary" type="button" id="range-next" aria-label="Later">›</button>
+          <button class="btn small secondary" type="button" id="range-today" title="Back to this week">Today</button>
         </div>
+        <form class="pb-search" id="plan-search" role="search">
+          <input type="search" id="plan-q" maxlength="60" placeholder="Search plans" aria-label="Search your plans" />
+          <button class="btn small secondary" type="submit">Search</button>
+        </form>
       </div>
+      <p class="pb-undo small" id="plan-undo" role="status" hidden></p>
       <div class="plan-tools" id="plan-tools">
         <p class="small plan-status" id="plan-status" role="status"></p>
         <details class="plan-menu" id="plan-menu" hidden>
@@ -49,6 +55,10 @@
             <button class="linklike" type="button" id="menu-savetpl">Save this week as a template</button>
             <button class="linklike" type="button" id="menu-lessons">Lessons for several hours</button>
             <button class="linklike" type="button" id="menu-print">Print the week</button>
+            <button class="linklike" type="button" id="menu-flip">Days down the side</button>
+            <button class="linklike" type="button" id="menu-dense">Titles only</button>
+            <button class="linklike" type="button" id="menu-student" aria-pressed="false">Student view</button>
+            <button class="linklike" type="button" id="menu-trash">Recently deleted</button>
             <button class="linklike" type="button" id="menu-google" hidden>Send plans to Google Calendar</button>
           </div>
         </details>
