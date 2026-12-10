@@ -83,14 +83,21 @@ test('bump one class forward: each plan goes to the class\'s next meeting, aroun
   // Wed is Day C (Red doesn't meet), Thu holds the locked assembly: L2 goes to Fri, L4 to the next Monday
   assert.deepEqual(await where(), ['1:L1', '3:Assembly', '4:L2', '7:L4']);
   assert.deepEqual(await where('blue'), ['1:B1'], 'the other class is untouched');
-  assert.deepEqual((await t.post('/api/plans/undo')).data, { undone: r.data.undo });
+  const u = (await t.post('/api/plans/undo')).data;
+  assert.equal(u.undone, r.data.undo);
   assert.deepEqual(await where(), before);
-  assert.equal((await t.post('/api/plans/undo')).status, 409, 'only once');
-  // any other change ends the chance to undo
+  // the history goes on: every step before it can be taken back too, one at a time or several at once
   await t.post('/api/plans/bump', { date: day(0), block: 'red' });
   await put('blue', 2, 'B2');
-  assert.equal((await t.post('/api/plans/undo')).status, 409);
+  const steps = (await t.get('/api/plans/undo')).data.steps;
+  assert.match(steps[0].label, /English 11, Wed, .*: plan edited/);
+  assert.equal(steps[1].label, r.data.undo, 'newest first');
+  assert.equal((await t.post('/api/plans/undo')).data.undone, steps[0].label);
+  assert.deepEqual(await where('blue'), ['1:B1'], 'the edit after the bump is undone first');
   assert.deepEqual(await where(), ['1:L1', '3:Assembly', '4:L2', '7:L4']);
+  assert.equal((await t.post('/api/plans/undo', { steps: 2 })).data.count, 2, 'the bump, and the plan written before it');
+  assert.deepEqual(await where(), before);
+  assert.deepEqual(await where('blue'), []);
   for (const bad of [{ date: 'soon' }, { date: day(0), block: 'green' }, { date: day(500) }]) assert.equal((await t.post('/api/plans/bump', bad)).status, 400, JSON.stringify(bad));
 });
 
@@ -243,4 +250,64 @@ test('search finds a teacher\'s own plans by any of their words', async () => {
   assert.deepEqual((await find('photosynthesis')).plans, []);
   assert.equal((await t.get('/api/plans/search?q=ab')).status, 400);
   assert.equal((await kim.get('/api/plans/search?q=character')).status, 403);
+});
+
+test('undo history: typing in one plan is one step, and the history (and Recently deleted) survive a restart', async () => {
+  const { ctx, t, day, put, where } = await school();
+  await put('red', 0, 'D'); await put('red', 0, 'Dr'); await put('red', 0, 'Draft');
+  await put('red', 1, 'Next');
+  await t.put('/api/plans', { block: 'red', date: day(1), text: '' }); // deleted: in Recently deleted
+  const steps = (await t.get('/api/plans/undo')).data.steps;
+  assert.equal(steps.length, 2, 'three saves of one plan are one step; the other plan (written, then deleted) another');
+  await ctx.app.close();
+  const { openDb } = require('../src/db');
+  const db = openDb(ctx.dataDir);
+  assert.equal(db.state.planUndo.length, 2, 'the history is in the saved file');
+  assert.equal(db.state.planTrash.length, 1, 'and so are deleted plans');
+  db.close && db.close();
+});
+
+test('undo history: undoing a deletion empties it from Recently deleted; nothing to undo is a 409', async () => {
+  const { t, day, put, where } = await school();
+  assert.equal((await t.post('/api/plans/undo')).status, 409);
+  await put('red', 0, 'Keep me');
+  await t.post('/api/plans/clear-day', { date: day(0), bumpBack: false });
+  assert.deepEqual(await where(), []);
+  assert.equal((await t.get('/api/plans/trash')).data.length, 1);
+  await t.post('/api/plans/undo');
+  assert.deepEqual(await where(), ['0:Keep me']);
+  assert.equal((await t.get('/api/plans/trash')).data.length, 0);
+  await t.post('/api/plans/undo');
+  assert.deepEqual(await where(), []);
+  assert.equal((await t.post('/api/plans/undo')).status, 409);
+});
+
+test('a teacher\'s own day off: plans bump past it, students get nothing for it, and it can be taken back', async () => {
+  const { t, kim, day, put, where } = await school();
+  await put('red', 0, 'L1'); await put('red', 1, 'L2');
+  // Tuesday off with a sub: its plan goes to Thursday (Wed is Day C), and later bumps skip Tuesday
+  const r = await t.put('/api/plans/days-off', { date: day(1), label: 'Sub day', bump: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.day, { date: day(1), label: 'Sub day' });
+  assert.equal(r.data.moved, 1);
+  assert.deepEqual(await where(), ['0:L1', '3:L2']);
+  assert.deepEqual((await t.get('/api/plans/days-off')).data, [{ date: day(1), label: 'Sub day' }]);
+  await t.post('/api/plans/bump', { date: day(0), block: 'red' });
+  assert.deepEqual(await where(), ['3:L1', '4:L2'], 'the bump went around the day off');
+  // a plan written on the day off anyway is the teacher's own: students don't get it
+  await put('red', 1, 'Notes for the sub');
+  const seen = (await kim.get(`/api/plans?from=${day(0)}&to=${day(5)}`)).data.map((p) => p.text);
+  assert.deepEqual(seen.sort(), ['L1', 'L2']);
+  await t.put('/api/plans', { block: 'red', date: day(1), text: '' });
+  // back after all: the day is a class day again and the plans come back one class day
+  const back = await t.post('/api/plans/days-off/remove', { date: day(1), pull: true });
+  assert.equal(back.status, 200, JSON.stringify(back.data));
+  assert.deepEqual(await where(), ['1:L1', '3:L2']);
+  assert.deepEqual((await t.get('/api/plans/days-off')).data, []);
+  // and Undo takes that back too, day off included
+  await t.post('/api/plans/undo');
+  assert.deepEqual((await t.get('/api/plans/days-off')).data, [{ date: day(1), label: 'Sub day' }]);
+  assert.deepEqual(await where(), ['3:L1', '4:L2']);
+  assert.equal((await t.post('/api/plans/days-off/remove', { date: day(2) })).status, 404);
+  assert.equal((await kim.put('/api/plans/days-off', { date: day(1) })).status, 403);
 });
