@@ -210,6 +210,33 @@ async function plannerE2e({ browser, mock, step }) {
     await t.waitForFunction(() => !document.querySelector('.pb-grid.flip'));
     step('planner: full editor hides a plan from students and repeats it; search, month view, flipped grid');
 
+    // the undo history: more than one step, still there after the page is loaded again
+    await t.waitForSelector('#undo-history');
+    await t.reload(); await t.waitForSelector('.pb-grid .pb-cell');
+    await t.waitForSelector('#undo-btn');
+    for (let i = 0; i < 3; i++) await t.click('#range-next');
+    await t.waitForFunction(() => /Week of Oct 19/.test(document.querySelector('#range-title').textContent));
+    await t.waitForSelector('.pb-grid .pb-cell[data-b="red"]:not(.off)');
+    await t.click('#undo-history');
+    await t.waitForSelector('dialog .pb-history .list-row');
+    assert.ok(await t.locator('dialog .pb-history .list-row').count() >= 3, 'several steps to go back through');
+    await t.keyboard.press('Escape'); await t.waitForFunction(() => !document.querySelector('dialog'));
+    // my own day off (a sub day): the day's column says so, and it can be made a class day again; both undo
+    const off = () => t.waitForFunction((d) => { const o = document.querySelector(`.pb-offday[data-d="${d}"]`); return o && /Sub day[\s\S]*Your day off/.test(o.innerText); }, d1);
+    const on = () => t.waitForFunction((d) => !document.querySelector(`.pb-offday[data-d="${d}"]`) && document.querySelector(`.pb-cell[data-k="${d}|red"]`), d1);
+    await t.locator(`.pb-dayhead[data-d="${d1}"] .pb-cog`).click();
+    await t.locator('.pb-menu button:has-text("Mark as my day off")').click();
+    await t.fill('#off-label', 'Sub day'); await t.click('#off-go');
+    await off();
+    await t.locator(`.pb-offday[data-d="${d1}"] button:has-text("I'm back")`).click();
+    await t.click('#back-go');
+    await on();
+    await t.click('#undo-btn'); await off();
+    await t.click('#undo-history');
+    await t.locator('dialog .pb-history .list-row button').first().click();
+    await on();
+    step('planner: undo history of many steps that outlives the page; a teacher marks their own day off and takes it back');
+
     // a phone: one day at a time, the days as tabs, nothing wider than the screen
     await t.setViewportSize({ width: 390, height: 800 });
     await t.waitForSelector('.pb-daytab');

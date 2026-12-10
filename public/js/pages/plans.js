@@ -20,7 +20,17 @@
       h('p', null, 'Meanwhile, add the classes you teach on ', h('a', { href: 'schedule.html' }, 'My classes'), ', so they are ready to plan the moment you are approved.'));
     return;
   }
-  const { addDays, dayInfo } = MHSCalendar;
+  const { addDays } = MHSCalendar;
+  const api = async (method, url, body) => {
+    const r = await window.api(method, url, body);
+    if (method !== 'GET' && url.startsWith('/api/plans') && !url.startsWith('/api/plans/undo')) refreshUndo();
+    return r;
+  };
+  // the school's day, or (on a day this teacher marked as their own day off) a day none of their classes meet
+  const dayInfo = (calendar, d) => {
+    const di = MHSCalendar.dayInfo(calendar, d), off = S.daysOff[d];
+    return off && di.schoolDay ? { ...di, schoolDay: false, label: off.label, mineOff: true } : di;
+  };
   const { BLOCKS, ROTATION, SCHEDULES, ADVISORY, blockInfo, formatTime, scheduleName } = MHSBell;
   // a color block, or the teacher's advisory (planned like a class, on days that have advisory)
   const ADV = { key: ADVISORY, label: 'Advisory', color: '' };
@@ -35,6 +45,8 @@
     boxes: new Map(), // 'date|block' -> the box on screen ({ set, box }), so "Same for Hour 5" can fill it
     pending: new Set(), // boxes with typing not saved yet
     undo: null, // { label, run }: the last removal, so it can be put back
+    daysOff: {}, // this teacher's own days off: date -> { date, label }
+    undoSteps: [], // the undo history, newest first: { id, label, at }
     srvUndo: null, // what the last bump, clear or drag did (the server can take it back), for the Undo line
     drag: null, phoneDay: null, focusKey: null, monthOff: new Set(), // the box being dragged; the day a phone shows; a box to point at after a search; classes hidden in Month
     failed: new Set() // boxes whose last save failed
@@ -115,7 +127,6 @@
   }
   async function savePlan(d, b, plan) {
     const res = await api('PUT', '/api/plans', { block: b, date: d, ...putParts(plan) });
-    if (S.srvUndo) { S.srvUndo = null; paintUndo(); } // any other change ends the chance to undo
     remember(d, b, plan, res);
     // a new plan can be "the last class" for later empty boxes: offer "Copy from last class" there now
     for (const x of S.boxes.values()) if (x.actions) x.actions();
@@ -678,14 +689,35 @@
     await load();
     if (message) toast(message);
   }
+  // The undo history lives on the server (it survives closing the page and a restart): the newest step
+  // has an Undo link, and "History" lists the rest, to go back several steps at once.
+  let undoTimer = null;
+  function refreshUndo() {
+    clearTimeout(undoTimer);
+    undoTimer = setTimeout(async () => { try { S.undoSteps = (await api('GET', '/api/plans/undo')).steps; paintUndo(); } catch { /* the next load brings it */ } }, 400);
+  }
+  async function undo(steps) {
+    await flushAll();
+    const r = await api('POST', '/api/plans/undo', { steps });
+    S.undoSteps = r.steps; S.srvUndo = null; S.boxes.clear();
+    await load();
+    toast(r.count > 1 ? `${r.count} steps undone` : `Undone: ${r.undone}`);
+  }
+  const ago = (at) => { const m = Math.max(0, Math.round((Date.now() - at) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  function undoHistory() {
+    const dlg = openPanel('Undo history',
+      h('p', { class: 'small muted' }, 'Your last changes to lesson plans, newest first. They are kept for two weeks, also when you close the page.'),
+      S.undoSteps.length ? h('ol', { class: 'pb-history' }, S.undoSteps.map((u, i) => h('li', { class: 'list-row' },
+        h('div', null, h('strong', null, u.label), h('div', { class: 'small muted' }, ago(u.at))),
+        h('button', { class: 'btn small secondary', type: 'button', onclick: (e) => busy(e.currentTarget, async () => { dlg.close(); await undo(i + 1); }) }, i ? `Undo these ${i + 1}` : 'Undo'))))
+        : h('p', { class: 'muted' }, 'Nothing to undo.'));
+  }
   function paintUndo() {
-    const el = $('plan-undo');
-    el.hidden = !S.srvUndo;
-    if (!S.srvUndo) return;
-    fill(el, `${S.srvUndo}. `, h('button', {
-      class: 'linklike', type: 'button', id: 'undo-btn',
-      onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/plans/undo'); S.srvUndo = null; S.boxes.clear(); await load(); toast('Undone'); })
-    }, 'Undo'));
+    const el = $('plan-undo'), top = S.undoSteps[0];
+    el.hidden = !top || S.preview;
+    if (el.hidden) return;
+    fill(el, `${top.label}. `, h('button', { class: 'linklike', type: 'button', id: 'undo-btn', onclick: (e) => busy(e.currentTarget, () => undo(1)) }, 'Undo'),
+      S.undoSteps.length > 1 ? [' · ', h('button', { class: 'linklike', type: 'button', id: 'undo-history', onclick: undoHistory }, `History (${S.undoSteps.length})`)] : null);
   }
   const bump = (d, b, dir) => api('POST', '/api/plans/bump', { date: d, ...(b ? { block: b } : {}), dir: dir || 'forward' });
 
@@ -696,9 +728,38 @@
       ['Bump: move this day\'s plans to the next class day', () => bumpDay(d)],
       has ? null : ['Got this day back: pull later plans in', () => busy(null, async () => { const r = await bump(d, null, 'back'); await acted(r, r.moved ? `${plural(r.moved, 'plan', 'plans')} moved back` : 'Nothing to move back'); })],
       has ? ['Clear this day…', () => clearDay(d), { danger: true }] : null,
+      di.mineOff ? ['I\'m back: make this a class day again', () => dayBack(d)] : di.schoolDay ? ['Mark as my day off (sub, field trip)…', () => dayOff(d)] : null,
       ['Print this day', async () => { await flushAll(); printWeek([d]); }],
       ['Open in Days view', () => { S.view = 'week'; go(mondayOf(d)); }]
     ]);
+  }
+  // the teacher's own day off: no class of theirs meets, bumps skip it, students get no plan for it
+  function dayOff(d) {
+    const label = h('input', { type: 'text', id: 'off-label', maxlength: '40', 'aria-label': 'What to call it', placeholder: 'Sub day', list: 'off-kinds' });
+    const kinds = h('datalist', { id: 'off-kinds' }, ['Sub day', 'Field trip', 'Testing', 'Assembly', 'Out sick'].map((x) => h('option', { value: x })));
+    const move = h('input', { type: 'checkbox', id: 'off-bump', checked: true });
+    const dlg = openPanel(`${fmtLongDay(d)}: my day off`,
+      h('p', null, 'For a day you are out or your classes do something else. None of your classes count as meeting, so bumps skip it and students get no plan for it. Only you see this.'),
+      h('label', { class: 'small', for: 'off-label' }, 'What to call it'), label, kinds,
+      h('label', { class: 'check' }, move, h('span', null, 'Bump this day\'s plans to each class\'s next day')));
+    fill(dlg.querySelector('.sheet-foot'), h('button', { class: 'btn secondary', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
+      h('button', { class: 'btn', type: 'button', id: 'off-go', onclick: (e) => busy(e.currentTarget, async () => {
+        await flushAll();
+        const r = await api('PUT', '/api/plans/days-off', { date: d, label: label.value, bump: move.checked });
+        dlg.close(); await acted(r, r.moved ? `Day off marked; ${plural(r.moved, 'plan', 'plans')} bumped` : 'Day off marked');
+      }) }, 'Mark the day off'));
+  }
+  function dayBack(d) {
+    const pull = h('input', { type: 'checkbox', id: 'back-pull' });
+    const dlg = openPanel(`${fmtLongDay(d)}: a class day again`,
+      h('p', null, 'Your classes meet on this day again.'),
+      h('label', { class: 'check' }, pull, h('span', null, 'Pull plans back: each class\'s later plans move one class day earlier')));
+    fill(dlg.querySelector('.sheet-foot'), h('button', { class: 'btn secondary', type: 'button', onclick: () => dlg.close() }, 'Cancel'),
+      h('button', { class: 'btn', type: 'button', id: 'back-go', onclick: (e) => busy(e.currentTarget, async () => {
+        await flushAll();
+        const r = await api('POST', '/api/plans/days-off/remove', { date: d, pull: pull.checked });
+        dlg.close(); await acted(r, r.moved ? `${plural(r.moved, 'plan', 'plans')} pulled back` : 'It is a class day again');
+      }) }, 'Make it a class day'));
   }
   function bumpDay(d) {
     const dlg = openPanel(`Bump ${fmtLongDay(d)}`,
@@ -855,7 +916,7 @@
       if (!di.schoolDay) { // a day off: its name instead of boxes (and any plan left on it, to bump)
         const left = list.filter((b) => S.plans[key(d, b.key)]);
         left.forEach((b) => stranded.push([d, b.key]));
-        const off = h('div', { class: 'pb-offday', 'data-d': d }, h('strong', null, di.label || 'No school'), left.map((b) => planBoxView(d, b.key, null, { stranded: true })));
+        const off = h('div', { class: 'pb-offday', 'data-d': d }, h('strong', null, di.label || 'No school'), di.mineOff ? h('div', { class: 'small muted' }, 'Your day off: only you see this. ', h('button', { class: 'linklike small', type: 'button', onclick: () => dayBack(d) }, 'I\'m back')) : null, left.map((b) => planBoxView(d, b.key, null, { stranded: true })));
         if (D.flip) { off.style.gridRow = String(j + 2); off.style.gridColumn = `2 / span ${Math.max(1, list.length)}`; } else { off.style.gridColumn = String(j + 2); off.style.gridRow = `2 / span ${Math.max(1, list.length)}`; }
         add(grid, off);
         return;
@@ -1222,7 +1283,9 @@
   async function load() {
     const end = addDays(S.start, weeks() * 7 - 1);
     // four weeks before too, so "Copy from last class" and "Copy last week" can find earlier plans
-    const list = await api('GET', `/api/plans?from=${addDays(S.start, -28)}&to=${end}`);
+    const [list, off, hist] = await Promise.all([api('GET', `/api/plans?from=${addDays(S.start, -28)}&to=${end}`), api('GET', '/api/plans/days-off'), api('GET', '/api/plans/undo')]);
+    S.daysOff = Object.fromEntries(off.map((x) => [x.date, x]));
+    S.undoSteps = hist.steps;
     S.plans = {};
     S.meta = {};
     for (const x of list) { S.plans[key(x.date, x.block)] = clean(x); S.meta[key(x.date, x.block)] = metaOf(x); }

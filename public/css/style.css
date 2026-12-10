@@ -1184,3 +1184,5 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
   .pb-search input { min-width: 0; }
 }
 .pb-add::before { content: '+ '; }
+.pb-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.pb-history .list-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
