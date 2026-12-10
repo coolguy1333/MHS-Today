@@ -141,7 +141,7 @@ function getMe() { // { user | null, config }
 }
 // Teachers use Today (their own classes), the groups they advise, and their profile.
 const isTeacher = (user) => !!user && user.role === 'teacher';
-const TEACHER_PAGES = ['index', 'plans', 'calendar', 'groups', 'group', 'account', 'schedule', 'feedback', 'terms', 'about', 'admin', 'login'];
+const TEACHER_PAGES = ['index', 'plans', 'teacher', 'calendar', 'groups', 'group', 'account', 'schedule', 'feedback', 'terms', 'about', 'admin', 'login'];
 const pageName = () => (location.pathname.split('/').pop() || 'index.html').replace(/\.html$/, '') || 'index';
 async function requireLogin() {
   const me = await getMe();

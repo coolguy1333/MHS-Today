@@ -590,8 +590,9 @@ const step = (m) => console.log('•', m);
   // who sees it: a student who typed the class name differently still gets the plan (same block, same teacher)
   const mo = await newUser('mo', { sub: 's-mt', email: 'mo@school.test', given_name: 'Mo', family_name: 'Tran' });
   await signIn(mo);
-  await tea.page.reload(); await tea.page.waitForSelector('.reach-badge');
-  assert.equal(await text(tea.page, '.reach-badge >> nth=0'), 'No students yet');
+  await tea.page.reload(); await tea.page.waitForSelector('.plan-day textarea'); await tea.page.waitForLoadState('networkidle');
+  assert.equal(await tea.page.locator('.reach-badge').count(), 0, 'no warning while no student has the class yet');
+  assert.equal(await tea.page.locator('text=No students').count(), 0);
   await mo.page.evaluate(() => fetch('/api/classes', { method: 'PUT', headers: { 'X-Requested-With': 'mhs', 'Content-Type': 'application/json' }, body: JSON.stringify({ red: { name: 'Machine Tool 1', teacher: 'Mr. Wienke' } }) }));
   assert.equal((await mo.page.evaluate(() => fetch('/api/plans').then((r) => r.json()))).length, 1, 'the student sees the plan');
   await tea.page.reload(); await tea.page.waitForSelector('.reach-badge');

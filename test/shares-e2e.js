@@ -110,6 +110,29 @@ async function sharesE2e({ browser, mock, step, shots }) {
     for (const u of [planUrl, schedUrl, calUrl]) { await open(u, phone); assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, `no sideways scroll: ${u}`); }
     step('share links: a teacher shares lesson plans from the planner; hidden plans stay out; fits a phone');
 
+    // the link for students (for Google Classroom): sign-in needed, and the teacher on My classes
+    await t.click('#plan-menu summary'); await t.click('#menu-student-link');
+    const sUrl = await t.inputValue('#student-link-url');
+    assert.match(sUrl, /\/teacher\.html\?t=[A-Za-z0-9_-]+$/);
+    await t.keyboard.press('Escape');
+    await anon.goto(sUrl); await anon.waitForURL(/login\.html\?next=teacher\.html/);
+    await sp.goto(sUrl); await sp.waitForSelector('#tp-body .card');
+    assert.match(await sp.locator('#tp-body').innerText(), /One step first[\s\S]*"Vale"[\s\S]*My classes/);
+    const mineNow = await call(sp, 'GET', '/api/classes');
+    assert.equal((await call(sp, 'PUT', '/api/classes', { ...mineNow, red: { name: 'Chem', teacher: 'Vale' } })).error, undefined);
+    await sp.reload(); await sp.waitForSelector('.tp-plan', { state: 'attached' });
+    if (await sp.locator('.tp-past:not([open]) summary').count()) await sp.click('.tp-past summary'); // (this week's earlier days are folded away)
+    const seen = await sp.locator('#main').innerText();
+    assert.match(seen, /Sam V\.: lesson plans[\s\S]*Chem[\s\S]*Moles[\s\S]*Intro to moles/);
+    assert.doesNotMatch(seen, /top drawer/, 'a private plan is never on the students\' page');
+    await shot(sp, 'teacher-link.png');
+    await t.goto(sUrl); await t.waitForSelector('.tp-plan', { state: 'attached' });
+    assert.match(await t.locator('#tp-sub').innerText(), /what your students see/);
+    await sp.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await sp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false);
+    await sp.setViewportSize({ width: 1280, height: 900 });
+    step('link for students: a teacher copies it from the planner; signed-out people are sent to sign in; a student sees the plans once the teacher is on My classes');
+
     // the owner of a link turns it off on their profile; an admin turns public links off for everyone
     await sp.goto(`${base}/account.html#account`); await sp.waitForSelector('#share-all .share-row');
     assert.equal(await sp.locator('#share-all .share-row').count(), 2);
