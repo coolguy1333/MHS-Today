@@ -348,6 +348,15 @@
       location.href = 'index.html';
     });
   });
+  // public links: every one this person has, and a button per thing that can be shared
+  async function paintShares() {
+    const r = await api('GET', '/api/shares');
+    fill($('share-all'), r.links.length ? r.links.map((l) => shareRow(l, paintShares)) : h('p', { class: 'small muted' }, r.allowed ? 'You have no public links.' : r.mode === 'off' ? 'Public links are turned off for this school.' : 'Public links are for teachers at this school.'));
+    $('share-new-label').hidden = $('share-kinds').hidden = !r.allowed;
+  }
+  const SHARE_KINDS = [...(isTeacher(user) ? [['plans', 'Lesson plans']] : []), ['calendar', 'My calendar'], ['schedule', 'My class schedule'], ['school', 'School calendar & bells'], ['events', 'Events'], ['lunch', 'Lunch menu'], ['links', 'Links']];
+  fill($('share-kinds'), SHARE_KINDS.map(([k, t]) => h('button', { class: 'btn small secondary', type: 'button', onclick: () => openShare(k).addEventListener('close', () => paintShares().catch(showError)) }, t)));
+  paintShares().catch(showError);
   // theme (kept on this device; see setTheme in app.js)
   $('theme-select').value = getTheme();
   $('theme-select').addEventListener('change', (e) => setTheme(e.target.value));

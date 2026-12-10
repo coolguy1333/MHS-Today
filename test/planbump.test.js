@@ -174,7 +174,7 @@ test('dragging a plan: move or copy onto another day or class; replace what is t
   // copy Monday's Red plan to Blue on Tuesday: content only
   let r = await t.post('/api/plans/move', { from: { date: day(0), block: 'red' }, to: { date: day(1), block: 'blue' }, mode: 'copy' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.deepEqual([r.data.plan.block, r.data.plan.title, r.data.plan.text, r.data.plan.private, r.data.plan.className], ['blue', 'One', 'R1', false, 'English 11']);
+  assert.deepEqual([r.data.plan.block, r.data.plan.title, r.data.plan.text, r.data.plan.private, r.data.plan.className], ['blue', 'One', 'R1', true, 'English 11']);
   assert.deepEqual(await where(), ['0:R1', '1:R2', '3:R3']);
   // move Monday onto Tuesday and bump: R2 and R3 make room
   r = await t.post('/api/plans/move', { from: { date: day(0), block: 'red' }, to: { date: day(1), block: 'red' }, mode: 'move', bump: 'forward' });

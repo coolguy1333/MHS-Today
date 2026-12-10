@@ -94,6 +94,7 @@
   $('cal-today').addEventListener('click', () => { month = monthOf(today()); picked = null; render(); });
   // Add to Google Calendar: everything in one, or school days / classes / events as their own calendars
   // (the private links are made the first time)
+  $('share-cal').addEventListener('click', () => openShare('calendar'));
   $('google-cal').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     let feeds = await api('GET', '/api/me/calendar');
     if (!feeds.url) feeds = await api('POST', '/api/me/calendar', {});

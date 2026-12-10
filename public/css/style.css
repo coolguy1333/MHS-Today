@@ -1186,3 +1186,41 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 .pb-add::before { content: '+ '; }
 .pb-history { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .pb-history .list-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+
+/* ---- public share links: the dialog that makes them, and the read-only page (share.html) ---- */
+.share-dialog { width: min(640px, calc(100vw - 24px)); }
+.share-list { display: grid; gap: 10px; margin: 10px 0; }
+.share-row { display: grid; gap: 6px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; }
+.share-meta { overflow-wrap: anywhere; }
+.share-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.share-url { flex: 1 1 12rem; min-width: 0; font: inherit; font-size: 0.85rem; padding: 6px 8px; min-height: 36px; }
+.share-new { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 8px; border-top: 1px solid var(--border); }
+.share-new[hidden] { display: none; }
+.share-new select { min-height: 40px; font: inherit; }
+.share-nav { justify-content: space-between; }
+.share-day { margin: 14px 0 6px; font-size: 1rem; }
+.share-day.today { color: var(--primary); }
+.share-dayblock:first-of-type .share-day { margin-top: 0; }
+.share-plan { padding: 8px 10px; margin-bottom: 8px; border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.share-class { font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 2px; }
+.share-item { display: grid; grid-template-columns: 6.5rem 1fr; gap: 8px; padding: 6px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.share-item .badge { margin-left: 6px; }
+.share-time { color: var(--muted); }
+.share-bells { width: 100%; border-collapse: collapse; }
+.share-bells th { text-align: left; font-weight: 400; color: var(--muted); white-space: nowrap; padding: 6px 12px 6px 0; width: 1%; vertical-align: top; }
+.share-bells td { padding: 6px 0; overflow-wrap: anywhere; }
+.share-bells tr + tr { border-top: 1px solid var(--border); }
+.share-bells tr.off td, .share-lunch td { color: var(--muted); }
+.share-classes { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.share-foot { margin-top: 16px; }
+.share-week details, .share-page details > .share-week { margin-top: 10px; }
+@media (max-width: 520px) { .share-item { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 760px) {
+  /* the More menu opens from its button's left edge (the button sits at the left on a phone) */
+  .plan-menu-items { right: auto; left: 0; max-width: calc(100vw - 56px); }
+  /* the month is a list of days, not five thin columns */
+  .pm thead { display: none; }
+  .pm, .pm tbody, .pm tr, .pm td { display: block; width: auto; min-width: 0; }
+  .pm-day { border-bottom-width: 0; }
+  .pm tr:last-child .pm-day:last-child { border-bottom-width: 1px; }
+}
