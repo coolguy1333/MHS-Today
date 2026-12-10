@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.10.0](https://github.com/coolguy1333/MHS-Today/compare/v2.9.0...v2.10.0) (2026-12-10)
+
+
+### Features
+
+* sign-in link to a teacher's plans for students; drop the no-students warning ([803ff20](https://github.com/coolguy1333/MHS-Today/commit/803ff2001525e6610f6923da108990c66ef1fbd9))
+* sign-in link to a teacher's plans for students; drop the no-students warning ([e14e978](https://github.com/coolguy1333/MHS-Today/commit/e14e978c70370474f777537f5660d52be132aab2))
+
+
+### Bug Fixes
+
+* exam days follow the school's final exam schedule, by color ([da055e7](https://github.com/coolguy1333/MHS-Today/commit/da055e7d17ef67f26ebdc91b232c5c9513a7dce4))
+* exam days follow the school's final exam schedule, by color ([87433cd](https://github.com/coolguy1333/MHS-Today/commit/87433cd3709e6d2b33d4cf5d9e58c4d9c662743c))
+
 ## [2.9.0](https://github.com/coolguy1333/MHS-Today/compare/v2.8.1...v2.9.0) (2026-12-10)
 
 
