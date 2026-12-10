@@ -1227,3 +1227,5 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 
 /* people who can't make public links (students, unless an admin allows it) get no Share buttons */
 .no-share #share-cal, .no-share #share-schedule, .no-share #share-page, .no-share #menu-share, .no-share .share-btn, .no-share #share-card { display: none; }
+
+.dot.dot-none { background: var(--primary); }
