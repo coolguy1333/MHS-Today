@@ -26,7 +26,7 @@ module.exports = function sharesFeature(app, parts) {
   const { plans, groups, calendarFeed } = parts;
   if (!Array.isArray(state.shares)) state.shares = [];
 
-  const mode = () => (state.school && MODES.includes(state.school.publicSharing) ? state.school.publicSharing : 'on');
+  const mode = () => (state.school && MODES.includes(state.school.publicSharing) ? state.school.publicSharing : 'teachers'); // until an admin picks: approved teachers only
   const allowed = (user) => !!user && !user.archived && (mode() === 'on' || (mode() === 'teachers' && approvedTeacher(user)));
   const live = (s) => !s.expires || s.expires > Date.now();
   const urlOf = (s) => `${config.publicUrl}/share.html#t=${s.token}`;
