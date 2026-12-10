@@ -2,6 +2,7 @@
 (async function () {
   renderNav('account'); // My classes is part of your profile
   const me = await requireLogin();
+  $('share-schedule').addEventListener('click', () => openShare('schedule'));
   renderProfileHeader(me, 'classes');
   const teacher = isTeacher(me); // teachers: just the class names (no teacher or room), and no Infinite Campus import
 

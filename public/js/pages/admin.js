@@ -1019,6 +1019,18 @@
     });
   });
 
+  // ---- public links (src/shares.js): who may make them, and every link there is
+  async function renderShares() {
+    const r = await api('GET', '/api/admin/shares');
+    $('shares-mode').value = r.mode;
+    $('shares-count').textContent = r.links.length ? `${r.links.length} public link${r.links.length === 1 ? '' : 's'} right now.` : 'Nobody has a public link right now.';
+    fill($('shares-list'), r.links.map((l) => h('div', { class: 'list-row' },
+      h('div', null, h('strong', null, l.owner), ` · ${l.title}`, h('div', { class: 'small muted' }, `${l.role === 'teacher' ? 'Teacher' : 'Student'} · made ${new Date(l.created).toLocaleDateString()} · ${l.expires ? `until ${new Date(l.expires).toLocaleDateString()}` : 'no end date'} · opened ${l.views} time${l.views === 1 ? '' : 's'}`)),
+      h('button', { class: 'btn small danger', type: 'button', 'aria-label': `Turn off ${l.owner}'s link: ${l.title}`, onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', `/api/admin/shares/${l.id}`); toast('Link turned off'); await renderShares(); }) }, 'Turn off'))));
+  }
+  $('shares-mode').addEventListener('change', (e) => busy(null, async () => { await api('PUT', '/api/admin/shares', { mode: e.target.value }); toast('Saved'); await renderShares(); }));
+  $('shares-card').addEventListener('toggle', () => { if ($('shares-card').open) renderShares().catch(showError); });
+
   // ======================================================================= start
   try {
     [status, users, info] = await Promise.all([api('GET', '/api/admin/status'), api('GET', '/api/admin/users'), loadCalendar(true)]);

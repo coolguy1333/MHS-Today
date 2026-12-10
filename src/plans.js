@@ -1021,6 +1021,12 @@ module.exports = function plans(app) {
       state.planLessons = cards;
       return {};
     },
+    // what a stranger with a share link may read: this teacher's plans on days the class meets, never the
+    // ones hidden from students (src/shares.js)
+    publicPlans: (user, block, from, to) => state.plans
+      .filter((p) => p.by === user.id && !p.private && !isSkipNote(p) && (!block || p.block === block) && p.date >= from && p.date <= to && hasOwn(user.classes, p.block) && meeting(p).meets && reports.visible('plan', p.id, p.by, null))
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map((p) => ({ id: p.id, date: p.date, block: p.block, name: p.name, ...partsOf(p) })),
     maintain() {
       const cutoff = cal.addDays(today(), -KEEP_DAYS);
       state.plans = state.plans.filter((p) => p.date >= cutoff);
