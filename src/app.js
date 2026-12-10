@@ -571,7 +571,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   route('GET', '/api/me', { auth: 'none' }, ({ user }) => ({
     user: user ? profile(user) : null,
-    config: { signIn: !!google, allowedDomains: config.allowedDomains, eventPosting: config.eventPosting, tz: config.tz, assignments: tasks.enabled }
+    config: { signIn: !!google, testers: testerEmails().length > 0, allowedDomains: config.allowedDomains, eventPosting: config.eventPosting, tz: config.tz, assignments: tasks.enabled }
   }));
   route('PUT', '/api/me', { auth: 'user' }, ({ user, body }) => {
     const fields = cleanProfileFields(body);
@@ -938,6 +938,26 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // Backups hold everyone's email and schedule, and a restore replaces everything: owners only
   // (ADMIN_EMAILS), like the audit log. Private calendar links (which work without signing in) are
   // left out unless the owner asks for them (?calendarLinks=1).
+  // Test accounts: a few Google accounts from outside ALLOWED_DOMAINS that may sign in anyway (an owner
+  // trying the site as a teacher or student with a personal account). Owners only; the email must still
+  // be verified by Google. Kept in state.school.testerEmails.
+  const MAX_TESTERS = 10;
+  const testerEmails = () => (state.school && Array.isArray(state.school.testerEmails) ? state.school.testerEmails : []);
+  const isTester = (claims) => typeof claims.email === 'string' && testerEmails().includes(claims.email.toLowerCase());
+  route('GET', '/api/admin/testers', { auth: 'admin' }, ({ req, user }) => { ownerOnly(req, user, 'GET /api/admin/testers'); return { emails: testerEmails(), max: MAX_TESTERS, domains: config.allowedDomains }; });
+  route('PUT', '/api/admin/testers', { auth: 'admin' }, ({ req, user, body }) => {
+    ownerOnly(req, user, 'PUT /api/admin/testers');
+    if (!Array.isArray(body.emails) || body.emails.length > MAX_TESTERS) throw bad(`List up to ${MAX_TESTERS} email addresses`);
+    const emails = [];
+    for (const v of body.emails) {
+      const e = typeof v === 'string' ? v.trim().toLowerCase() : '';
+      if (e.length > 254 || !/^[^\s@<>"']+@[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(e)) throw bad(`"${String(v).slice(0, 60)}" is not an email address`);
+      if (!emails.includes(e)) emails.push(e);
+    }
+    state.school = { ...(isPlainObject(state.school) ? state.school : {}), testerEmails: emails };
+    db.save();
+    return { emails };
+  });
   function ownerOnly(req, user, what) {
     if (isOwner(user)) return;
     audit('refused (not an owner)', req, user, { target: what });
@@ -1089,7 +1109,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     addCookie(res, serializeCookie(PENDING, sign(pending), { maxAge: 600, secure: config.secure }));
     redirect(res, google.authUrl({
       state: pending.s, nonce: pending.n, challenge: pkce.challenge,
-      ...(forTasks ? { scope: tasks.REQUEST_SCOPE, offline: true, loginHint: me.email } : {})
+      ...(forTasks ? { scope: tasks.REQUEST_SCOPE, offline: true, loginHint: me.email } : {}),
+      anyDomain: !forTasks && url.searchParams.get('tester') === '1' && testerEmails().length > 0 // a test account: don't ask Google for the school's accounts only
     }));
   }
 
@@ -1113,7 +1134,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (forTasks) return connectTasks(req, res, pending, code, fail);
     try {
       const claims = await google.verifyIdToken(await google.exchangeCode(code, pending.v), pending.n);
-      if (!google.domainAllowed(claims)) {
+      if (!google.domainAllowed(claims) && !isTester(claims)) {
         log(`Sign-in blocked: Google Workspace domain "${claims.hd || '(none: personal account)'}" is not in ALLOWED_DOMAINS (${config.allowedDomains.join(', ')})`);
         audit('sign-in refused (domain)', req, null, { detail: { email: claims.email, domain: claims.hd || null } });
         return fail('domain');

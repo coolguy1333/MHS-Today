@@ -1031,6 +1031,17 @@
   $('shares-mode').addEventListener('change', (e) => busy(null, async () => { await api('PUT', '/api/admin/shares', { mode: e.target.value }); toast('Saved'); await renderShares(); }));
   $('shares-card').addEventListener('toggle', () => { if ($('shares-card').open) renderShares().catch(showError); });
 
+  // test accounts (owners): who may sign in from outside the school's Google domain
+  if (me.owner) {
+    $('testers-card').hidden = false;
+    const paintTesters = (r) => { $('testers-emails').value = r.emails.join('\n'); $('testers-note').textContent = r.emails.length ? `${plural(r.emails.length, 'test account')} can sign in.` : 'No test accounts.'; };
+    $('testers-card').addEventListener('toggle', () => { if ($('testers-card').open) api('GET', '/api/admin/testers').then(paintTesters).catch(showError); });
+    $('testers-save').addEventListener('click', (e) => busy(e.currentTarget, async () => {
+      paintTesters(await api('PUT', '/api/admin/testers', { emails: $('testers-emails').value.split(/[\s,;]+/).filter(Boolean) }));
+      toast('Saved');
+    }));
+  }
+
   // ======================================================================= start
   try {
     [status, users, info] = await Promise.all([api('GET', '/api/admin/status'), api('GET', '/api/admin/users'), loadCalendar(true)]);

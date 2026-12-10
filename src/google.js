@@ -42,7 +42,7 @@ function createGoogle(cfg, { redirectUri, allowedDomains = [], fetchFn = fetch, 
 
   // Sign-in asks only for openid/email/profile. Connecting Google Tasks asks for `scope` with
   // offline access (a refresh token), for the account given in `loginHint`.
-  function authUrl({ state, nonce, challenge, scope, offline, loginHint }) {
+  function authUrl({ state, nonce, challenge, scope, offline, loginHint, anyDomain }) {
     const u = new URL(cfg.authUrl);
     const params = {
       client_id: cfg.clientId,
@@ -55,7 +55,7 @@ function createGoogle(cfg, { redirectUri, allowedDomains = [], fetchFn = fetch, 
       code_challenge_method: 'S256',
       prompt: 'select_account'
     };
-    if (allowedDomains.length === 1) params.hd = allowedDomains[0]; // only a hint; the domain is re-checked on the token
+    if (allowedDomains.length === 1 && !anyDomain) params.hd = allowedDomains[0]; // only a hint; the domain is re-checked on the token
     if (offline) { params.access_type = 'offline'; params.prompt = 'consent'; params.include_granted_scopes = 'true'; }
     if (loginHint) params.login_hint = loginHint;
     u.search = new URLSearchParams(params).toString();

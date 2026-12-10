@@ -344,3 +344,36 @@ test('the user cap stops runaway sign-ups', async () => {
   await ctx.client().signIn(mock, user(1)); // existing accounts still get in
   await ctx.close();
 });
+
+test('test accounts: an owner lists outside Google accounts that may sign in past ALLOWED_DOMAINS', async () => {
+  const ctx = await startApp({ mock, env: { ALLOWED_DOMAINS: 'school.test', ADMIN_EMAILS: 'boss@school.test' } });
+  const boss = ctx.client();
+  await boss.signIn(mock, user(1, { email: 'boss@school.test' }));
+  const guest = user(7, { hd: undefined, email: 'Tester@gmail.com' });
+  assert.equal((await ctx.client().signIn(mock, guest)).headers.get('location'), '/login.html?error=domain');
+  assert.equal((await ctx.client().get('/api/me')).data.config.testers, false);
+  // only owners; real addresses only
+  const kid = ctx.client(); await kid.signIn(mock, user(2));
+  assert.equal((await kid.put('/api/admin/testers', { emails: ['x@gmail.com'] })).status, 403);
+  assert.equal((await boss.put('/api/admin/testers', { emails: ['not an email'] })).status, 400);
+  assert.equal((await boss.put('/api/admin/testers', { emails: Array.from({ length: 11 }, (_, i) => `t${i}@gmail.com`) })).status, 400);
+  assert.deepEqual((await boss.put('/api/admin/testers', { emails: [' TESTER@gmail.com ', 'tester@gmail.com'] })).data.emails, ['tester@gmail.com']);
+  assert.deepEqual((await boss.get('/api/admin/testers')).data.emails, ['tester@gmail.com']);
+  assert.equal((await ctx.client().get('/api/me')).data.config.testers, true);
+  // the test link doesn't ask Google for school accounts only; the normal one still does
+  const hd = async (p) => new URL((await ctx.client().raw('GET', p)).headers.get('location')).searchParams.get('hd');
+  assert.equal(await hd('/auth/google'), 'school.test');
+  assert.equal(await hd('/auth/google?tester=1'), null);
+  // the listed account gets in (as a teacher, waiting for approval like any other); others still don't
+  const g = ctx.client();
+  assert.equal((await g.signIn(mock, guest, undefined, { role: 'teacher' })).headers.get('location'), '/index.html');
+  assert.equal((await g.me()).role, 'teacher');
+  assert.equal((await ctx.client().signIn(mock, user(8, { hd: undefined, email: 'other@gmail.com' }))).headers.get('location'), '/login.html?error=domain');
+  mock.claimOverrides = { email_verified: false };
+  assert.notEqual((await ctx.client().signIn(mock, user(9, { hd: undefined, email: 'tester@gmail.com' }))).headers.get('location'), '/index.html');
+  mock.claimOverrides = {};
+  // taken off the list: no new sign-ins
+  await boss.put('/api/admin/testers', { emails: [] });
+  assert.equal((await ctx.client().signIn(mock, guest)).headers.get('location'), '/login.html?error=domain');
+  assert.equal(await hd('/auth/google?tester=1'), 'school.test');
+});
