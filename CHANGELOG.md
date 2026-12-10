@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.11.0](https://github.com/coolguy1333/MHS-Today/compare/v2.10.0...v2.11.0) (2026-12-10)
+
+
+### Features
+
+* ask everyone on the Today page to check their classes when semester 2 starts ([f34b796](https://github.com/coolguy1333/MHS-Today/commit/f34b796540202efd9ced4b70bb2457102190517a))
+* ask everyone on the Today page to check their classes when semester 2 starts ([1ada9e6](https://github.com/coolguy1333/MHS-Today/commit/1ada9e66f936aec6d5a6cd5d45a2c307cc88dc07))
+
 ## [2.10.0](https://github.com/coolguy1333/MHS-Today/compare/v2.9.0...v2.10.0) (2026-12-10)
 
 
