@@ -1058,3 +1058,129 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 /* link targets on the plans page are at least 24px tall */
 .reach-panel a, .reach-fix a, .plan-help a, #plans a:not(.btn) { display: inline-block; min-height: 24px; line-height: 24px; }
 .plan-toggle, .plan-actions .linklike { text-align: left; }
+
+/* ---- the planner's week grid (plans.js renderGrid): a box per class and day, text first ---- */
+.pb-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 6px; }
+.pb-week { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.pb-week h2 { margin: 0; font-size: 1.35rem; }
+.pb-week .btn { min-width: 36px; }
+.pb-search { display: flex; gap: 6px; margin: 0; }
+.pb-search input { width: 11rem; max-width: 100%; padding: 6px 10px; }
+.pb-undo { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--current); }
+.pb-undo[hidden] { display: none; }
+.pb-grid { display: grid; grid-template-columns: minmax(6.5rem, 0.7fr) repeat(var(--pb-cols, 5), minmax(0, 1fr)); border-top: 1px solid var(--border); border-left: 1px solid var(--border); }
+.pb-grid.flip { grid-template-columns: minmax(6rem, 0.5fr) repeat(var(--pb-cols, 5), minmax(8.5rem, 1fr)); overflow-x: auto; }
+.pb-grid > * { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
+.pb-corner { background: var(--bg); }
+.pb-dayhead { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 6px 8px; background: var(--bg); }
+.pb-dayhead.today { box-shadow: inset 0 3px 0 var(--gold-edge); }
+.pb-dayname { font: inherit; font-weight: 700; padding: 2px 0; border: 0; background: none; color: var(--text); cursor: pointer; text-align: left; }
+.pb-dayname:hover { text-decoration: underline; }
+.pb-cog { margin-left: auto; font: inherit; line-height: 1; min-width: 30px; min-height: 30px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.pb-cog:hover, .pb-cog:focus-visible { border-color: var(--border); color: var(--text); }
+.pb-classhead { display: grid; align-content: start; gap: 2px; padding: 8px; background: var(--bg); border-left: 4px solid var(--pb-color); overflow-wrap: anywhere; }
+.pb-classhead strong { font-size: 0.82rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.pb-cell { position: relative; padding: 6px 8px 8px; background: var(--card); min-height: 5.5rem; display: grid; align-content: start; gap: 4px; }
+.pb-cell.off { background: var(--bg); align-content: center; justify-items: center; min-height: 3rem; }
+.pb-cell.today { background: color-mix(in srgb, var(--current) 45%, var(--card)); }
+.pb-cell.over { outline: 2px dashed var(--primary); outline-offset: -3px; }
+.pb-offday { display: grid; align-content: start; gap: 8px; padding: 14px 8px; background: var(--bg); color: var(--muted); text-align: center; }
+.pb-offday .pb-box { text-align: left; color: var(--text); }
+.pb-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; font-size: 0.72rem; letter-spacing: 0.04em; }
+.pb-label { text-transform: uppercase; font-weight: 700; color: var(--muted); border-bottom: 2px solid var(--pb-color); }
+.pb-time { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pb-box { position: relative; display: grid; gap: 3px; cursor: grab; border-radius: 6px; overflow-wrap: anywhere; }
+.pb-box:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.pb-box.dragging { opacity: 0.45; }
+.pb-box.stranded { padding: 6px; border: 1px dashed var(--danger); background: var(--card); }
+.pb-box.private .pb-title, .pb-box.private .pb-text { color: var(--muted); }
+.pb-flags { display: flex; flex-wrap: wrap; gap: 4px; }
+.pb-flags:empty { display: none; }
+.pb-title { font-weight: 700; line-height: 1.3; }
+.pb-text { font-size: 0.9rem; line-height: 1.4; white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical; overflow: hidden; }
+.pb-text:empty { display: none; }
+.pb-text ol { margin: 2px 0 0; padding-left: 1.3em; }
+.pb-hw { font-size: 0.88rem; }
+.pb-links { display: flex; flex-wrap: wrap; gap: 2px 10px; }
+.pb-warn { color: var(--danger); }
+.pb-tools { display: flex; gap: 4px; justify-content: flex-end; }
+.pb-edit, .pb-more { font: inherit; font-size: 0.78rem; font-weight: 600; min-height: 26px; padding: 2px 9px; border: 1px solid var(--border); border-radius: 999px; background: var(--card); color: var(--link); cursor: pointer; }
+.pb-more { padding: 2px 7px; }
+.pb-add { justify-self: start; font: inherit; font-size: 0.85rem; font-weight: 600; min-height: 30px; padding: 2px 4px; border: 0; background: none; color: var(--link); cursor: pointer; }
+.pb-add:hover { text-decoration: underline; }
+.dense .pb-cell { min-height: 3.6rem; }
+.pb-menu { position: absolute; z-index: 20; top: 100%; right: 0; display: grid; gap: 2px; min-width: 15rem; padding: 6px; text-align: left; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18); }
+.pb-menu .linklike { text-align: left; min-height: 38px; padding: 4px 8px; text-decoration: none; border-radius: 6px; }
+.pb-menu .linklike:hover, .pb-menu .linklike:focus-visible { background: var(--bg); }
+.pb-tools { position: relative; }
+.pb-quick { display: grid; gap: 6px; }
+.pb-quick input, .pb-quick textarea { width: 100%; font: inherit; font-size: 0.92rem; padding: 6px 8px; }
+.pb-cell.editing { outline: 2px solid var(--primary); outline-offset: -2px; z-index: 1; }
+.pb-daytabs { display: none; }
+.pb-stranded { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.pb-results .list-row { align-items: flex-start; }
+/* the full editor: the plan on the left, what's attached to it on the right */
+.plan-sheet.pb-editor { width: min(960px, 100%); }
+.pb-ed-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+.pb-chip { font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; border: 2px solid var(--pb-color); }
+.pb-repeat { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 8px; }
+.pb-repeat select { width: auto; min-height: 36px; padding: 4px 8px; }
+.pb-repeat [hidden] { display: none; }
+.sheet-body { display: grid; gap: 12px; }
+.plan-titlebox { width: 100%; font: inherit; font-weight: 700; padding: 8px 10px; }
+.plan-main { display: grid; gap: 6px; }
+.plan-extras { display: grid; gap: 4px; margin: 0; padding: 8px 0 0; border: 0; border-top: 1px solid var(--border); }
+.plan-extras legend { font-weight: 700; padding: 0; }
+.sheet-foot { gap: 10px; align-items: center; }
+.sheet-foot .plan-state { margin-right: auto; }
+.sheet-foot #ed-delete { min-width: 0; margin-right: 4px; }
+@media (min-width: 761px) {
+  .pb-editor .plan-box { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(15rem, 1fr); gap: 10px 18px; align-items: start; }
+  .pb-editor .plan-box > .plan-lesson, .pb-editor .plan-box > .plan-more-bar { grid-column: 1 / -1; }
+  .pb-editor .plan-box > .plan-main { grid-column: 1; }
+  .pb-editor .plan-box > .plan-more { grid-column: 2; padding-left: 18px; border-left: 1px solid var(--border); margin: 0; }
+  .pb-editor .plan-main textarea { min-height: 15rem; }
+}
+.pb-editor .plan-more-bar:has(.plan-toggle[hidden]) { display: none; }
+/* the month: titles only, a line per class */
+.pm { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.pm th { font-size: 0.8rem; text-align: left; padding: 4px 6px; color: var(--muted); }
+.pm-day { vertical-align: top; padding: 6px; border: 1px solid var(--border); min-width: 7rem; }
+.pm-day.off { background: var(--bg); }
+.pm-day.today { box-shadow: inset 0 3px 0 var(--gold-edge); }
+.pm-date { font: inherit; font-weight: 700; font-size: 0.85rem; padding: 0; border: 0; background: none; color: var(--text); cursor: pointer; }
+.pm-date:hover { text-decoration: underline; }
+.pm-line { display: block; width: 100%; font: inherit; font-size: 0.82rem; text-align: left; padding: 2px 0; border: 0; background: none; color: var(--text); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pm-line:hover { text-decoration: underline; }
+/* a phone: one day at a time, the week's days as tabs, each class's box under its name */
+@media (max-width: 760px) {
+  .pb-head { align-items: stretch; }
+  .pb-search { flex: 1; }
+  .pb-search input { flex: 1; width: auto; min-height: 40px; }
+  .pb-daytabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; margin-bottom: 8px; }
+  .pb-daytab { font: inherit; display: grid; justify-items: center; gap: 0; padding: 6px 2px; min-height: 52px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); cursor: pointer; }
+  .pb-daytab span { font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+  .pb-daytab.on { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+  .pb-daytab.today strong { text-decoration: underline; text-decoration-color: var(--gold-edge); text-underline-offset: 3px; }
+  .pb-grid, .pb-grid.flip { display: block; border: 0; overflow: visible; }
+  .pb-grid > * { border: 0; }
+  .pb-corner, .pb-classhead, .pb-grid [data-d]:not(.cur) { display: none; }
+  .pb-dayhead.cur { border-radius: 8px; margin-bottom: 8px; }
+  .pb-cell.cur { border: 1px solid var(--border); border-left: 4px solid var(--pb-color); border-radius: 8px; margin-bottom: 8px; }
+  .pb-cell.off.cur { display: none; }
+  .pb-offday.cur { border: 1px solid var(--border); border-radius: 8px; }
+  .pb-edit, .pb-more { min-height: 36px; padding: 4px 14px; }
+  .pb-add { min-height: 40px; }
+  .pb-cog { min-width: 40px; min-height: 40px; }
+  .pb-menu { left: 0; right: auto; }
+  .pb-dayhead .pb-menu { left: auto; right: 0; }
+}
+@media print { .pb-menu, .pb-tools, .pb-cog, .pb-add, .pb-daytabs, .pb-search, .pb-undo { display: none !important; } }
+.plan-more .plan-extras label.check { display: flex; align-items: flex-start; gap: 8px; font-weight: 400; }
+.plan-extras .check input { flex: none; width: 18px; height: 18px; margin-top: 2px; }
+.pb-classhead .reach-badge { white-space: normal; justify-self: start; text-align: left; }
+@media (max-width: 760px) {
+  .pb-search { min-width: 0; flex-basis: 100%; }
+  .pb-search input { min-width: 0; }
+}
+.pb-add::before { content: '+ '; }

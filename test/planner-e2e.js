@@ -51,11 +51,18 @@ async function plannerE2e({ browser, mock, step }) {
     await t.goto(`${base}/auth/google`); await t.waitForLoadState('networkidle');
     await call(t, 'PUT', '/api/classes', { yellow: { name: 'Biology' }, pink: { name: 'Biology' }, green: { name: 'Biology' }, red: { name: 'Chemistry' } });
 
+    // an empty box: "+ Add plan" types in the box, "Full editor" opens the whole plan; a filled one has Edit
+    const openEd = async (b) => {
+      const c = t.locator(`.pb-cell[data-b="${b}"]:not(.off)`).first();
+      if (await c.locator('.pb-edit').count()) await c.locator('.pb-edit').click();
+      else { await c.locator('.pb-add').click(); await c.locator('.pb-quick button:has-text("Full editor")').click(); }
+      await t.waitForSelector('dialog.plan-sheet[open] textarea');
+    };
     // the Week grid is the default
     await t.goto(`${base}/plans.html`);
-    await t.waitForSelector('.pg button.pg-cell');
+    await t.waitForSelector('.pb-grid .pb-cell');
     assert.equal(await t.getAttribute('#tab-grid', 'aria-selected'), 'true');
-    assert.equal(await t.locator('.pg-row').count(), 4, 'one row per class');
+    assert.equal(await t.locator('.pb-classhead').count(), 4, 'one row per class');
 
     // linking the three Biology sections: ticked already, then lessons follow by themselves
     await t.click('#plan-menu summary'); await t.click('#menu-lessons');
@@ -66,9 +73,7 @@ async function plannerE2e({ browser, mock, step }) {
     await t.waitForSelector('dialog .plan-course-head');
     await t.keyboard.press('Escape');
     await t.waitForFunction(() => !document.querySelector('dialog'));
-    const yellowCells = t.locator('.pg-row:has-text("Yellow") button.pg-cell');
-    await yellowCells.first().click();
-    await t.waitForSelector('dialog.plan-sheet[open] textarea');
+    await openEd('yellow');
     await t.locator('dialog.plan-sheet[open] .plan-lesson:has-text("Lesson 1")').waitFor(); // what is written on a linked class is the next lesson
     await t.locator('dialog.plan-sheet[open] textarea').fill('Cells: the basics');
     await t.locator('dialog.plan-sheet[open] .plan-state:has-text("Saved ✓")').waitFor();
@@ -76,18 +81,16 @@ async function plannerE2e({ browser, mock, step }) {
     assert.doesNotMatch(await t.locator('dialog.plan-sheet[open] .plan-state').innerText(), /Not saved/);
     await t.locator('dialog.plan-sheet[open] button:has-text("Done")').first().click();
     await t.waitForFunction(() => !document.querySelector('dialog'));
-    await t.waitForFunction(() => document.querySelectorAll('.pg-row').length === 4 && [...document.querySelectorAll('.pg-row')].filter((r) => /Cells: the basics/.test(r.innerText)).length === 3);
+    await t.waitForFunction(() => ['yellow', 'pink', 'green'].every((b) => [...document.querySelectorAll(`.pb-cell[data-b="${b}"]`)].some((c) => /Cells: the basics/.test(c.innerText))));
     step('planner: Week grid is the default; linking three sections makes one lesson show in each, with no per-day tapping');
 
     // Copy last week works from the grid: Chemistry (not in the course) planned this week, copied next week
-    const chem = t.locator('.pg-row:has-text("Chemistry") button.pg-cell');
-    await chem.first().click();
-    await t.waitForSelector('dialog.plan-sheet[open] textarea');
+    await openEd('red');
     await t.locator('dialog.plan-sheet[open] textarea').fill('Lab safety');
     await t.locator('dialog.plan-sheet[open] .plan-state:has-text("Saved ✓")').waitFor();
     await t.locator('dialog.plan-sheet[open] button:has-text("Done")').first().click();
     await t.waitForFunction(() => !document.querySelector('dialog'));
-    await t.waitForFunction(() => [...document.querySelectorAll('.pg-row')].some((r) => /Lab safety/.test(r.innerText)));
+    await t.waitForFunction(() => [...document.querySelectorAll('.pb-cell[data-b="red"]')].some((c) => /Lab safety/.test(c.innerText)));
     // a week template (saved from this week) fills the next week's three Biology sections, one plan each
     await t.click('#plan-menu summary'); await t.click('#menu-savetpl');
     await t.waitForSelector('dialog.plan-sheet input[aria-label="Name for this week template"]');
@@ -95,11 +98,11 @@ async function plannerE2e({ browser, mock, step }) {
     await t.locator('dialog button:has-text("Save")').first().click();
     await t.waitForFunction(() => !document.querySelector('dialog'));
     await t.click('#range-next');
-    await t.waitForSelector('.pg button.pg-cell');
+    await t.waitForSelector('.pb-grid .pb-cell');
     await t.waitForFunction(() => /Week of Oct 5/.test(document.querySelector('#range-title').textContent));
     await t.click('#plan-menu summary'); await t.click('#menu-copy');
     await t.waitForFunction(() => /Copied \d+ plan/.test(document.body.innerText), null, { timeout: 15000 });
-    assert.ok([...(await t.locator('.pg-row:has-text("Chemistry")').allInnerTexts())].some((x) => /Lab safety/.test(x)), 'Chemistry was copied into next week');
+    assert.ok((await t.locator('.pb-cell[data-b="red"]').allInnerTexts()).some((x) => /Lab safety/.test(x)), 'Chemistry was copied into next week');
     assert.equal(/Nothing to copy/.test(await t.locator('body').innerText()), false);
     await t.click('#range-next');
     await t.waitForFunction(() => /Week of Oct 12/.test(document.querySelector('#range-title').textContent));
@@ -109,8 +112,113 @@ async function plannerE2e({ browser, mock, step }) {
     await t.waitForFunction(() => /Added \d+ plan/.test(document.body.innerText), null, { timeout: 15000 });
     assert.equal(/same class and day/.test(await t.locator('body').innerText()), false, 'no clash between the three sections');
     await t.waitForFunction(() => !document.querySelector('dialog'));
-    await t.waitForFunction(() => [...document.querySelectorAll('.pg-row')].filter((r) => /Cells: the basics/.test(r.innerText)).length === 3);
+    await t.waitForFunction(() => ['yellow', 'pink', 'green'].every((b) => [...document.querySelectorAll(`.pb-cell[data-b="${b}"]`)].some((c) => /Cells: the basics/.test(c.innerText))));
     step('planner: Copy last week from the Week grid; a week template fills three same-named sections');
+
+    // ---- the Planbook-style tools, on Chemistry in a week of its own ----
+    await t.click('#range-next');
+    await t.waitForFunction(() => /Week of Oct 19/.test(document.querySelector('#range-title').textContent));
+    await t.waitForSelector('.pb-grid .pb-cell[data-b="red"]:not(.off)');
+    const reds = await t.locator('.pb-cell[data-b="red"]:not(.off)').evaluateAll((els) => els.map((e) => e.dataset.d).sort());
+    assert.ok(reds.length >= 3, 'Chemistry meets at least three days that week');
+    const [d1, d2, d3] = reds;
+    const cellOf = (d) => t.locator(`.pb-cell[data-k="${d}|red"]`);
+    const has = (d, re) => t.waitForFunction(([k, src]) => { const c = document.querySelector(`.pb-cell[data-k="${k}"]`); return c && new RegExp(src).test(c.innerText); }, [`${d}|red`, re.source]);
+    const empty = (d) => t.waitForFunction((k) => { const c = document.querySelector(`.pb-cell[data-k="${k}"]`); return c && c.querySelector('.pb-add'); }, `${d}|red`);
+    const quick = async (d, title, text, hw) => {
+      await cellOf(d).locator('.pb-add').click();
+      const f = cellOf(d).locator('.pb-quick');
+      await f.locator('input[aria-label$="title"]').fill(title);
+      await f.locator('textarea').fill(text);
+      if (hw) await f.locator('input[aria-label$="homework"]').fill(hw);
+      await f.locator('button:has-text("Save")').click();
+      await has(d, new RegExp(title));
+    };
+    const boxMenu = async (d, item) => { await cellOf(d).locator('.pb-more').click(); await t.locator(`.pb-menu button:has-text("${item}")`).click(); };
+    // quick edit: typed in the box, with a title and homework
+    await quick(d1, 'Moles', 'Intro to moles', 'p. 12');
+    assert.match(await cellOf(d1).innerText(), /Moles[\s\S]*Intro to moles[\s\S]*HW:\s*p\. 12/);
+    assert.equal((await call(t, 'GET', `/api/plans?from=${d1}&to=${d1}`)).find((p) => p.block === 'red').title, 'Moles');
+    await quick(d2, 'Molar mass', 'Worksheet');
+    // double-click opens quick edit on a written plan; Escape leaves it as it was
+    await cellOf(d2).locator('.pb-text').dblclick();
+    await cellOf(d2).locator('.pb-quick textarea').fill('never saved');
+    await t.keyboard.press('Escape');
+    await has(d2, /Worksheet/);
+    step('planner: quick edit in the box (title, plan, homework); double-click to edit, Escape to leave');
+
+    // the day's cog: bump everything forward, then undo it
+    await t.locator(`.pb-dayhead[data-d="${d1}"] .pb-cog`).click();
+    await t.locator('.pb-menu button:has-text("Bump")').click();
+    await t.click('#bump-go');
+    await empty(d1); await has(d2, /Moles/); await has(d3, /Molar mass/);
+    assert.equal(await t.locator('#plan-undo').isVisible(), true, 'the bump can be undone');
+    await t.click('#undo-btn');
+    await has(d1, /Moles/); await has(d2, /Molar mass/); await empty(d3);
+    // a locked plan stays put and the bump goes around it
+    await boxMenu(d2, 'Lock to this day');
+    await has(d2, /Locked/);
+    await boxMenu(d1, 'Bump this class forward');
+    await empty(d1); await has(d2, /Molar mass/); await has(d3, /Moles/);
+    step('planner: the day cog bumps plans forward, Undo takes it back, locked plans stay on their day');
+
+    // move or copy: from the box's menu, and by dragging a box onto another day
+    await boxMenu(d3, 'Move or copy');
+    await t.locator('dialog input[aria-label="To day"]').fill(d1);
+    await t.click('#move-copy');
+    await has(d1, /Moles/); await has(d3, /Moles/);
+    await boxMenu(d3, 'Delete');
+    await empty(d3);
+    await cellOf(d1).locator('.pb-box').dragTo(cellOf(d3));
+    await t.waitForSelector('dialog #move-move');
+    assert.match(await t.locator('dialog').innerText(), /Move or copy plan\?[\s\S]*Chemistry/);
+    await t.click('#move-move');
+    await empty(d1); await has(d3, /Moles/);
+    // the deleted copy can be put back for three days (its day is taken now, so it says so)
+    await t.click('#plan-menu summary'); await t.click('#menu-trash');
+    await t.waitForSelector('dialog .list-row');
+    assert.match(await t.locator('dialog').innerText(), /Recently deleted[\s\S]*Moles[\s\S]*Day is taken/);
+    await t.keyboard.press('Escape'); await t.waitForFunction(() => !document.querySelector('dialog'));
+    step('planner: move or copy from the menu or by dragging; deleted plans wait in Recently deleted');
+
+    // the full editor: hide from students, repeat on the class's coming days
+    await cellOf(d3).locator('.pb-edit').click();
+    await t.waitForSelector('dialog.plan-sheet[open] textarea');
+    assert.equal(await t.locator('dialog.plan-sheet[open] .plan-titlebox').inputValue(), 'Moles');
+    await t.locator('dialog.plan-sheet[open] input[aria-label$="hide from students"]').check();
+    await t.locator('dialog.plan-sheet[open] .plan-state:has-text("Saved ✓")').waitFor();
+    await t.selectOption('#repeat-often', 'weekly'); await t.selectOption('#repeat-span', '2');
+    await t.click('#repeat-go');
+    await t.waitForFunction(() => /Repeated|Copied|Added/.test(document.body.innerText), null, { timeout: 15000 });
+    await t.locator('dialog.plan-sheet[open] button:has-text("Done")').first().click();
+    await t.waitForFunction(() => !document.querySelector('dialog'));
+    await has(d3, /Hidden from students/);
+    const later = (await call(t, 'GET', `/api/plans?from=${addDays(d3, 1)}&to=${addDays(d3, 21)}`)).filter((p) => p.block === 'red' && p.title === 'Moles');
+    assert.ok(later.length >= 1, 'the plan repeats on later days');
+    // search finds it; the month shows the weeks at a glance; the grid flips
+    await t.fill('#plan-q', 'molar'); await t.press('#plan-q', 'Enter');
+    await t.waitForSelector('dialog .pb-results .list-row');
+    assert.match(await t.locator('dialog .pb-results').innerText(), /Molar mass/);
+    await t.locator('dialog .pb-results button:has-text("Open week")').first().click();
+    await t.waitForFunction(() => !document.querySelector('dialog'));
+    await t.click('#tab-month'); await t.waitForSelector('table.pm .pm-line');
+    assert.ok((await t.locator('table.pm .pm-line').allInnerTexts()).some((x) => /Molar mass/.test(x)), 'the month lists the plan');
+    await t.click('#tab-grid'); await t.waitForSelector('.pb-grid .pb-cell');
+    await t.click('#plan-menu summary'); await t.click('#menu-flip');
+    await t.waitForSelector('.pb-grid.flip');
+    await t.click('#plan-menu summary'); await t.click('#menu-flip');
+    await t.waitForFunction(() => !document.querySelector('.pb-grid.flip'));
+    step('planner: full editor hides a plan from students and repeats it; search, month view, flipped grid');
+
+    // a phone: one day at a time, the days as tabs, nothing wider than the screen
+    await t.setViewportSize({ width: 390, height: 800 });
+    await t.waitForSelector('.pb-daytab');
+    await t.locator(`.pb-daytab[data-d="${d2}"]`).click();
+    assert.equal(await cellOf(d2).isVisible(), true);
+    assert.equal(await cellOf(d3).isVisible(), false, 'only the picked day shows');
+    assert.equal(await t.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false, 'no sideways scroll');
+    await t.setViewportSize({ width: 1280, height: 900 });
+    step('planner: on a phone the week is one day at a time, with day tabs');
   } finally {
     for (const c of contexts) await c.close().catch(() => {});
     await app.close().catch(() => {});

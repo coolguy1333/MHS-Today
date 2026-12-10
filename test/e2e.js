@@ -671,16 +671,22 @@ const step = (m) => console.log('•', m);
   }
   // the week grid is the main view: tap a cell for the pop-up; steps, templates; Google shown only when on
   {
-    await tea.page.goto(base + '/plans.html?view=grid'); await tea.page.waitForSelector('.pg button.pg-cell');
+    await tea.page.goto(base + '/plans.html?view=grid'); await tea.page.waitForSelector('.pb-grid .pb-cell');
     assert.equal(await tea.page.getAttribute('#tab-grid', 'aria-selected'), 'true', 'the grid is the default');
     assert.equal(await tea.page.locator('#plan-menu').isVisible(), true);
-    const cell = tea.page.locator('button.pg-cell[data-k="2026-10-01|red"]');
-    assert.match(await cell.innerText(), /\+ Plan/);
-    await cell.click(); await tea.page.waitForSelector('dialog.plan-sheet[open] textarea');
+    // an empty box: "+ Add plan" types right in the box, "Full editor" opens the whole plan
+    const openEd = async (k) => {
+      const c = tea.page.locator(`.pb-cell[data-k="${k}"]`);
+      if (await c.locator('.pb-edit').count()) await c.locator('.pb-edit').click();
+      else { await c.locator('.pb-add').click(); await c.locator('.pb-quick button:has-text("Full editor")').click(); }
+      await tea.page.waitForSelector('dialog.plan-sheet[open] textarea');
+    };
+    const cell = tea.page.locator('.pb-cell[data-k="2026-10-01|red"]');
+    assert.match(await cell.innerText(), /Add plan/);
+    await openEd('2026-10-01|red');
     const sheet = tea.page.locator('dialog.plan-sheet[open]');
     await sheet.locator('textarea').fill('Grid plan');
     await sheet.locator('.plan-state:has-text("Saved ✓")').waitFor();
-    await sheet.locator('button[aria-expanded]').click();
     await sheet.locator('button:has-text("+ Add a step")').click();
     await sheet.locator('input[aria-label$="step 1"]').fill('Warm up');
     await sheet.locator('button:has-text("+ Add a step")').click();
@@ -697,10 +703,9 @@ const step = (m) => console.log('•', m);
     await tea.page.waitForFunction(() => document.querySelector('dialog.plan-sheet select option[value]:not([value=""])'));
     await sheet.locator('button:has-text("Done")').first().click();
     await tea.page.waitForFunction(() => !document.querySelector('dialog'));
-    await tea.page.waitForSelector('button.pg-cell.has[data-k="2026-10-01|red"]');
-    assert.match(await tea.page.locator('button.pg-cell[data-k="2026-10-01|red"]').innerText(), /Grid plan/, 'the cell shows the plan');
-    await tea.page.locator('button.pg-cell[data-k="2026-10-02|red"]').click();
-    await tea.page.waitForSelector('dialog.plan-sheet[open] textarea');
+    await tea.page.waitForSelector('.pb-cell[data-k="2026-10-01|red"] .pb-box');
+    assert.match(await tea.page.locator('.pb-cell[data-k="2026-10-01|red"]').innerText(), /Grid plan/, 'the box shows the plan');
+    await openEd('2026-10-02|red');
     await tea.page.locator('dialog.plan-sheet[open] summary:has-text("More")').click();
     await tea.page.locator('dialog.plan-sheet[open] select[aria-label="Use a template"]').selectOption({ label: 'Practice day' });
     await tea.page.locator('dialog.plan-sheet[open] .plan-state:has-text("Saved ✓")').waitFor();
@@ -713,9 +718,8 @@ const step = (m) => console.log('•', m);
     const calls = [];
     await tea.page.route('**/api/integrations', (r) => r.fulfill({ json: { enabled: true, connected: true, features: [{ id: 'calendar', on: true }, { id: 'tasks', on: true }, { id: 'classroom', on: true }] } }));
     await tea.page.route('**/api/integrations/google/**', (r) => { calls.push(`${r.request().method()} ${new URL(r.request().url()).pathname} ${r.request().postData() || ''}`); r.fulfill({ json: { added: 1, skipped: 0, kind: 'announcement', state: 'DRAFT', created: 0, updated: 1 } }); });
-    await tea.page.reload(); await tea.page.waitForSelector('.pg button.pg-cell');
-    await tea.page.locator('button.pg-cell[data-k="2026-10-01|red"]').click();
-    await tea.page.waitForSelector('dialog.plan-sheet[open] textarea');
+    await tea.page.reload(); await tea.page.waitForSelector('.pb-grid .pb-cell');
+    await openEd('2026-10-01|red');
     await tea.page.locator('dialog.plan-sheet[open] summary:has-text("More")').click();
     assert.deepEqual(await tea.page.locator('dialog.plan-sheet[open] .plan-google button').allInnerTexts(), ['Send to Google Calendar', 'Add homework to Google Tasks', 'Post to Classroom (as a draft)']);
     await tea.page.locator('dialog.plan-sheet[open] button:has-text("Post to Classroom")').click();
