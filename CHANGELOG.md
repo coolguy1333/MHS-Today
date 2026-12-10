@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.8.0](https://github.com/coolguy1333/MHS-Today/compare/v2.7.0...v2.8.0) (2026-12-10)
+
+
+### Features
+
+* public links are for teachers only by default, and the terms page covers them ([df145e1](https://github.com/coolguy1333/MHS-Today/commit/df145e18a1f883f68e292ce4c04e2eb64b4df19e))
+* public links are for teachers only by default, and the terms page covers them ([f4d0d28](https://github.com/coolguy1333/MHS-Today/commit/f4d0d2849d393731f2ac0d2ab7f89769d813ef82))
+
 ## [2.7.0](https://github.com/coolguy1333/MHS-Today/compare/v2.6.1...v2.7.0) (2026-12-10)
 
 
