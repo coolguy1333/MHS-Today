@@ -796,10 +796,19 @@
       ? `${status.graduation <= today() ? 'Graduation was' : 'Graduation is'} ${fmtLongDay(status.graduation)}. ${status.seniors} senior${status.seniors === 1 ? '' : 's'} (12th grade) ${status.graduation <= today() ? 'left' : 'will be archived'}${status.archived ? `; ${status.archived} archived account${status.archived === 1 ? '' : 's'}` : ''}.`
       : `No graduation day set. ${status.seniors} senior${status.seniors === 1 ? '' : 's'} (12th grade).`;
   }
+  function renderSemester() {
+    $('semester-date').value = status.semester2 || '';
+    $('semester-note').textContent = status.semester2Day
+      ? `People ${status.semester2Day <= today() ? 'have been asked since' : 'will be asked from'} ${fmtLongDay(status.semester2Day)}${status.semester2 ? '' : ' (worked out from the calendar)'}.`
+      : 'No date yet: nobody is asked. Set one here, or name a day off "End of SEM 1" on the calendar.';
+  }
+  const saveSemester = (semester2) => async () => { await api('PUT', '/api/admin/school', { semester2 }); await reloadStatus(); renderSemester(); toast('Saved'); };
+  $('semester-form').addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, saveSemester($('semester-date').value || null)); });
+  $('semester-clear').addEventListener('click', (e) => busy(e.currentTarget, saveSemester(null)));
   const saveGraduation = (graduation) => async () => { await api('PUT', '/api/admin/school', { graduation }); await reloadStatus(); renderGraduation(); toast('Saved'); };
   $('grad-form').addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, saveGraduation($('grad-date').value || null)); });
   $('grad-clear').addEventListener('click', (e) => busy(e.currentTarget, saveGraduation(null)));
-  loaders.people = async () => { await reloadUsers(); await reloadStatus(); renderGraduation(); };
+  loaders.people = async () => { await reloadUsers(); await reloadStatus(); renderGraduation(); renderSemester(); };
 
   // ======================================================================= lists edited in a dialog
   // links, tools, announcements, countdowns: each change saves the whole list right away.
