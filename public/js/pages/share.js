@@ -92,7 +92,7 @@
     const g = data.group;
     return [
       card(null, g.description ? h('p', null, g.description) : null,
-        h('p', { class: 'small muted' }, [g.kind ? g.kind[0].toUpperCase() + g.kind.slice(1) : '', g.advisor ? `Advisor: ${g.advisor}` : '', `${g.memberCount} ${g.memberCount === 1 ? 'member' : 'members'}`].filter(Boolean).join(' · ')),
+        h('p', { class: 'small muted' }, [g.kind ? g.kind[0].toUpperCase() + g.kind.slice(1) : '', `${g.memberCount} ${g.memberCount === 1 ? 'member' : 'members'}`].filter(Boolean).join(' · ')),
         g.links.length ? h('p', null, g.links.map((l) => h('a', { class: 'btn small secondary', href: l.url, target: '_blank', rel: 'noopener noreferrer' }, `${l.title} ↗`))) : null),
       card('Events', eventList(data.events))
     ];

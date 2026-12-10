@@ -22,7 +22,7 @@ const EXPIRES = { never: null, 7: 7, 30: 30, 180: 180, 365: 365 };
 const MODES = ['on', 'teachers', 'off'];
 
 module.exports = function sharesFeature(app, parts) {
-  const { route, state, db, config, HttpError, bad, getUser, limiter, clientIp, today, cal, bell, hasOwn, isAdmin, isTeacher, approvedTeacher } = app;
+  const { route, state, db, config, HttpError, bad, getUser, limiter, clientIp, today, cal, bell, hasOwn, isAdmin, isTeacher, approvedTeacher, reports } = app;
   const { plans, groups, calendarFeed } = parts;
   if (!Array.isArray(state.shares)) state.shares = [];
 
@@ -32,7 +32,7 @@ module.exports = function sharesFeature(app, parts) {
   const urlOf = (s) => `${config.publicUrl}/share.html#t=${s.token}`;
   const firstName = (u) => String(u.name || '').trim().split(/\s+/)[0] || 'Someone';
   // a teacher is named in full (their name is on the school's site); a student by first name only
-  const ownerName = (u) => (isTeacher(u) ? u.name : firstName(u));
+  const ownerName = (u) => (approvedTeacher(u) ? u.name : firstName(u));
 
   // ---- what each kind of link holds; null = the link no longer works (its class or group is gone, …)
   function titleOf(s, owner) {
@@ -54,8 +54,8 @@ module.exports = function sharesFeature(app, parts) {
       };
     }
     if (s.kind === 'calendar') {
-      const mine = new Set(state.classEvents.filter((i) => i.by === owner.id).map((i) => `cw-${i.id}`));
-      const open = new Set(state.events.filter((e) => e.visibility === 'public').map((e) => e.id));
+      const mine = new Set(state.classEvents.filter((i) => i.by === owner.id && reports.visible('classwork', i.id, i.by, null)).map((i) => `cw-${i.id}`));
+      const open = new Set(state.events.filter((e) => e.visibility === 'public' && reports.visible('event', e.id, e.by, null)).map((e) => e.id));
       const okPlans = new Set(approvedTeacher(owner) ? plans.publicPlans(owner, null, cal.addDays(t, -14), cal.addDays(t, 366)).map((p) => `plan-${p.id}`) : []);
       const keep = (it) => (it.kind === 'todo' ? true
         : it.kind === 'classwork' ? mine.has(it.uid)
