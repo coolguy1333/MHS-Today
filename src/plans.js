@@ -366,7 +366,7 @@ module.exports = function plans(app) {
     const ids = new Set(Object.keys(u.plans));
     const back = Object.values(u.plans).filter((p) => p && hasOwn(user.classes, p.block)); // (a class dropped since then stays gone)
     const taken = new Set(back.map((p) => `${p.block}|${p.date}`));
-    state.plans = [...state.plans.filter((p) => !(p.by === user.id && (ids.has(p.id) || taken.has(`${p.block}|${p.date}`)))), ...back.map((p) => structuredClone(p))];
+    state.plans = [...state.plans.filter((p) => !(p.by === user.id && (ids.has(p.id) || taken.has(`${p.block}|${p.date}`)))), ...back.map((p) => ({ ...structuredClone(p), name: user.classes[p.block].name }))]; // (under the class's name now, if it was renamed since)
     const cids = new Set(Object.keys(u.courses));
     state.planCourses = [...state.planCourses.filter((c) => !(c.by === user.id && cids.has(c.id))), ...Object.values(u.courses).filter(Boolean).map((c) => structuredClone(c))];
     const own = new Set([...state.planCourses.filter((c) => c.by === user.id).map((c) => c.id), ...cids]);

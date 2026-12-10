@@ -678,6 +678,7 @@ function showProfileCard(p) {
 function colorDot(color) {
   const d = h('span', { class: 'dot', 'aria-hidden': 'true' });
   if (/^#[0-9a-fA-F]{6}$/.test(color || '')) d.style.background = color;
+  else d.classList.add('dot-none'); // no color of its own (Advisory): the site's color, as in the week grid
   return d;
 }
 
