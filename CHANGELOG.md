@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.8.1](https://github.com/coolguy1333/MHS-Today/compare/v2.8.0...v2.8.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* undo keeps a renamed class's name, lunch needs a class period, advisory dot color ([088c548](https://github.com/coolguy1333/MHS-Today/commit/088c54882436305543aac509c83528405d7262d4))
+* undo keeps a renamed class's name, lunch needs a class period, advisory dot color ([f967af5](https://github.com/coolguy1333/MHS-Today/commit/f967af51c730f34018739c4de5ad0f27f33e9c17))
+
 ## [2.8.0](https://github.com/coolguy1333/MHS-Today/compare/v2.7.0...v2.8.0) (2026-12-10)
 
 
