@@ -1,5 +1,29 @@
 # Changelog
 
+## [2.7.0](https://github.com/coolguy1333/MHS-Today/compare/v2.6.1...v2.7.0) (2026-12-10)
+
+
+### Features
+
+* custom schedule editor reflows times, moves lunch and validates ([d7afb59](https://github.com/coolguy1333/MHS-Today/commit/d7afb59c26e2e2bcf8381eb533351d4b6da31549))
+* custom schedule editor reflows times, moves lunch and validates ([dc8cb87](https://github.com/coolguy1333/MHS-Today/commit/dc8cb87f8fc733b8e66c5c368ce8394643c67a15))
+* planner week grid with quick edit, drag to move, day menu, bump and undo ([568a205](https://github.com/coolguy1333/MHS-Today/commit/568a205479998be953a214a765ca2f3dd14a341e))
+* planner week grid with quick edit, drag to move, day menu, bump and undo ([2a55460](https://github.com/coolguy1333/MHS-Today/commit/2a55460422c3e915d4cbeb35dc87bc780bfa7062))
+* plans can be titled, locked, hidden, bumped, cleared and undone ([2450916](https://github.com/coolguy1333/MHS-Today/commit/2450916463c2cc044b0a0dd26430401edbf57fc5))
+* public share links for plans, calendar, schedule, groups and school pages ([be90204](https://github.com/coolguy1333/MHS-Today/commit/be9020479dbf7f685390363286cd3072a10d322c))
+* public share links for plans, calendar, schedule, groups and school pages ([f405025](https://github.com/coolguy1333/MHS-Today/commit/f405025cd6468276c70b7578910f72f114b2c40a))
+* show lunch as its own row in Simple mode's full schedule ([d28d0a3](https://github.com/coolguy1333/MHS-Today/commit/d28d0a3e8b48ef070720ad09627fb2f424261f19))
+* show lunch as its own row in Simple mode's full schedule ([fad44fb](https://github.com/coolguy1333/MHS-Today/commit/fad44fb8642348d591548b41c79da298dab6ca98))
+* undo history that survives a restart, and a teacher's own days off ([1caa841](https://github.com/coolguy1333/MHS-Today/commit/1caa8416e54bfc8715e1f37656d31144cf934110))
+* undo history that survives a restart, and a teacher's own days off ([d9db7fc](https://github.com/coolguy1333/MHS-Today/commit/d9db7fc1fc362ad6f9e660d8e0d61676d3908ee7))
+
+
+### Bug Fixes
+
+* close privacy and consistency gaps found in review of share links and the planner ([157decb](https://github.com/coolguy1333/MHS-Today/commit/157decb46708a4d2ddcdf9f84c6adde3f9a033b7))
+* exam days show each class in its own exam period ([0e5f52f](https://github.com/coolguy1333/MHS-Today/commit/0e5f52fa716bd256259961b05ae629b84d98e4db))
+* exam days show each class in its own exam period ([55a26fb](https://github.com/coolguy1333/MHS-Today/commit/55a26fba208037485b73759a892d9377e89d75ab))
+
 ## [2.6.1](https://github.com/coolguy1333/MHS-Today/compare/v2.6.0...v2.6.1) (2026-12-05)
 
 
