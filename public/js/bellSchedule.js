@@ -165,7 +165,7 @@
     for (const [key, t] of Object.entries(customTypes || {})) {
       if (BUILT_IN.includes(key) || !t || !Array.isArray(t.periods) || !t.periods.length) continue;
       SCHEDULES[key] = { key, label: t.label, custom: true, periods: t.periods };
-      const h4 = t.periods.find((p) => p.hour === LUNCH_HOUR);
+      const h4 = t.periods.find((p) => p.lunch === true) || t.periods.find((p) => p.hour === LUNCH_HOUR);
       const shift = h4 ? timeToMinutes(h4.start) - timeToMinutes(SCHEDULES.daily.periods[LUNCH_HOUR - 1].start) : 0;
       const lunches = {};
       for (const l of LUNCH_NAMES) {
@@ -174,6 +174,14 @@
       }
       LUNCHES[key] = lunches;
     }
+  }
+  // Is lunch during this period of that schedule? Hour 4 as a rule; a custom schedule can put it in
+  // another period (`lunch: true` on it), and then Hour 4 has none.
+  function isLunchPeriod(scheduleKey, p) {
+    if (!p) return false;
+    const s = Object.prototype.hasOwnProperty.call(SCHEDULES, scheduleKey) ? SCHEDULES[scheduleKey] : SCHEDULES.daily;
+    const marked = s.periods.find((x) => x.lunch === true);
+    return marked ? p === marked || (p.start === marked.start && p.end === marked.end) : p.hour === LUNCH_HOUR;
   }
   const BUILT_IN_NAMES = { daily: 'Regular', advisory: 'Advisory', early_release: 'Early release' };
   // 'advisory' -> 'Advisory', 'x-mukready' -> 'MukReady'
@@ -251,7 +259,7 @@
   }
 
   const api = {
-    blockPeriod, classHoursKnown, periodBlock, isClassPeriod, classFor,
+    blockPeriod, classHoursKnown, periodBlock, isClassPeriod, classFor, isLunchPeriod,
     SCHEDULES, ADVISORY, classAt, timeToMinutes, minutesToTime, formatTime, getCurrentPeriod, useCustom, scheduleName,
     BLOCKS, BLOCK_KEYS, ROTATION, blockInfo, blockFor, meetings,
     LUNCH_HOUR, LUNCH_BLOCKS, LUNCH_NAMES, LUNCHES, lunchFor, lunchTimes, atLunch, sameClass, classNamesAlike, teacherKey, outOfSchool
