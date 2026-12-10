@@ -47,6 +47,14 @@
         Object.keys(S.classes).length ? h('a', { href: 'plans.html' }, 'write lesson plans') : [h('a', { href: 'schedule.html' }, 'add your classes'), ' and write lesson plans'],
         ' and advise the clubs that invite you.'));
     }
+    if (S.me && S.me.semesterPrompt && !S.semesterDone) { // semester 2 has started: are the classes still right?
+      const teacher = isTeacher(S.me);
+      notes.push(h('div', { class: 'notice semester-note', id: 'semester-note' },
+        h('p', null, h('strong', null, 'Semester 2 has started. '), teacher ? 'Are the classes you teach still the same?' : 'Check your classes: new ones, new teachers, rooms or lunch?'),
+        h('div', { class: 'row' },
+          h('a', { class: 'btn small', href: 'schedule.html', id: 'semester-update' }, 'Update my classes'),
+          h('button', { class: 'btn small secondary', type: 'button', id: 'semester-same', onclick: (e) => busy(e.currentTarget, async () => { await api('POST', '/api/me/semester'); S.semesterDone = true; renderAll(); toast('Got it'); }) }, 'They\'re the same'))));
+    }
     if (S.invites && S.invites.length) { // a teacher asked to advise a group: say so where they'll see it
       const names = S.invites.map((g) => g.name);
       notes.push(h('p', { class: 'notice', id: 'advisor-invites' }, `${listNames(names)} asked you to be ${names.length === 1 ? 'its' : 'their'} advisor. `,

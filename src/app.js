@@ -229,6 +229,23 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // Change TERMS_VERSION (and the date on public/terms.html) whenever that page changes.
   const TERMS_VERSION = '2026-12-10';
   let feedbackFeature = null, photosFeature = null; // set up with the other features below
+  // Semester 2: from its first day, everyone with classes is asked once (on Today) whether they are
+  // still right, for SEMESTER_ASK_DAYS. The day is the one an admin set (state.school.semester2), or
+  // else the first school day after the last day off the calendar names as the end of semester 1.
+  const SEMESTER_ASK_DAYS = 45;
+  function semester2Day() {
+    const set = isPlainObject(state.school) ? state.school.semester2 : null;
+    if (typeof set === 'string' && cal.parseDate(set) !== null) return set;
+    const ends = Object.entries((state.calendar && state.calendar.noSchool) || {}).filter(([, label]) => /\bsem(ester)?\.?\s*(1|one)\b/i.test(String(label))).map(([d]) => d).sort();
+    return ends.length ? cal.nextSchoolDay(state.calendar, ends[ends.length - 1], 1) : null;
+  }
+  // the day to ask this person about (null: nothing to ask)
+  function semesterPrompt(u) {
+    const day = semester2Day(), t = today();
+    if (!day || t < day || t > cal.addDays(day, SEMESTER_ASK_DAYS) || u.classesSemester === day) return null;
+    if (!Object.keys(u.classes || {}).length || u.created >= cal.parseDate(day)) return null; // nothing to update, or they joined this semester
+    return day;
+  }
   // may this person make public share links? (src/shares.js; teachers only until an admin picks)
   const canShare = (u) => { const m = state.school && state.school.publicSharing; return m === 'on' || (m !== 'off' && u.role === 'teacher' && u.teacherApproved !== false); };
   const agreedNow = (u) => !!u && isPlainObject(u.agreed) && u.agreed.version === TERMS_VERSION;
@@ -304,7 +321,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     friendCode: u.friendCode, shareSchedule: u.shareSchedule, searchable: u.searchable, role: u.role,
     shareDefault: u.shareDefault, suggest: { ...u.suggest }, hiddenSuggestions: u.hiddenSuggestions.length,
     grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, pronouns: u.pronouns, interests: u.interests, avatar: u.avatar,
-    mustAgree: !agreedNow(u), termsVersion: TERMS_VERSION, canShare: canShare(u), teacherPending: u.role === 'teacher' && u.teacherApproved === false,
+    mustAgree: !agreedNow(u), termsVersion: TERMS_VERSION, canShare: canShare(u), semesterPrompt: semesterPrompt(u), teacherPending: u.role === 'teacher' && u.teacherApproved === false,
     photo: photoUrl(u), pendingPhoto: isPlainObject(u.photo) && u.photo.pending ? `/photos/${u.photo.pending}.jpg` : null,
     unreadFeedback: feedbackFeature ? feedbackFeature.unreadFor(u) : 0
   });
@@ -612,6 +629,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     db.save();
     return profile(user);
   });
+  // "My classes are the same this semester": stops the semester 2 question
+  route('POST', '/api/me/semester', { auth: 'user' }, ({ user }) => {
+    const sem = semester2Day();
+    if (sem && today() >= sem) { user.classesSemester = sem; db.save(); }
+    return { ok: true };
+  });
   route('POST', '/api/me/agree', { auth: 'user' }, ({ user, body }) => {
     if (body.version !== TERMS_VERSION) throw bad('Reload the page to see the latest Privacy & Terms');
     if (user.role === null) { // a new account says whether it's a student or a teacher
@@ -677,6 +700,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     // the word filter applies. Teacher names don't go through it: real last names can look like blocked words.
     checkWords(Object.values(classes).flatMap((c) => [c.name, c.room]));
     user.classes = classes;
+    { const sem = semester2Day(); if (sem && today() >= sem) user.classesSemester = sem; } // saved in semester 2: not asked again
     if (user.role === 'teacher') for (const c of Object.values(user.classes)) { c.teacher = ''; c.room = ''; } // a teacher's own classes: just the names
     db.save();
     return user.classes;
@@ -836,6 +860,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     ...Object.assign({}, ...features.map((f) => f.status())),
     lastSnapshot: db.lastSnapshot(),
     graduation: isPlainObject(state.school) ? state.school.graduation : null,
+    semester2: isPlainObject(state.school) ? state.school.semester2 || null : null, semester2Day: semester2Day(),
     seniors: Object.values(state.users).filter((u) => u.grade === 12 && !u.archived && !isAdmin(u)).length,
     archived: Object.values(state.users).filter((u) => u.archived).length,
     teachersPending: Object.values(state.users).filter((u) => u.role === 'teacher' && u.teacherApproved === false && !u.archived).length,
@@ -1301,10 +1326,15 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     }
   }
   route('PUT', '/api/admin/school', { auth: 'admin' }, ({ body }) => {
-    const day = body.graduation;
-    if (day !== null && (typeof day !== 'string' || cal.parseDate(day) === null)) throw bad('Pick a valid date');
-    if (day && (day < cal.addDays(today(), -7) || day > cal.addDays(today(), 400))) throw bad('Pick a date in the next year');
-    state.school = { ...(isPlainObject(state.school) ? state.school : {}), graduation: day };
+    const next = { ...(isPlainObject(state.school) ? state.school : {}) };
+    for (const key of ['graduation', 'semester2']) { // (each only when sent)
+      if (body[key] === undefined) continue;
+      const day = body[key];
+      if (day !== null && (typeof day !== 'string' || cal.parseDate(day) === null)) throw bad('Pick a valid date');
+      if (day && (day < cal.addDays(today(), key === 'semester2' ? -200 : -7) || day > cal.addDays(today(), 400))) throw bad('Pick a date in the next year');
+      next[key] = day;
+    }
+    state.school = next;
     db.save();
     return state.school;
   });
