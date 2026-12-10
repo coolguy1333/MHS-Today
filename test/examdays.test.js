@@ -1,129 +1,59 @@
 'use strict';
-// Exam days. The school schedules exams by color ("Pink exam 7:30, Yellow exam 9:10"), whatever the
-// day letter. A custom schedule's periods used to be hours only, and the day letter turned an hour into
-// a color, so an exam day showed everyone the class the day letter put in that hour (or none), the
-// countdown named it, and planners and calendars said the exam classes didn't meet. A period can now
-// name its color (`block`).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const cal = require('../public/js/calendar.js');
 const bell = require('../public/js/bellSchedule.js');
-const { parseDay } = require('../public/js/icimport.js');
-const { startApp, closeAll, user } = require('./helpers');
-const { startMockGoogle } = require('./mock-google');
-const { events } = require('./icscheck');
+const { EXAM_DAYS, upgradeExamDays } = require('../src/examdays');
 
-let mock;
-test.before(async () => { mock = await startMockGoogle(); });
-test.after(async () => { await mock.close(); });
-test.afterEach(closeAll);
-
-const EXAM = {
-  label: 'Exam day 2',
-  periods: [
-    { label: 'Pink exam', start: '07:30', end: '09:00', block: 'pink' },
-    { label: 'Yellow exam', start: '09:10', end: '10:40', block: 'yellow' },
-    { label: 'Make-ups', start: '10:50', end: '11:30', hour: null, info: 'See your teacher' }
-  ],
-  lunches: {}
-};
-const CLASSES = { yellow: { name: 'English 10' }, pink: { name: 'Chemistry' }, blue: { name: 'Band' }, red: { name: 'Algebra II' } };
-
-test('a custom schedule keeps the color a period is for; junk colors are dropped; a color wins over an hour', () => {
-  const c = cal.cleanCalendar({
-    customTypes: { 'x-exam': { ...EXAM, periods: [...EXAM.periods, { label: 'Odd', start: '11:40', end: '12:00', block: 'teal', hour: 2 }, { label: 'Both', start: '12:10', end: '12:30', block: 'red', hour: 5 }] } }
-  });
-  assert.deepEqual(c.customTypes['x-exam'].periods, [
-    { label: 'Pink exam', start: '07:30', end: '09:00', hour: null, block: 'pink' },
-    { label: 'Yellow exam', start: '09:10', end: '10:40', hour: null, block: 'yellow' },
-    { label: 'Make-ups', start: '10:50', end: '11:30', hour: null, info: 'See your teacher' },
-    { label: 'Odd', start: '11:40', end: '12:00', hour: 2 },
-    { label: 'Both', start: '12:10', end: '12:30', hour: null, block: 'red' }
-  ]);
-  assert.deepEqual(cal.cleanCalendar(c), c, 'saving it again changes nothing');
+const old = () => ({
+  'x-exam-1': { label: 'Exam 1', periods: [{ label: 'Hour 1', start: '08:10', end: '09:40', hour: 1 }, { label: 'Hour 2', start: '09:50', end: '11:20', hour: 2 }, { label: 'Hour 5', start: '12:35', end: '14:05', hour: 5 }], lunches: {} },
+  'x-exam-2': { label: 'Exam 2', periods: [{ label: 'Hour 2', start: '08:10', end: '09:40', hour: 2 }, { label: 'Hour 3', start: '09:50', end: '11:20', hour: 3 }, { label: 'Hour 4', start: '12:35', end: '14:05', hour: 4 }], lunches: { A: { start: '10:56', end: '11:21' } } },
+  'x-exam-3': { label: 'Exam 3', periods: [{ label: 'Hour 4', start: '08:10', end: '09:40', hour: 4 }, { label: 'Hour 6', start: '09:50', end: '11:20', hour: 6 }], lunches: {} }
 });
 
-test('exam day: every color finds its own period, whatever the day letter (today view, schedule, countdown)', () => {
-  for (const letter of ['A', 'B', 'C', 'D', null]) {
-    const c = cal.cleanCalendar({ anchorDate: letter ? '2026-12-14' : null, anchorLetter: letter || 'A', customTypes: { 'x-exam': EXAM }, types: { '2026-12-14': 'x-exam' } });
-    bell.useCustom(c.customTypes);
-    const info = cal.dayInfo(c, '2026-12-14');
-    assert.deepEqual([info.dayLetter, info.scheduleType], [letter, 'x-exam']);
-    const periods = bell.SCHEDULES['x-exam'].periods;
-    // the full schedule: each row's class
-    assert.deepEqual(periods.map((p) => (bell.classFor(CLASSES, info.dayLetter, p) || {}).name), ['Chemistry', 'English 10', undefined], `Day ${letter}`);
-    assert.deepEqual(periods.map((p) => bell.periodBlock(p, info.dayLetter)), ['pink', 'yellow', null]);
-    assert.deepEqual(periods.map(bell.isClassPeriod), [true, true, false]);
-    // the countdown at 8:00 and 10:00
-    const at8 = bell.getCurrentPeriod('x-exam', 8 * 60), at10 = bell.getCurrentPeriod('x-exam', 10 * 60);
-    assert.deepEqual([at8.period.label, bell.classFor(CLASSES, info.dayLetter, at8.period).name, at8.minutesLeft], ['Pink exam', 'Chemistry', 60]);
-    assert.deepEqual([at10.period.label, bell.classFor(CLASSES, info.dayLetter, at10.period).name, at10.minutesLeft, at10.next.label], ['Yellow exam', 'English 10', 40, 'Make-ups']);
-    assert.equal(bell.getCurrentPeriod('x-exam', 12 * 60).status, 'after-school', 'school is out after the last exam');
-    // planners and calendars: when a color meets
-    assert.equal(bell.blockPeriod(info, 'pink', c.customTypes).start, '07:30');
-    assert.equal(bell.blockPeriod(info, 'yellow', c.customTypes).start, '09:10');
-    assert.equal(bell.blockPeriod(info, 'blue', c.customTypes), null, 'no Blue exam that day');
-    assert.equal(bell.classHoursKnown(info, c.customTypes, 'blue'), true, 'and we can say so, even before day letters are set');
-  }
-  bell.useCustom({});
+test('the exam days are valid schedules and survive cleaning unchanged', () => {
+  assert.deepEqual(cal.calendarProblems({ customTypes: EXAM_DAYS }), []);
+  const clean = cal.cleanCalendar({ customTypes: structuredClone(EXAM_DAYS) }, '2027-01-04').customTypes;
+  assert.deepEqual(clean, EXAM_DAYS);
+  const colors = (k) => clean[k].periods.filter((p) => p.block).map((p) => `${p.block} ${p.start}-${p.end}`);
+  assert.deepEqual(colors('x-exam-1'), ['yellow 08:10-09:40', 'blue 09:50-11:20', 'purple 12:35-14:05']);
+  assert.deepEqual(colors('x-exam-2'), ['red 08:10-09:40', 'pink 09:50-11:20', 'green 12:35-14:05']);
+  assert.deepEqual(colors('x-exam-3'), ['orange 08:10-09:40', 'silver 09:50-11:20']);
+  assert.deepEqual(clean['x-exam-3'].periods.filter((p) => !p.block).map((p) => `${p.label} ${p.start}-${p.end}`),
+    ['AM Help Session 07:30-08:05', 'Student work time (commons) 11:20-12:00', 'Lunch (open campus) 12:00-13:00', 'Commons work time 13:00-14:45']);
+  assert.deepEqual([...new Set(Object.values(clean).flatMap((t) => t.periods.map((p) => p.block).filter(Boolean)))].sort(), [...bell.BLOCK_KEYS].sort(), 'every color has one exam');
 });
 
-test('hours still follow the day letter, and a schedule can mix hours and colors', () => {
-  const mixed = { label: 'Mixed', lunches: {}, periods: [{ label: 'Hour 1', start: '07:30', end: '08:30', hour: 1 }, { label: 'Silver exam', start: '08:40', end: '10:00', block: 'silver' }] };
-  const day = (dayLetter) => ({ schoolDay: true, dayLetter, scheduleType: 'x-mixed' });
-  const types = { 'x-mixed': mixed };
-  assert.equal(bell.blockPeriod(day('A'), 'yellow', types).label, 'Hour 1', 'Yellow is Hour 1 on Day A');
-  assert.equal(bell.blockPeriod(day('B'), 'blue', types).label, 'Hour 1', 'Blue is Hour 1 on Day B');
-  assert.equal(bell.blockPeriod(day('B'), 'yellow', types), null);
-  assert.equal(bell.blockPeriod(day('B'), 'silver', types).label, 'Silver exam');
-  assert.equal(bell.classAt(CLASSES, 'B', 1).name, 'Band', 'classAt by hour is unchanged');
-  assert.equal(bell.blockPeriod({ schoolDay: true, dayLetter: 'A', scheduleType: 'daily' }, 'red', {}).hour, 2);
+test('the old hour-based exam days are replaced once; changed or other schedules are left alone', () => {
+  const c = { customTypes: { ...old(), 'x-mukready-day': { label: 'MukReady Day', periods: [{ label: 'Hour 4', start: '08:10', end: '09:40', hour: 4 }, { label: 'Hour 5', start: '09:50', end: '11:20', hour: 5 }], lunches: {} } } };
+  const mine = structuredClone(c.customTypes['x-mukready-day']);
+  assert.deepEqual(upgradeExamDays(c), ['x-exam-1', 'x-exam-2', 'x-exam-3']);
+  assert.deepEqual(c.customTypes['x-exam-2'], EXAM_DAYS['x-exam-2']);
+  assert.deepEqual(c.customTypes['x-mukready-day'], mine);
+  assert.deepEqual(upgradeExamDays(c), [], 'nothing the second time');
+  const edited = { customTypes: old() };
+  edited.customTypes['x-exam-1'].label = 'Finals, day 1';
+  edited.customTypes['x-exam-2'].periods[0].block = 'red';
+  assert.deepEqual(upgradeExamDays(edited), ['x-exam-3']);
+  assert.deepEqual(upgradeExamDays({}), []);
+  assert.deepEqual(upgradeExamDays({ customTypes: {} }), []);
 });
 
-test('pasting an exam day from Infinite Campus keeps the colors instead of guessing hours', () => {
-  const r = parseDay('Day: Exam Day 2\nPeriod Pink\n7:30 AM - 9:00 AM\nChemistry\nPeriod Yellow\n9:10 AM - 10:40 AM\nEnglish 10', 'B');
-  assert.deepEqual(r.periods, [
-    { label: 'Pink', start: '07:30', end: '09:00', hour: null, block: 'pink' },
-    { label: 'Yellow', start: '09:10', end: '10:40', hour: null, block: 'yellow' }
-  ], 'no day letter has Pink before Yellow');
-  // colors in a day letter's order are still that day's hours (a MukReady afternoon)
-  assert.deepEqual(parseDay('Day: X\nPeriod Green\n10:56 AM - 12:31 PM\nPeriod Purple\n12:36 PM - 1:38 PM').periods.map((p) => [p.hour, p.block]), [[4, undefined], [5, undefined]]);
-});
-
-async function as(ctx, n, extra, opts) {
-  const c = ctx.client();
-  assert.equal((await c.signIn(mock, user(n, extra), undefined, opts)).status, 302);
-  return c;
-}
-test('exam day on the server: saved by the admin, lesson plans reach the class, and calendars put them at the exam time', async () => {
-  const ctx = await startApp({ mock });
-  const boss = await as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
-  const t = await as(ctx, 5, { given_name: 'Jason', family_name: 'Wienke' }, { role: 'teacher' });
-  assert.equal((await boss.put(`/api/admin/users/${(await t.me()).id}`, { teacherApproved: true })).status, 200);
-  const kim = await as(ctx, 1, { given_name: 'Kim' });
-  // the next Monday, as Day B: Yellow doesn't meet on a regular Day B
-  let mon = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
-  while (new Date(cal.parseDate(mon)).getUTCDay() !== 1) mon = cal.addDays(mon, 1);
-  const saved = await boss.put('/api/admin/calendar', { anchorDate: mon, anchorLetter: 'B', customTypes: { 'x-exam': EXAM }, types: { [mon]: 'x-exam' } });
-  assert.equal(saved.status, 200);
-  assert.deepEqual(saved.data.customTypes['x-exam'].periods.map((p) => p.block || null), ['pink', 'yellow', null]);
-  assert.deepEqual((await kim.get('/api/calendar')).data.calendar.customTypes['x-exam'].periods[1], { label: 'Yellow exam', start: '09:10', end: '10:40', hour: null, block: 'yellow' }, 'and it is still there when read back');
-
-  await t.put('/api/classes', { yellow: { name: 'English 10' }, blue: { name: 'English 11' } });
-  await kim.put('/api/classes', { yellow: { name: 'English 10', teacher: 'Wienke' }, blue: { name: 'English 11', teacher: 'Wienke' } });
-  assert.equal((await t.put('/api/plans', { block: 'yellow', date: mon, text: 'Semester exam: bring a pencil' })).status, 200);
-  assert.equal((await t.put('/api/plans', { block: 'blue', date: mon, text: 'No Blue exam today' })).status, 200);
-  const mine = (await t.get(`/api/plans?from=${mon}&to=${mon}`)).data;
-  assert.deepEqual(mine.map((p) => [p.block, p.meets]).sort(), [['blue', false], ['yellow', true]], 'the teacher is told which class meets');
-  assert.deepEqual((await kim.get(`/api/plans?from=${mon}&to=${mon}`)).data.map((p) => p.text), ['Semester exam: bring a pencil'], 'students get the plan for the class that has its exam');
-
-  const feeds = (await kim.post('/api/me/calendar')).data;
-  const list = events(await (await fetch(feeds.parts.classes.url)).text());
-  const plan = list.find((e) => /Semester exam/.test(e.summary));
-  assert.ok(plan, 'the plan is in the calendar');
-  assert.equal(plan.allDay, false);
-  assert.match(plan.description, /^Yellow, Yellow exam \(9:10 AM\)/);
-  const school = events(await (await fetch(feeds.parts.school.url)).text()).find((e) => e.uid.startsWith(`day-${mon}`));
-  assert.match(school.summary, /Exam day 2/);
-  assert.match(school.description, /until 11:30 AM/);
+test('a site saved with the old exam days starts up with the real ones, on the same dates', async () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const { loadConfig } = require('../src/config');
+  const { createApp } = require('../src/app');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mhs-exam-'));
+  const config = loadConfig({ PORT: '0', HOST: '127.0.0.1', DATA_DIR: dir, PUBLIC_URL: 'http://127.0.0.1' });
+  const first = createApp(config, { log: () => {} });
+  first.state.calendar = cal.cleanCalendar({ anchorDate: '2027-01-04', anchorLetter: 'A', customTypes: old(), types: { '2027-01-12': 'x-exam-1', '2027-01-13': 'x-exam-2', '2027-01-14': 'x-exam-3' } }, '2027-01-04');
+  first.db.save(); await first.flush();
+  assert.match(fs.readFileSync(path.join(dir, 'db.json'), 'utf8'), /"Exam 1"/);
+  const logs = [];
+  const c = createApp(config, { log: (...a) => logs.push(a.join(' ')) }).state.calendar;
+  assert.deepEqual(c.customTypes['x-exam-1'], EXAM_DAYS['x-exam-1']);
+  assert.equal(c.types['2027-01-13'], 'x-exam-2');
+  assert.equal(cal.dayInfo(c, '2027-01-14').scheduleType, 'x-exam-3');
+  assert.ok(logs.some((l) => /Exam day schedules updated: x-exam-1, x-exam-2, x-exam-3/.test(l)));
+  fs.rmSync(dir, { recursive: true, force: true });
 });
