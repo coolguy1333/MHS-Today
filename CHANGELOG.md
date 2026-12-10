@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.9.0](https://github.com/coolguy1333/MHS-Today/compare/v2.8.1...v2.9.0) (2026-12-10)
+
+
+### Features
+
+* owners can list test accounts that sign in from outside the school domain ([313f630](https://github.com/coolguy1333/MHS-Today/commit/313f6303861c4755e82c8ffcfc728ef25e307fec))
+* owners can list test accounts that sign in from outside the school domain ([39c9b9a](https://github.com/coolguy1333/MHS-Today/commit/39c9b9ac4e8b897a7249d93415b00e85b349994b))
+
 ## [2.8.1](https://github.com/coolguy1333/MHS-Today/compare/v2.8.0...v2.8.1) (2026-12-10)
 
 
