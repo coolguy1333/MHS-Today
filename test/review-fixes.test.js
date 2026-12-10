@@ -94,3 +94,21 @@ test('the undo history has a size limit', async () => {
   assert.ok(JSON.stringify(ctx.app.state.planUndo).length < 900e3, `undo history is ${JSON.stringify(ctx.app.state.planUndo).length} bytes`);
   assert.equal((await t.post('/api/plans/undo', {})).status, 200, 'the newest step can still be undone');
 });
+
+test('undo after a class was renamed puts plans back under the new name', async () => {
+  const { t, kim, day } = await school();
+  await t.put('/api/plans', { block: 'red', date: day(0), text: 'first' });
+  assert.equal((await t.post('/api/plans/clear-day', { date: day(0) })).status, 200);
+  assert.equal((await t.put('/api/plans/class-name', { block: 'red', name: 'English Ten' })).status, 200);
+  await kim.put('/api/classes', { red: { name: 'English Ten', teacher: 'Wienke' } });
+  assert.equal((await t.post('/api/plans/undo', {})).status, 200);
+  const mine = (await t.get(`/api/plans?from=${day(0)}&to=${day(7)}`)).data;
+  assert.deepEqual(mine.map((p) => `${p.text}:${p.className}`), ['first:English Ten']);
+});
+
+test('a custom schedule says so when lunch is put in a period that is not a class', () => {
+  const ct = { 'x-a': { label: 'Exam', periods: [{ label: 'Break', start: '10:00', end: '11:00', hour: null, lunch: true }, { label: 'H4', start: '11:00', end: '12:00', hour: 4 }] } };
+  assert.ok(cal.calendarProblems({ customTypes: ct }).some((x) => /Lunch has to be in a class period/.test(x)));
+  ct['x-a'].periods[0].hour = 3;
+  assert.ok(!cal.calendarProblems({ customTypes: ct }).some((x) => /Lunch has to be/.test(x)));
+});

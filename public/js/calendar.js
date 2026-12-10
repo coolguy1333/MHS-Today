@@ -203,6 +203,7 @@
       if (b.p.start < a.p.end) out.push(`${named(b.p, b.i)} (${fmt12(b.p.start)}) starts before ${named(a.p, a.i)} ends (${fmt12(a.p.end)}).`);
     }
     if (list.filter((p) => p && p.lunch === true).length > 1) out.push('Lunch can be in one period only.');
+    if (list.some((p) => p && p.lunch === true && !COLORS.includes(p.block) && !HOURS.includes(p.hour))) out.push('Lunch has to be in a class period (one with an hour or a color).');
     const host = list.find((p) => p && p.lunch === true) || list.find((p) => p && p.hour === 4 && !p.block);
     const ls = src.lunches && typeof src.lunches === 'object' ? src.lunches : {};
     for (const l of LUNCH_NAMES) {
