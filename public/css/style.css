@@ -774,6 +774,10 @@ body.sm-seconds { --sm-clock-w: 14vw; } /* "10:05:27" is wider than "10:05" */
 .simple-mode .sm-schedule li.done small, .simple-mode .sm-schedule li.done .sm-s-time { opacity: 1; }
 .simple-mode .sm-schedule li.now { background: color-mix(in srgb, var(--sm-accent) 16%, transparent); border-left-color: var(--sm-accent); font-weight: 700; opacity: 1; }
 .simple-mode .sm-schedule small { opacity: 0.75; font-weight: 400; }
+/* lunch: its own row under the hour it happens in, set in a little */
+.simple-mode .sm-schedule li.sm-lunch { padding-top: 3px; padding-bottom: 3px; font-size: 0.92em; }
+.simple-mode .sm-schedule li.sm-lunch .sm-s-name { padding-left: 1.1em; }
+.simple-mode .sm-schedule li.sm-lunch .sm-s-name::before { content: '↳ '; margin-left: -1.1em; opacity: 0.6; }
 .simple-mode .sm-s-time { font-variant-numeric: tabular-nums; opacity: 0.8; white-space: nowrap; }
 /* with the schedule: side by side on a wide screen, the clock a little smaller; stacked when narrow */
 body.with-schedule { --sm-clock-w: 14vw; }

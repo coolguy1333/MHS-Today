@@ -938,6 +938,7 @@ const step = (m) => console.log('•', m);
   problems.push(...await require('./walkthrough-e2e').walkthrough({ browser, mock, step }));
   problems.push(...await require('./planner-e2e').plannerE2e({ browser, mock, step }));
   problems.push(...await require('./examday-e2e').examDayE2e({ browser, mock, step, shots: SHOTS }));
+  problems.push(...await require('./simplelunch-e2e').simpleLunchE2e({ browser, mock, step, shots: SHOTS }));
 
   // every page x every kind of person x phone/desktop x light/dark: axe, overflow, tap targets, console
   const a11y = process.env.E2E_SKIP_SWEEP === '1' ? [] : await require('./a11y-sweep').sweep({ browser, mock, step });
