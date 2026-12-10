@@ -187,6 +187,27 @@ module.exports = function plans(app) {
       .sort((a, b) => a.date.localeCompare(b.date) || PLAN_BLOCKS.indexOf(a.block) - PLAN_BLOCKS.indexOf(b.block)).map(view)
       .map((v) => { if (isTeacher(user)) return v; const { lesson, own, updated, locked, private: _p, ...rest } = v; return rest; }); // lesson numbers, flags and edit times are for the teacher
   });
+  // A teacher's page for their students (teacher.html?t=<id>, the link a teacher posts in Google
+  // Classroom): signed-in people only, and a student gets the plans only for the classes where they
+  // list this teacher on My classes, exactly as on Today. Nothing here that Today doesn't already give.
+  route('GET', '/api/plans/teacher/:id', { auth: 'user' }, ({ user, params }) => {
+    const t = getUser(params.id);
+    if (!t || !approvedTeacher(t) || t.archived) throw new HttpError(404, 'That teacher isn\'t on MHS Today');
+    const day = today(), from = cal.addDays(day, -7), to = cal.addDays(day, 60);
+    const counts = lastNameCounts();
+    const self = user.id === t.id;
+    const blocks = isTeacher(user) ? [] : PLAN_BLOCKS.filter((b) => hasOwn(t.classes, b) && hasOwn(user.classes, b) && sameSection(user.classes[b], t, t.classes[b].name, counts, b));
+    const plans = state.plans.filter((p) => p.by === t.id && p.date >= from && p.date <= to && !p.private && !isSkipNote(p)
+      && (self ? meeting(p).meets && hasOwn(t.classes, p.block) : forStudent(user, p, counts)))
+      .sort((a, b) => a.date.localeCompare(b.date) || PLAN_BLOCKS.indexOf(a.block) - PLAN_BLOCKS.indexOf(b.block)).map(view)
+      .map(({ lesson, own, updated, locked, private: _p, ...rest }) => rest);
+    return {
+      teacher: { name: t.name, lastName: String(t.familyName || '').trim() || String(t.name || '').trim().split(/\s+/).pop() },
+      self, listed: self || blocks.length > 0,
+      classes: (self ? PLAN_BLOCKS.filter((b) => hasOwn(t.classes, b)) : blocks).map((b) => ({ block: b, name: self ? t.classes[b].name : user.classes[b].name })),
+      today: day, plans
+    };
+  });
   // Who a teacher's plans reach, per class: how many students see them (the block with the teacher's
   // last name); and, to fix mismatches, how many have the class in that block with no teacher, and,
   // when another teacher shares the last name, what else students call the class. Counts only.

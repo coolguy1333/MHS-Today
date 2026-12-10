@@ -402,7 +402,7 @@
   function studentView(d, b) {
     const plan = S.plans[key(d, b)];
     const r = S.reach && S.reach.classes[b];
-    const who = !r ? null : r.students ? `${plural(r.students, 'student sees', 'students see')} this.` : 'No students see this yet.';
+    const who = !r ? null : r.students ? `${plural(r.students, 'student sees', 'students see')} this.` : null; // (no students yet: nothing to say)
     if (!plan) return h('div', { class: 'plan-preview empty small muted' }, 'No plan: students just see the class, with nothing under it.');
     const c = S.classes[b], bi = binfo(b), meta = S.meta[key(d, b)];
     if (meta && !meta.meets) return h('div', { class: 'plan-preview empty small' }, h('strong', null, "Students won't see this: "), 'the class doesn\'t meet that day.');
@@ -423,12 +423,13 @@
   function reachBadge(block) {
     const r = S.reach && S.reach.classes[block];
     if (!r) return null;
-    const fix = !r.students || r.otherNames.length || r.noTeacher || r.unsure || (r.otherBlocks || []).length || (r.namedDifferently || []).some((o) => o.yours) || (r.differentClass || []).length;
+    const fix = r.otherNames.length || r.noTeacher || r.unsure || (r.otherBlocks || []).length || (r.namedDifferently || []).some((o) => o.yours) || (r.differentClass || []).length;
+    if (!r.students && !fix) return null; // no students on the site yet isn't a problem to flag
     return h('button', {
-      class: 'reach-badge' + (r.students ? '' : ' none') + (fix ? ' fix' : ''), type: 'button',
+      class: 'reach-badge' + (fix ? ' fix' : ''), type: 'button',
       title: fix ? 'See who is missing and how to fix it' : 'Students who have this class on MHS Today',
       onclick: () => { S.block = block; if (S.view === 'class') render(); else { S.view = 'class'; go(S.start); } }
-    }, r.students ? `${plural(r.students, 'student sees', 'students see')} it` : 'No students yet');
+    }, r.students ? `${plural(r.students, 'student sees', 'students see')} it` : 'Check who sees it');
   }
   function reachPanel(block) {
     const r = S.reach && S.reach.classes[block];
@@ -436,9 +437,7 @@
     if (!r) return null;
     const last = S.reach.lastName || 'your last name';
     const lines = [];
-    lines.push(h('p', null, r.students
-      ? [h('strong', null, plural(r.students, 'student', 'students')), ` ${r.students === 1 ? 'has' : 'have'} you for ${b.label} on MHS Today and ${r.students === 1 ? 'sees' : 'see'} these plans.`]
-      : [h('strong', null, 'No students see these plans yet.'), ` They will once they put "${last}" as the teacher of their ${b.label} class on My classes.`]));
+    if (r.students) lines.push(h('p', null, h('strong', null, plural(r.students, 'student', 'students')), ` ${r.students === 1 ? 'has' : 'have'} you for ${b.label} on MHS Today and ${r.students === 1 ? 'sees' : 'see'} these plans.`));
     for (const o of r.otherNames) {
       lines.push(h('div', { class: 'reach-fix' },
         h('p', null, `Another teacher on MHS Today is also named ${last}, so students only see your plans when their class name matches yours ("${c.name}"). `,
@@ -494,7 +493,7 @@
       lines.push(h('p', { class: 'small muted' }, `${plural(r.noTeacher, 'student has', 'students have')} ${c.name} in ${b.label} without a teacher. They'll see your plans once they add "${last}" as the teacher.`));
     }
     lines.push(h('p', { class: 'small muted reach-who' }, `Any student who lists you as the teacher of this ${b.key === ADVISORY ? 'advisory' : 'color block'} on their My classes sees these plans. Schedules aren't checked against a class list, so write for the whole class and leave out student names, grades and other private details.`));
-    return h('div', { class: 'reach-panel' + (r.students ? '' : ' none') }, lines);
+    return h('div', { class: 'reach-panel' }, lines);
   }
 
   // ---- the two views
@@ -1323,6 +1322,20 @@
   inMenu('menu-dense', () => { D.dense = !D.dense; saveDisplay(); render(); });
   inMenu('menu-student', () => { if (!S.preview && S.pending.size) { toast('Wait a moment: a plan is still saving'); return; } S.preview = !S.preview; render(); });
   inMenu('menu-trash', (e) => busy(e.currentTarget, openTrash));
+  inMenu('menu-student-link', () => {
+    const url = `${location.origin}/teacher.html?t=${me.id}`;
+    const box = h('input', { type: 'text', readonly: true, value: url, id: 'student-link-url', 'aria-label': 'Link for students', onfocus: (e) => e.target.select() });
+    const dlg = h('dialog', { class: 'share-dialog', 'aria-labelledby': 'student-link-title' },
+      h('div', { class: 'dialog-head' }, h('h2', { id: 'student-link-title' }, 'Link for students'),
+        h('button', { class: 'linklike', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, '×')),
+      h('p', null, 'Post this link in Google Classroom. Students sign in with their school account and see your plans for the class they have with you.'),
+      h('p', { class: 'small muted' }, 'They need you as the teacher of that class on My classes; the page tells them how if they haven\'t yet. Private plans are never shown.'),
+      h('div', { class: 'share-row' }, box, h('button', { class: 'btn small', type: 'button', id: 'student-link-copy', onclick: () => copyText(url) }, 'Copy')),
+      h('p', null, h('a', { href: url, class: 'small' }, 'See what students see')));
+    dlg.addEventListener('close', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+  });
   inMenu('menu-share', () => openShare('plans', { classes: plannable().map((b) => [b.key, S.classes[b.key].name + (norm(S.classes[b.key].name) === norm(b.label) ? '' : ` (${b.label})`)]), block: S.view === 'class' ? S.block : null }));
   $('plan-search').addEventListener('submit', (e) => { e.preventDefault(); const q = $('plan-q').value.trim(); if (q.length < 3) { toast('Type at least 3 letters to search', 'error'); return; } busy(e.submitter, () => search(q)); });
   inMenu('menu-print', async () => { await flushAll(); printWeek(); });
