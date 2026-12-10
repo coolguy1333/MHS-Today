@@ -212,7 +212,7 @@ module.exports = function icalendar(app) {
   }
 
   return {
-    feed, build,
+    feed, build, items: itemsFor,
     status: () => ({}),
     exportData: () => ({}),
     importData() {},

@@ -146,6 +146,14 @@
           </form>
           <p class="small" id="grad-note" role="status"></p>
         </details>
+        <details class="card" id="shares-card">
+          <summary>Public links</summary>
+          <p class="small muted">People can make read-only pages of their own plans, calendar, schedule or group that anyone with the link can open without signing in. Choose who may, and turn off any link.</p>
+          <label><span>Who can make public links</span>
+            <select id="shares-mode"><option value="on">Everyone</option><option value="teachers">Teachers only</option><option value="off">Nobody (all links stop working)</option></select></label>
+          <p class="small muted" id="shares-count" role="status"></p>
+          <div id="shares-list"></div>
+        </details>
       </section>
 
       <section class="tab-panel" role="tabpanel" id="tab-notices" aria-label="Announcements" hidden>

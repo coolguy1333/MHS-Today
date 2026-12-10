@@ -12,7 +12,7 @@ const { freePort } = require('./helpers');
 
 const PAGES = ['/', '/simple.html', '/simple.html?schedule=1', '/schedule.html', '/classwork.html', '/calendar.html', '/events.html', '/groups.html',
   '/group.html?id=GROUP', '/friends.html', '/lunch.html', '/links.html', '/plans.html', '/account.html', '/feedback.html',
-  '/about.html', '/terms.html', '/admin.html', '/login.html', '/offline.html', '/no-such-page'];
+  '/about.html', '/terms.html', '/share.html', '/admin.html', '/login.html', '/offline.html', '/no-such-page'];
 const ROLES = ['signedout', 'newstudent', 'student', 'verified', 'leader', 'pending', 'teacher', 'teacher2', 'admin', 'owner', 'senior'];
 const SIZES = [{ name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true }, { name: 'desktop', width: 1280, height: 900 }];
 const SCHEMES = ['light', 'dark'];
