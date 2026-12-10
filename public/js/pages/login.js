@@ -28,6 +28,7 @@
   const button = $('google-btn');
   button.href = '/auth/google?next=' + encodeURIComponent(next);
   const domains = me.config.allowedDomains;
+  if (me.config.testers && me.config.signIn && domains.length) { $('tester-line').hidden = false; $('tester-link').href = '/auth/google?tester=1&next=' + encodeURIComponent(next); }
   if (domains.length) $('login-hint').textContent = `Use your school Google account (${domains.map((d) => '@' + d).join(' or ')}).`;
   if (!me.config.signIn) {
     $('login-setup').hidden = false;
