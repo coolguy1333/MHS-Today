@@ -1237,3 +1237,8 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 .tp-plan:first-of-type { border-top: 0; }
 .tp-past { margin-top: 12px; }
 .tp-past > summary { cursor: pointer; padding: 8px 0; }
+
+/* "Semester 2 has started" on Today */
+.semester-note p { margin: 0 0 8px; }
+.semester-note .row { gap: 8px; margin: 0; }
+.student-link-see { margin: 12px 0 0; }

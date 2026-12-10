@@ -84,3 +84,46 @@ test('graduation: seniors archived (no sign-in, out of search and friends lists)
   ctx.app.runMaintenance();
   assert.equal(ctx.app.state.users[samId], undefined);
 });
+
+test('semester 2: everyone with classes is asked once whether they are still right', async () => {
+  const ctx = await startApp({ mock });
+  const boss = ctx.client(); await boss.signIn(mock, user(99, { email: 'admin@school.test' }));
+  const kim = ctx.client(); await kim.signIn(mock, user(1));
+  const now = cal.schoolNow('America/Chicago').date;
+  const prompt = async (c) => (await c.me()).semesterPrompt;
+  await kim.put('/api/classes', { red: { name: 'English 10', teacher: 'Lee' } });
+  const old = () => { for (const u of Object.values(ctx.app.state.users)) u.created = Date.now() - 200 * 86400e3; };
+  old();
+  assert.equal(await prompt(kim), null, 'no semester day known: nobody is asked');
+  // worked out from the calendar: the first school day after the "End of SEM 1" days off
+  let fri = cal.addDays(now, -20); while (new Date(cal.parseDate(fri)).getUTCDay() !== 5) fri = cal.addDays(fri, 1);
+  await boss.put('/api/admin/calendar', { anchorDate: cal.addDays(fri, -30), anchorLetter: 'A', noSchool: { [fri]: 'Professional Development Day (End of SEM 1)' } });
+  const start = cal.addDays(fri, 3); // the Monday after
+  assert.equal((await boss.get('/api/admin/status')).data.semester2Day, start);
+  assert.equal(await prompt(kim), start);
+  // "they're the same" answers it
+  assert.equal((await kim.post('/api/me/semester', {})).status, 200);
+  assert.equal(await prompt(kim), null);
+  // an admin's own date wins; saving My classes answers it too
+  assert.equal((await boss.put('/api/admin/school', { semester2: 'soon' })).status, 400);
+  assert.equal((await kim.put('/api/admin/school', { semester2: now })).status, 403);
+  assert.equal((await boss.put('/api/admin/school', { semester2: now })).status, 200);
+  assert.equal((await boss.get('/api/admin/status')).data.graduation, null, 'the graduation day is untouched');
+  assert.equal(await prompt(kim), now);
+  await kim.put('/api/classes', { red: { name: 'English 10', teacher: 'Lee' }, blue: { name: 'Art', teacher: 'Poe' } });
+  assert.equal(await prompt(kim), null);
+  // not asked: no classes yet, joined this semester, before the day, or long after it
+  const ben = ctx.client(); await ben.signIn(mock, user(2)); old();
+  assert.equal(await prompt(ben), null, 'no classes to update');
+  await boss.put('/api/admin/school', { semester2: cal.addDays(now, -5) });
+  assert.equal(await prompt(kim), cal.addDays(now, -5));
+  ctx.app.state.users[(await kim.me()).id].created = Date.now();
+  assert.equal(await prompt(kim), null, 'joined after semester 2 began');
+  old();
+  await boss.put('/api/admin/school', { semester2: cal.addDays(now, 3) });
+  assert.equal(await prompt(kim), null, 'not before the day');
+  await boss.put('/api/admin/school', { semester2: cal.addDays(now, -60) });
+  assert.equal(await prompt(kim), null, 'the question stops after 45 days');
+  await boss.put('/api/admin/school', { semester2: null });
+  assert.equal(await prompt(kim), start, 'cleared: back to the calendar');
+});

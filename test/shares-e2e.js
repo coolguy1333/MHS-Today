@@ -113,6 +113,7 @@ async function sharesE2e({ browser, mock, step, shots }) {
     // the link for students (for Google Classroom): sign-in needed, and the teacher on My classes
     await t.click('#plan-menu summary'); await t.click('#menu-student-link');
     const sUrl = await t.inputValue('#student-link-url');
+    await shot(t, 'student-link-dialog.png');
     assert.match(sUrl, /\/teacher\.html\?t=[A-Za-z0-9_-]+$/);
     await t.keyboard.press('Escape');
     await anon.goto(sUrl); await anon.waitForURL(/login\.html\?next=teacher\.html/);
@@ -126,12 +127,45 @@ async function sharesE2e({ browser, mock, step, shots }) {
     assert.match(seen, /Sam V\.: lesson plans[\s\S]*Chem[\s\S]*Moles[\s\S]*Intro to moles/);
     assert.doesNotMatch(seen, /top drawer/, 'a private plan is never on the students\' page');
     await shot(sp, 'teacher-link.png');
+    await sp.setViewportSize({ width: 390, height: 800 }); await sp.emulateMedia({ colorScheme: 'dark' }); await shot(sp, 'teacher-link-phone-dark.png'); await sp.emulateMedia({ colorScheme: 'light' }); await sp.setViewportSize({ width: 1280, height: 900 });
     await t.goto(sUrl); await t.waitForSelector('.tp-plan', { state: 'attached' });
     assert.match(await t.locator('#tp-sub').innerText(), /what your students see/);
     await sp.setViewportSize({ width: 390, height: 800 });
     assert.equal(await sp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false);
     await sp.setViewportSize({ width: 1280, height: 900 });
     step('link for students: a teacher copies it from the planner; signed-out people are sent to sign in; a student sees the plans once the teacher is on My classes');
+
+    // semester 2 has started: Today asks once whether the classes are still right
+    const semDay = cal.schoolNow(config.tz).date;
+    for (const u of Object.values(app.state.users)) u.created = Date.now() - 200 * 86400e3;
+    app.state.school.semester2 = semDay;
+    await sp.goto(`${base}/index.html`); await sp.waitForSelector('#semester-note');
+    assert.match(await sp.locator('#semester-note').innerText(), /Semester 2 has started\.[\s\S]*Update my classes[\s\S]*They're the same/);
+    await shot(sp, 'semester-note.png');
+    await sp.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await sp.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false);
+    await shot(sp, 'semester-note-phone.png');
+    await sp.setViewportSize({ width: 1280, height: 900 });
+    assert.equal(await sp.locator('#semester-update').getAttribute('href'), 'schedule.html');
+    await sp.click('#semester-same');
+    await sp.waitForSelector('#semester-note', { state: 'detached' });
+    await sp.reload(); await sp.waitForSelector('#schedule-body tr');
+    assert.equal(await sp.locator('#semester-note').count(), 0, 'answered: not asked again');
+    await t.goto(`${base}/index.html`); await t.waitForSelector('#semester-note');
+    assert.match(await t.locator('#semester-note').innerText(), /classes you teach still the same/);
+    // the admin's cards for it, and for test accounts (owners)
+    const adm = await mk('share: admin cards');
+    mock.identity = { ...byKey.owner.identity };
+    await adm.goto(`${base}/auth/google`); await adm.waitForLoadState('networkidle');
+    await adm.goto(`${base}/admin.html#people`); await adm.waitForSelector('#semester-card');
+    await adm.locator('#semester-card summary').click(); await adm.locator('#testers-card summary').click();
+    await adm.waitForFunction(() => /asked since/.test(document.querySelector('#semester-note').textContent) && /No test accounts/.test(document.querySelector('#testers-note').textContent));
+    if (shots) { await adm.locator('#semester-card').screenshot({ path: path.join(shots, 'admin-semester.png') }); await adm.locator('#testers-card').screenshot({ path: path.join(shots, 'admin-testers.png') }); }
+    await adm.setViewportSize({ width: 390, height: 800 });
+    assert.equal(await adm.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false);
+    if (shots) { await adm.locator('#semester-card').screenshot({ path: path.join(shots, 'admin-semester-phone.png') }); await adm.locator('#testers-card').screenshot({ path: path.join(shots, 'admin-testers-phone.png') }); }
+    app.state.school.semester2 = null;
+    step('semester 2: Today asks students and teachers once to check their classes; "They\'re the same" answers it');
 
     // the owner of a link turns it off on their profile; an admin turns public links off for everyone
     await sp.goto(`${base}/account.html#account`); await sp.waitForSelector('#share-all .share-row');

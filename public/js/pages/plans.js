@@ -1331,7 +1331,7 @@
       h('p', null, 'Post this link in Google Classroom. Students sign in with their school account and see your plans for the class they have with you.'),
       h('p', { class: 'small muted' }, 'They need you as the teacher of that class on My classes; the page tells them how if they haven\'t yet. Private plans are never shown.'),
       h('div', { class: 'share-row' }, box, h('button', { class: 'btn small', type: 'button', id: 'student-link-copy', onclick: () => copyText(url) }, 'Copy')),
-      h('p', null, h('a', { href: url, class: 'small' }, 'See what students see')));
+      h('p', { class: 'student-link-see' }, h('a', { href: url, class: 'small' }, 'See what students see')));
     dlg.addEventListener('close', () => dlg.remove());
     document.body.append(dlg);
     dlg.showModal();
