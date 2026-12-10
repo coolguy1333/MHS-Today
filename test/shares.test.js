@@ -22,6 +22,7 @@ async function school() {
   const boss = await as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
   const t = await as(ctx, 5, { given_name: 'Jason', family_name: 'Wienke', name: 'Jason Wienke' }, { role: 'teacher' });
   assert.equal((await boss.put(`/api/admin/users/${(await t.me()).id}`, { teacherApproved: true })).status, 200);
+  assert.equal((await boss.put('/api/admin/shares', { mode: 'on' })).status, 200); // students too (the default is teachers only)
   const kim = await as(ctx, 1, { given_name: 'Kim', family_name: 'Lee', name: 'Kim Lee' });
   const ben = await as(ctx, 2, { given_name: 'Ben' });
   let mon = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
@@ -150,4 +151,18 @@ test('the school-wide pages can be shared too: calendar, events, lunch and links
     assert.equal(r.data.kind, kind);
   }
   assert.ok(Array.isArray((await open((await kim.post('/api/shares', { kind: 'links', expires: '30' })).data)).data.links));
+});
+
+test('until an admin picks, only approved teachers can make public links', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
+  const t = await as(ctx, 5, { given_name: 'Jason', family_name: 'Wienke' }, { role: 'teacher' });
+  const kim = await as(ctx, 1, { given_name: 'Kim' });
+  assert.equal((await boss.get('/api/admin/shares')).data.mode, 'teachers');
+  assert.equal((await kim.post('/api/shares', { kind: 'schedule', expires: '7' })).status, 403);
+  assert.equal((await kim.me()).canShare, false);
+  assert.equal((await t.post('/api/shares', { kind: 'school', expires: '7' })).status, 403, 'a teacher still waiting for approval');
+  await boss.put(`/api/admin/users/${(await t.me()).id}`, { teacherApproved: true });
+  assert.equal((await t.post('/api/shares', { kind: 'school', expires: '7' })).status, 200);
+  assert.equal((await t.me()).canShare, true);
 });

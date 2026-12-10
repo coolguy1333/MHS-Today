@@ -227,8 +227,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   const resetFields = (u) => ({ name: nameFrom(u.givenName, u.familyName), grade: null, bio: '', pronouns: '', interests: [], avatar: avatars.clean(null) });
   // Everyone agrees to the Privacy & Terms page before using the site; a new version asks again.
   // Change TERMS_VERSION (and the date on public/terms.html) whenever that page changes.
-  const TERMS_VERSION = '2026-10-20';
+  const TERMS_VERSION = '2026-12-10';
   let feedbackFeature = null, photosFeature = null; // set up with the other features below
+  // may this person make public share links? (src/shares.js; teachers only until an admin picks)
+  const canShare = (u) => { const m = state.school && state.school.publicSharing; return m === 'on' || (m !== 'off' && u.role === 'teacher' && u.teacherApproved !== false); };
   const agreedNow = (u) => !!u && isPlainObject(u.agreed) && u.agreed.version === TERMS_VERSION;
   function fillUserDefaults(u) {
     if (typeof u.givenName !== 'string') u.givenName = '';
@@ -298,7 +300,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     friendCode: u.friendCode, shareSchedule: u.shareSchedule, searchable: u.searchable, role: u.role,
     shareDefault: u.shareDefault, suggest: { ...u.suggest }, hiddenSuggestions: u.hiddenSuggestions.length,
     grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, pronouns: u.pronouns, interests: u.interests, avatar: u.avatar,
-    mustAgree: !agreedNow(u), termsVersion: TERMS_VERSION, teacherPending: u.role === 'teacher' && u.teacherApproved === false,
+    mustAgree: !agreedNow(u), termsVersion: TERMS_VERSION, canShare: canShare(u), teacherPending: u.role === 'teacher' && u.teacherApproved === false,
     photo: photoUrl(u), pendingPhoto: isPlainObject(u.photo) && u.photo.pending ? `/photos/${u.photo.pending}.jpg` : null,
     unreadFeedback: feedbackFeature ? feedbackFeature.unreadFor(u) : 0
   });

@@ -51,6 +51,11 @@ async function sharesE2e({ browser, mock, step, shots }) {
     const sp = await mk('share: student');
     mock.identity = { ...byKey.student.identity };
     await sp.goto(`${base}/auth/google`); await sp.waitForLoadState('networkidle');
+    // until an admin allows it, students get no Share button
+    await sp.goto(`${base}/schedule.html`); await sp.waitForSelector('#share-schedule', { state: 'attached' });
+    await sp.waitForFunction(() => document.body.classList.contains('no-share'));
+    assert.equal(await sp.locator('#share-schedule').isVisible(), false);
+    app.state.school.publicSharing = 'on';
     await sp.goto(`${base}/schedule.html`); await sp.click('#share-schedule');
     const schedUrl = await make(sp, 'never');
     await shot(sp, 'share-dialog.png');

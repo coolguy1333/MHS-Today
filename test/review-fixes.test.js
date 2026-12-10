@@ -14,6 +14,7 @@ async function school() {
   const boss = await as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
   const t = await as(ctx, 5, { given_name: 'Jason', family_name: 'Wienke' }, { role: 'teacher' });
   await boss.put(`/api/admin/users/${(await t.me()).id}`, { teacherApproved: true });
+  assert.equal((await boss.put('/api/admin/shares', { mode: 'on' })).status, 200); // students too (the default is teachers only)
   const kim = await as(ctx, 1, { given_name: 'Kim' });
   let mon = cal.addDays(cal.schoolNow('America/Chicago').date, 1);
   while (new Date(cal.parseDate(mon)).getUTCDay() !== 1) mon = cal.addDays(mon, 1);
