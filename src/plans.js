@@ -78,9 +78,11 @@ module.exports = function plans(app) {
   // Does the plan's class meet that day? { meets, period }: not on a day off (also one added after the
   // plan was written) or a day letter that skips that color. Before an admin sets the day letters (or on a custom
   // schedule with no hours) nobody can tell, so it counts as meeting (with no period).
+  const dayOffOf = (by, date) => (state.planDaysOff || []).find((x) => x.by === by && x.date === date) || null;
   function meeting(p) {
     const info = cal.dayInfo(state.calendar, p.date);
     if (!info.schoolDay) return { meets: false, period: null };
+    if (p.by && dayOffOf(p.by, p.date)) return { meets: false, period: null }; // the teacher's own day off (a sub, a field trip)
     if (!bell.classHoursKnown(info, state.calendar.customTypes, p.block)) return { meets: true, period: null };
     const period = bell.blockPeriod(info, p.block, state.calendar.customTypes);
     return { meets: !!period, period };
@@ -273,7 +275,7 @@ module.exports = function plans(app) {
     const f = planFields(body), x = lessonInput(body);
     trashing = true; // a plan emptied here can be put back for three days (Recently deleted)
     let r;
-    try { r = atomic(user, () => applyWithLesson(user, block, date, f, x)); } finally { trashing = false; }
+    try { r = atomic(user, () => applyWithLesson(user, block, date, f, x), `${user.classes[block].name}, ${niceDay(date)}: plan edited`, `edit|${block}|${date}`); } finally { trashing = false; }
     db.save();
     return r.deleted ? { deleted: true } : view(r.plan);
   });
@@ -295,23 +297,71 @@ module.exports = function plans(app) {
     state.planLessons = [...state.planLessons.filter((l) => !snap.courseIds.has(l.course) && !now.has(l.course)), ...snap.lessons];
   }
   // Runs `fn`; if it throws, this teacher's plans, lessons and courses go back exactly as they were,
-  // so a request is all done or not at all. Any change also ends the chance to undo the one before it
-  // (Undo is for "that wasn't what I meant", straight away; it never rolls back later work).
-  const undos = new Map(); // teacher id -> { label, at, snap, trash }
-  const UNDO_MS = 30 * 60e3;
-  function atomic(user, fn) {
-    const snap = snapshot(user);
-    undos.delete(user.id);
-    try { return fn(); } catch (e) { restore(user, snap); throw e; }
+  // so a request is all done or not at all. What it changed is kept as one step of the teacher's undo
+  // history (state.planUndo, saved with everything else, so it survives a restart): for each plan,
+  // course and lesson it touched, how that was before (null: it wasn't there). Undo takes the newest
+  // step back; typing in one plan is one step, not one per save.
+  if (!Array.isArray(state.planUndo)) state.planUndo = [];
+  if (!Array.isArray(state.planDaysOff)) state.planDaysOff = [];
+  const UNDO_DAYS = 14, MAX_UNDO = 50, UNDO_MERGE_MS = 10 * 60e3;
+  const lessonKey = (l) => `${l.course}|${l.n}`;
+  function changed(before, after, idOf) {
+    const out = {}, was = new Map(before.map((x) => [idOf(x), x])), now = new Map(after.map((x) => [idOf(x), x]));
+    for (const [id, x] of was) if (!now.has(id) || JSON.stringify(now.get(id)) !== JSON.stringify(x)) out[id] = x;
+    for (const id of now.keys()) if (!was.has(id)) out[id] = null;
+    return out;
   }
-  // The same, for the big moves (bump, clear a day, move or copy by dragging): afterwards the teacher can
-  // take exactly that step back. Returns what `fn` returned, with `undo` (what the Undo link says).
-  function undoable(user, label, fn) {
+  function atomic(user, fn, label, mergeKey) {
     const snap = snapshot(user);
-    const trashBefore = state.planTrash.length;
-    const out = atomic(user, fn);
-    undos.set(user.id, { label, at: Date.now(), snap, trashFrom: trashBefore });
+    const trashWas = new Set(state.planTrash.map((p) => p.id));
+    const offWas = state.planDaysOff.filter((x) => x.by === user.id).map((x) => ({ ...x }));
+    let out;
+    try { out = fn(); } catch (e) { restore(user, snap); state.planDaysOff = [...state.planDaysOff.filter((x) => x.by !== user.id), ...offWas]; throw e; }
+    const after = snapshot(user);
+    const step = {
+      id: randomId(), by: user.id, at: Date.now(), label: label || 'Plans changed', key: mergeKey || null,
+      plans: changed(snap.plans, after.plans, (p) => p.id),
+      courses: changed(snap.courses, after.courses, (c) => c.id),
+      lessons: changed(snap.lessons, after.lessons, lessonKey),
+      trash: state.planTrash.filter((p) => p.by === user.id && !trashWas.has(p.id)).map((p) => p.id),
+      daysOff: JSON.stringify(offWas) === JSON.stringify(state.planDaysOff.filter((x) => x.by === user.id)) ? null : offWas
+    };
+    if (!Object.keys(step.plans).length && !Object.keys(step.courses).length && !Object.keys(step.lessons).length && !step.daysOff) return out;
+    const mine = state.planUndo.filter((u) => u.by === user.id);
+    const top = mine[mine.length - 1];
+    if (top && mergeKey && top.key === mergeKey && step.at - top.at < UNDO_MERGE_MS && !step.daysOff && !top.daysOff) {
+      // more typing in the same plan: one step, back to how it was before the first of it
+      for (const part of ['plans', 'courses', 'lessons']) for (const [id, x] of Object.entries(step[part])) if (!hasOwn(top[part], id)) top[part][id] = x;
+      top.trash.push(...step.trash); top.at = step.at; top.label = step.label;
+    } else {
+      state.planUndo.push(step);
+      if (mine.length + 1 > MAX_UNDO) { const drop = new Set(mine.slice(0, mine.length + 1 - MAX_UNDO)); state.planUndo = state.planUndo.filter((u) => !drop.has(u)); }
+    }
+    return out;
+  }
+  // The big moves (bump, clear a day, move or copy by dragging) also say what Undo would take back.
+  function undoable(user, label, fn) {
+    const out = atomic(user, fn, label);
     return { ...out, undo: label };
+  }
+  const undoSteps = (user) => state.planUndo.filter((u) => u.by === user.id);
+  function undoOne(user) {
+    const mine = undoSteps(user), u = mine[mine.length - 1];
+    if (!u) throw new HttpError(409, 'There is nothing to undo');
+    state.planUndo = state.planUndo.filter((x) => x !== u);
+    const ids = new Set(Object.keys(u.plans));
+    const back = Object.values(u.plans).filter(Boolean);
+    const taken = new Set(back.map((p) => `${p.block}|${p.date}`));
+    state.plans = [...state.plans.filter((p) => !(p.by === user.id && (ids.has(p.id) || taken.has(`${p.block}|${p.date}`)))), ...back.map((p) => structuredClone(p))];
+    const cids = new Set(Object.keys(u.courses));
+    state.planCourses = [...state.planCourses.filter((c) => !(c.by === user.id && cids.has(c.id))), ...Object.values(u.courses).filter(Boolean).map((c) => structuredClone(c))];
+    const own = new Set([...state.planCourses.filter((c) => c.by === user.id).map((c) => c.id), ...cids]);
+    const lids = new Set(Object.keys(u.lessons));
+    state.planLessons = [...state.planLessons.filter((l) => !(own.has(l.course) && lids.has(lessonKey(l)))), ...Object.values(u.lessons).filter(Boolean).map((l) => structuredClone(l))];
+    const tr = new Set(u.trash); // what it had deleted is back, so not "deleted"
+    state.planTrash = state.planTrash.filter((p) => !(p.by === user.id && tr.has(p.id)));
+    if (u.daysOff) state.planDaysOff = [...state.planDaysOff.filter((x) => x.by !== user.id), ...u.daysOff];
+    return u;
   }
   let trashing = false; // set while a request's deletions should go to Recently deleted
   // Saves (or, when nothing is left in it, removes) one plan. A field the page didn't send keeps its
@@ -362,7 +412,7 @@ module.exports = function plans(app) {
         if (have) { if (have.date > cursor) cursor = have.date; continue; }
         let d = cal.addDays(cursor, 1), found = null;
         for (let i = 0; i < 500 && d <= hi; i++, d = cal.addDays(d, 1)) {
-          if (!meeting({ date: d, block }).meets || mine.some((p) => p.date === d)) continue;
+          if (!meeting({ by: user.id, date: d, block }).meets || mine.some((p) => p.date === d)) continue;
           found = d; break;
         }
         if (!found) break;
@@ -475,18 +525,22 @@ module.exports = function plans(app) {
     const start = body.start === undefined || body.start === '' ? (edit && edit.start) || today() : body.start;
     if (typeof start !== 'string' || !okDate(start, today())) throw bad('Pick the day the first lesson is on or after');
     const c = edit || { id: randomId(), by: user.id };
-    if (edit) for (const p of state.plans) if (p.by === user.id && p.lesson && edit.blocks.includes(p.block) && !blocks.includes(p.block)) { delete p.lesson; delete p.own; } // left the course: keeps its content
-    Object.assign(c, { name, blocks, start });
-    if (!edit) state.planCourses.push(c);
-    atomic(user, () => fillCourse(user, c));
+    atomic(user, () => {
+      if (edit) for (const p of state.plans) if (p.by === user.id && p.lesson && edit.blocks.includes(p.block) && !blocks.includes(p.block)) { delete p.lesson; delete p.own; } // left the course: keeps its content
+      Object.assign(c, { name, blocks, start });
+      if (!edit) state.planCourses.push(c);
+      fillCourse(user, c);
+    }, `Sections of ${name} ${edit ? 'changed' : 'linked'}`);
     db.save();
     return courseView(c);
   });
   route('DELETE', '/api/plans/courses/:id', { auth: 'user' }, ({ user, params }) => {
     const c = mineCourse(user, params.id);
-    for (const p of state.plans) if (p.by === user.id && p.lesson && c.blocks.includes(p.block)) { delete p.lesson; delete p.own; }
-    state.planLessons = state.planLessons.filter((l) => l.course !== c.id);
-    state.planCourses.splice(state.planCourses.indexOf(c), 1);
+    atomic(user, () => {
+      for (const p of state.plans) if (p.by === user.id && p.lesson && c.blocks.includes(p.block)) { delete p.lesson; delete p.own; }
+      state.planLessons = state.planLessons.filter((l) => l.course !== c.id);
+      state.planCourses.splice(state.planCourses.indexOf(c), 1);
+    }, `Sections of ${c.name} unlinked`);
     db.save();
     return { deleted: true };
   });
@@ -515,7 +569,7 @@ module.exports = function plans(app) {
       for (const l of cards) l.n++;
       if (parts && !isEmpty(parts)) setCard(course, body.n, parts);
       refreshAll(user, course); fillCourse(user, course);
-    });
+    }, `${course.name}: lesson ${body.n} added`);
     db.save();
     return courseView(course);
   });
@@ -533,7 +587,7 @@ module.exports = function plans(app) {
       for (const l of state.planLessons) if (l.course === course.id && l.n > body.n) l.n--;
       for (const p of state.plans) if (p.by === user.id && p.own && p.lesson === body.n && course.blocks.includes(p.block)) { delete p.lesson; delete p.own; }
       refreshAll(user, course); fillCourse(user, course);
-    });
+    }, `${course.name}: lesson ${body.n} deleted`);
     db.save();
     return { ...courseView(course), removed };
   });
@@ -551,7 +605,7 @@ module.exports = function plans(app) {
       slots.forEach((l, i) => { if (l) l.n = i + 1; });
       refreshAll(user, course);
       fillCourse(user, course);
-    });
+    }, `${course.name}: lesson ${body.from} moved`);
     db.save();
     return courseView(course);
   });
@@ -577,7 +631,7 @@ module.exports = function plans(app) {
     const course = block && courseOf(user.id, block);
     if (!course) throw bad('Pick a class that is in a course');
     if (typeof body.date !== 'string' || !okDate(body.date, today())) throw bad('Pick a day within the next year');
-    const later = atomic(user, () => skipLesson(user, course, block, body.date));
+    const later = atomic(user, () => skipLesson(user, course, block, body.date), `${user.classes[block].name}: no new lesson on ${niceDay(body.date)}`);
     db.save();
     return { moved: later.length };
   });
@@ -588,14 +642,14 @@ module.exports = function plans(app) {
   // plan never lands on a day its students wouldn't see it. Locked plans stay where they are and the
   // others go around them. Linked sections count lessons instead of dates, so there a bump is "no new
   // lesson that day" (and back again).
-  const meetsOn = (block, date) => meeting({ block, date }).meets;
+  const meetsOn = (user, block, date) => meeting({ by: user.id, block, date }).meets;
   const mine = (user, block) => state.plans.filter((p) => p.by === user.id && p.block === block);
   // the class's meeting days from `from` on that no locked plan holds, in order (up to a year ahead)
   function openDays(user, block, from) {
     const end = cal.addDays(today(), 366);
     const locked = new Set(mine(user, block).filter((p) => p.locked).map((p) => p.date));
     const out = [];
-    for (let d = from, n = 0; d <= end && n < 800; d = cal.addDays(d, 1), n++) if (meetsOn(block, d) && !locked.has(d)) out.push(d);
+    for (let d = from, n = 0; d <= end && n < 800; d = cal.addDays(d, 1), n++) if (meetsOn(user, block, d) && !locked.has(d)) out.push(d);
     return out;
   }
   // -> how many plans moved
@@ -625,7 +679,7 @@ module.exports = function plans(app) {
     const days = openDays(user, block, date);
     let last = '', n = 0;
     // a linked section's lessons each take the day of the one before (the first takes the day got back)
-    if (course && meetsOn(block, date)) {
+    if (course && meetsOn(user, block, date)) {
       let free = date;
       for (const p of mine(user, block).filter((x) => x.lesson && x.date > date && !x.locked).sort((a, b) => a.date.localeCompare(b.date))) {
         const was = p.date;
@@ -661,7 +715,7 @@ module.exports = function plans(app) {
       for (const b of blocks) {
         const here = findPlan(user.id, b, date);
         // a whole day: the classes that lost it (they meet then, or have a plan stranded on it)
-        if (!only && !here && !meetsOn(b, date)) continue;
+        if (!only && !here && !meetsOn(user, b, date)) continue;
         if (dir === 'forward') moved += bumpForward(user, b, date);
         else if (only || !here || isSkipNote(here)) moved += bumpBack(user, b, date); // (one class with a plan still there: says why it can't)
       }
@@ -720,16 +774,60 @@ module.exports = function plans(app) {
     db.save();
     return r;
   });
-  // Take back the last bump, clear or drag (only straight away: any other change to your plans ends it).
-  route('POST', '/api/plans/undo', { auth: 'user' }, ({ user }) => {
+  // ---- a teacher's own days off (out with a sub, a field trip, a testing day): none of their classes
+  // "meet" that day as far as their plans go, so bumps skip it and a plan left on it is flagged. Students
+  // are told nothing about it; they just don't get a plan for that day.
+  const MAX_DAYS_OFF = 60;
+  const offView = (x) => ({ date: x.date, label: x.label });
+  route('GET', '/api/plans/days-off', { auth: 'user' }, ({ user }) => { teacherOnly(user); return state.planDaysOff.filter((x) => x.by === user.id).sort((a, b) => a.date.localeCompare(b.date)).map(offView); });
+  // { date, label?, bump?: true (move that day's plans to each class's next meeting day) }
+  route('PUT', '/api/plans/days-off', { auth: 'user' }, ({ user, body }) => {
     teacherOnly(user);
-    const u = undos.get(user.id);
-    if (!u || Date.now() - u.at > UNDO_MS) { undos.delete(user.id); throw new HttpError(409, 'There is nothing to undo any more'); }
-    undos.delete(user.id);
-    restore(user, u.snap);
-    state.planTrash = state.planTrash.filter((p, i) => !(p.by === user.id && i >= u.trashFrom)); // what it had cleared is back, so not "deleted"
+    const date = dayOrThrow(body.date);
+    if (!cal.dayInfo(state.calendar, date).schoolDay) throw bad('That is already a day with no school');
+    const label = cleanText(typeof body.label === 'string' ? body.label : '', 40) || 'Day off';
+    checkWords(label);
+    if (!limiter.hit(`plans-bulk:${user.id}`, 60, 3600e3)) throw new HttpError(429, 'You\'ve moved plans a lot in the last hour. Try again later.');
+    const had = dayOffOf(user.id, date);
+    if (!had && state.planDaysOff.filter((x) => x.by === user.id).length >= MAX_DAYS_OFF) throw bad(`You have ${MAX_DAYS_OFF} days off marked, the most one teacher can have`);
+    const r = undoable(user, `${niceDay(date)} marked as a day off`, () => {
+      if (had) had.label = label; else state.planDaysOff.push({ by: user.id, date, label });
+      let moved = 0;
+      if (body.bump === true) for (const b of planBlocksOf(user)) if (findPlan(user.id, b, date)) moved += bumpForward(user, b, date);
+      for (const b of planBlocksOf(user)) { const c = courseOf(user.id, b); if (c) fillCourse(user, c); }
+      return { moved };
+    });
     db.save();
-    return { undone: u.label };
+    return { ...r, day: offView(dayOffOf(user.id, date)) };
+  });
+  // { date, pull?: true (the day is back: each class's later plans move one class day earlier) }
+  route('POST', '/api/plans/days-off/remove', { auth: 'user' }, ({ user, body }) => {
+    teacherOnly(user);
+    const date = dayOrThrow(body.date);
+    const had = dayOffOf(user.id, date);
+    if (!had) throw new HttpError(404, 'That day is not marked as a day off');
+    if (!limiter.hit(`plans-bulk:${user.id}`, 60, 3600e3)) throw new HttpError(429, 'You\'ve moved plans a lot in the last hour. Try again later.');
+    const r = undoable(user, `${niceDay(date)} is a class day again`, () => {
+      state.planDaysOff = state.planDaysOff.filter((x) => x !== had);
+      let moved = 0;
+      if (body.pull === true) for (const b of planBlocksOf(user)) if (meetsOn(user, b, date) && !findPlan(user.id, b, date)) moved += bumpBack(user, b, date);
+      return { moved };
+    });
+    db.save();
+    return r;
+  });
+
+  // The undo history, newest first, and taking steps back: { steps: n } undoes the newest n (1 without it).
+  const stepView = (u) => ({ id: u.id, label: u.label, at: u.at });
+  route('GET', '/api/plans/undo', { auth: 'user' }, ({ user }) => { teacherOnly(user); return { steps: undoSteps(user).reverse().map(stepView) }; });
+  route('POST', '/api/plans/undo', { auth: 'user' }, ({ user, body }) => {
+    teacherOnly(user);
+    const n = Math.min(MAX_UNDO, Math.max(1, Number.isInteger(body && body.steps) ? body.steps : 1));
+    if (!undoSteps(user).length) throw new HttpError(409, 'There is nothing to undo');
+    let last = null, done = 0;
+    while (done < n && undoSteps(user).length) { last = undoOne(user); done++; }
+    db.save();
+    return { undone: last.label, count: done, steps: undoSteps(user).reverse().map(stepView) };
   });
 
   // ---- recently deleted: a plan that was deleted (or its day cleared) can be put back for three days
@@ -760,7 +858,7 @@ module.exports = function plans(app) {
     const r = atomic(user, () => {
       const { deletedAt, id, by, block, date, name, updated, ...parts } = p;
       return applyWithLesson(user, block, date, parts, { lesson: null });
-    });
+    }, `${p.name} plan put back on ${niceDay(p.date)}`);
     state.planTrash = state.planTrash.filter((x) => x !== p);
     db.save();
     return view(r.plan);
@@ -847,7 +945,7 @@ module.exports = function plans(app) {
       items.push({ block, date: x.date, x: lessonInput({ lesson: x.lesson, own: x.own }), f: planFields({ title: '', objective: '', homework: '', assess: '', links: [], agenda: [], ...x }) });
     }
     try {
-      return atomic(user, () => ({ plans: items.map(({ block, date, f, x }) => { const r = applyWithLesson(user, block, date, f, x); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) }));
+      return atomic(user, () => ({ plans: items.map(({ block, date, f, x }) => { const r = applyWithLesson(user, block, date, f, x); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) }), `${items.length === 1 ? '1 plan' : `${items.length} plans`} added or changed`);
     } finally { db.save(); }
   });
 
@@ -927,8 +1025,11 @@ module.exports = function plans(app) {
       const cutoff = cal.addDays(today(), -KEEP_DAYS);
       state.plans = state.plans.filter((p) => p.date >= cutoff);
       pruneTrash();
+      const old = Date.now() - UNDO_DAYS * 86400e3;
+      state.planUndo = state.planUndo.filter((u) => u.at >= old);
+      state.planDaysOff = state.planDaysOff.filter((x) => x.date >= cutoff);
     },
-    forgetUser(id) { undos.delete(id); state.planTrash = state.planTrash.filter((p) => p.by !== id); state.plans = state.plans.filter((p) => p.by !== id); state.planTemplates = state.planTemplates.filter((t) => t.by !== id);
+    forgetUser(id) { state.planUndo = state.planUndo.filter((u) => u.by !== id); state.planDaysOff = state.planDaysOff.filter((x) => x.by !== id); state.planTrash = state.planTrash.filter((p) => p.by !== id); state.plans = state.plans.filter((p) => p.by !== id); state.planTemplates = state.planTemplates.filter((t) => t.by !== id);
       const mine = new Set(state.planCourses.filter((c) => c.by === id).map((c) => c.id));
       state.planCourses = state.planCourses.filter((c) => c.by !== id); state.planLessons = state.planLessons.filter((l) => !mine.has(l.course)); }
   };
