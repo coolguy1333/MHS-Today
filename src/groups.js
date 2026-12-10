@@ -659,7 +659,7 @@ module.exports = function groups(app) {
     // advises it; and its public events, soonest first. Never its members.
     publicGroup(id, user) {
       const g = findGroup(id);
-      return g && g.approved && canManage(g, user) && roleIn(g, user) ? { id: g.id, name: g.name, kind: g.kind, description: g.description, advisor: g.advisor || '', memberCount: Object.keys(g.members).length, links: g.links || [] } : null;
+      return g && g.approved && canManage(g, user) && roleIn(g, user) ? { id: g.id, name: g.name, kind: g.kind, description: g.description, memberCount: Object.keys(g.members).length, links: g.links || [] } : null;
     },
     publicEvents: (groupId) => inDateOrder(state.events.filter((e) => (groupId ? e.groupId === groupId : true) && e.visibility === 'public' && (e.repeat ? e.repeat.until : e.endDate || e.date) >= cal.addDays(today(), -1) && reports.visible('event', e.id, e.by, null)))
       .slice(0, 300).map(({ e, next }) => ({ id: e.id, title: e.title, date: e.date, time: e.time, endDate: e.endDate, endTime: e.endTime, location: e.location, description: e.description, category: e.category, repeat: e.repeat, next, group: e.groupId && findGroup(e.groupId) ? findGroup(e.groupId).name : null })),

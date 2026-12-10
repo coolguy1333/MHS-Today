@@ -112,7 +112,15 @@ module.exports = function plans(app) {
       const t = getUser(p.by);
       return { id: p.id, ref: { id: p.id }, author: p.by, summary: `${p.name} (${t ? t.name : 'former teacher'}), ${p.date}: ${plain(p).replace(/\n/g, ' / ')}`, link: '/index.html' };
     },
-    remove(ref) { state.plans = state.plans.filter((p) => p.id !== ref.id); },
+    remove(ref) {
+      const gone = state.plans.find((p) => p.id === ref.id);
+      state.plans = state.plans.filter((p) => p.id !== ref.id);
+      if (!gone) return;
+      // removed for good: Undo and "Recently deleted" can't bring it (or an earlier copy of it) back
+      const same = (p) => p.id === gone.id || (p.by === gone.by && JSON.stringify(partsOf(p)) === JSON.stringify(partsOf(gone)));
+      state.planTrash = state.planTrash.filter((p) => !same(p));
+      state.planUndo = (state.planUndo || []).filter((u) => u.by !== gone.by);
+    },
     exists: (ref) => state.plans.some((p) => p.id === ref.id)
   });
   // ---- the structured part of a plan (all optional; older plans have only `text`)
@@ -303,7 +311,7 @@ module.exports = function plans(app) {
   // step back; typing in one plan is one step, not one per save.
   if (!Array.isArray(state.planUndo)) state.planUndo = [];
   if (!Array.isArray(state.planDaysOff)) state.planDaysOff = [];
-  const UNDO_DAYS = 14, MAX_UNDO = 50, UNDO_MERGE_MS = 10 * 60e3;
+  const UNDO_DAYS = 14, MAX_UNDO = 50, MAX_UNDO_BYTES = 750e3, UNDO_MERGE_MS = 10 * 60e3;
   const lessonKey = (l) => `${l.course}|${l.n}`;
   function changed(before, after, idOf) {
     const out = {}, was = new Map(before.map((x) => [idOf(x), x])), now = new Map(after.map((x) => [idOf(x), x]));
@@ -316,7 +324,7 @@ module.exports = function plans(app) {
     const trashWas = new Set(state.planTrash.map((p) => p.id));
     const offWas = state.planDaysOff.filter((x) => x.by === user.id).map((x) => ({ ...x }));
     let out;
-    try { out = fn(); } catch (e) { restore(user, snap); state.planDaysOff = [...state.planDaysOff.filter((x) => x.by !== user.id), ...offWas]; throw e; }
+    try { out = fn(); } catch (e) { restore(user, snap); state.planTrash = state.planTrash.filter((p) => p.by !== user.id || trashWas.has(p.id)); state.planDaysOff = [...state.planDaysOff.filter((x) => x.by !== user.id), ...offWas]; throw e; }
     const after = snapshot(user);
     const step = {
       id: randomId(), by: user.id, at: Date.now(), label: label || 'Plans changed', key: mergeKey || null,
@@ -337,6 +345,12 @@ module.exports = function plans(app) {
       state.planUndo.push(step);
       if (mine.length + 1 > MAX_UNDO) { const drop = new Set(mine.slice(0, mine.length + 1 - MAX_UNDO)); state.planUndo = state.planUndo.filter((u) => !drop.has(u)); }
     }
+    // the history also has a size: the oldest steps go first (the newest always stays)
+    const kept = state.planUndo.filter((u) => u.by === user.id);
+    let bytes = kept.reduce((n, u) => n + (u.size = u.size && u !== kept[kept.length - 1] ? u.size : JSON.stringify(u).length), 0);
+    const drop = new Set();
+    for (const u of kept.slice(0, -1)) { if (bytes <= MAX_UNDO_BYTES) break; drop.add(u); bytes -= u.size; }
+    if (drop.size) state.planUndo = state.planUndo.filter((u) => !drop.has(u));
     return out;
   }
   // The big moves (bump, clear a day, move or copy by dragging) also say what Undo would take back.
@@ -350,7 +364,7 @@ module.exports = function plans(app) {
     if (!u) throw new HttpError(409, 'There is nothing to undo');
     state.planUndo = state.planUndo.filter((x) => x !== u);
     const ids = new Set(Object.keys(u.plans));
-    const back = Object.values(u.plans).filter(Boolean);
+    const back = Object.values(u.plans).filter((p) => p && hasOwn(user.classes, p.block)); // (a class dropped since then stays gone)
     const taken = new Set(back.map((p) => `${p.block}|${p.date}`));
     state.plans = [...state.plans.filter((p) => !(p.by === user.id && (ids.has(p.id) || taken.has(`${p.block}|${p.date}`)))), ...back.map((p) => structuredClone(p))];
     const cids = new Set(Object.keys(u.courses));
@@ -480,7 +494,8 @@ module.exports = function plans(app) {
       if (r.plan) { delete r.plan.lesson; delete r.plan.own; }
       return r;
     }
-    const own = x.own === undefined ? !!(cur && cur.own) : x.own;
+    // a private plan is this section's own: it never becomes the lesson the other sections show
+    const own = (x.own === undefined ? !!(cur && cur.own) : x.own) || (f.private === undefined ? !!(cur && cur.private) : f.private === true);
     const card = cardOf(course.id, n);
     let parts = { ...partsOf(cur), ...f };
     const assigning = n !== had;
@@ -658,7 +673,7 @@ module.exports = function plans(app) {
     const cur = findPlan(user.id, block, date);
     if (course && cur && cur.lesson) return skipLesson(user, course, block, date).length + 1;
     const days = openDays(user, block, date);
-    const moving = mine(user, block).filter((p) => p.date >= date && !p.locked && !p.lesson).sort((a, b) => a.date.localeCompare(b.date));
+    const moving = mine(user, block).filter((p) => p.date >= date && !p.locked).sort((a, b) => a.date.localeCompare(b.date));
     let last = '';
     for (const p of moving) {
       const to = days.find((d) => d > p.date && d > last);
@@ -666,7 +681,7 @@ module.exports = function plans(app) {
       last = to;
       p.to = to;
     }
-    // (lessons of a linked course fill the days ordinary plans leave free, so they follow by themselves)
+    // (a linked course's lessons move along with the rest, so no day ends up holding two plans)
     for (const p of moving) { p.date = p.to; delete p.to; p.updated = Date.now(); }
     if (course) fillCourse(user, course);
     return moving.length;
@@ -678,15 +693,7 @@ module.exports = function plans(app) {
     else if (at) throw bad(`${user.classes[block].name} still has a plan on that day: clear or move it first`);
     const days = openDays(user, block, date);
     let last = '', n = 0;
-    // a linked section's lessons each take the day of the one before (the first takes the day got back)
-    if (course && meetsOn(user, block, date)) {
-      let free = date;
-      for (const p of mine(user, block).filter((x) => x.lesson && x.date > date && !x.locked).sort((a, b) => a.date.localeCompare(b.date))) {
-        const was = p.date;
-        p.date = free; p.updated = Date.now(); free = was; n++;
-      }
-    }
-    const moving = mine(user, block).filter((p) => p.date > date && !p.locked && !p.lesson).sort((a, b) => a.date.localeCompare(b.date));
+    const moving = mine(user, block).filter((p) => p.date > date && !p.locked).sort((a, b) => a.date.localeCompare(b.date));
     for (const p of moving) {
       const before = days.filter((d) => d < p.date && d > last);
       const to = before.length ? before[before.length - 1] : null; // one class day earlier, never onto the plan before it
@@ -761,7 +768,7 @@ module.exports = function plans(app) {
     const there = findPlan(user.id, tb, td);
     if (there && there.locked && bump !== 'forward') throw bad('The plan on that day is locked to it. Unlock it first, or bump instead of replacing.');
     const r = undoable(user, `${src.name} plan ${copy ? 'copied' : 'moved'} to ${niceDay(td)}`, () => {
-      const parts = { ...partsOf(src), ...(copy ? {} : { locked: !!src.locked, private: !!src.private }) };
+      const parts = { ...partsOf(src), private: !!src.private, ...(copy ? {} : { locked: !!src.locked }) };
       if (!copy) { state.plans.splice(state.plans.indexOf(src), 1); const c = courseOf(user.id, fb); if (c) fillCourse(user, c); }
       if (bump === 'forward' && findPlan(user.id, tb, td)) bumpForward(user, tb, td);
       const landed = findPlan(user.id, tb, td);
@@ -823,6 +830,7 @@ module.exports = function plans(app) {
   route('POST', '/api/plans/undo', { auth: 'user' }, ({ user, body }) => {
     teacherOnly(user);
     const n = Math.min(MAX_UNDO, Math.max(1, Number.isInteger(body && body.steps) ? body.steps : 1));
+    if (!limiter.hit(`plans-undo:${user.id}`, 120, 3600e3)) throw new HttpError(429, 'You\'ve undone a lot in the last hour. Try again later.');
     if (!undoSteps(user).length) throw new HttpError(409, 'There is nothing to undo');
     let last = null, done = 0;
     while (done < n && undoSteps(user).length) { last = undoOne(user); done++; }
