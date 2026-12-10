@@ -211,6 +211,21 @@
     const key = hour === ADVISORY ? ADVISORY : blockFor(letter, hour);
     return key && classes && Object.prototype.hasOwnProperty.call(classes, key) ? classes[key] : null;
   }
+  // Which color block (or 'advisory') a period is for on day `letter`, or null when it isn't a class.
+  // Most periods are an hour, and the day letter says which color has that hour. A custom schedule's
+  // period can instead name its color outright (`block`): exam days go by color ("Yellow exam"),
+  // whatever the day letter says.
+  function periodBlock(p, letter) {
+    if (!p) return null;
+    if (p.block && BLOCK_KEYS.includes(p.block)) return p.block;
+    return p.hour === ADVISORY ? ADVISORY : blockFor(letter, p.hour);
+  }
+  const isClassPeriod = (p) => !!p && (p.hour != null || (!!p.block && BLOCK_KEYS.includes(p.block)));
+  // The class someone has in a period of the day's schedule.
+  function classFor(classes, letter, p) {
+    const key = periodBlock(p, letter);
+    return key && classes && Object.prototype.hasOwnProperty.call(classes, key) ? classes[key] : null;
+  }
 
   // The period a color block meets in on a day ({ hour, label, start, end }), or null when it doesn't
   // meet: no school, the day letter skips that color, or the day's schedule has no such hour.
@@ -219,24 +234,24 @@
     const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
     if (!info || !info.schoolDay) return null;
     const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
-    // Advisory isn't a color: it meets on days whose schedule has an advisory period (any day letter)
-    if (block === ADVISORY) return schedule.periods.find((p) => p.hour === ADVISORY) || null;
-    const row = own(ROTATION, info.dayLetter);
-    const hour = row ? row.indexOf(block) + 1 : 0;
-    return hour ? schedule.periods.find((p) => p.hour === hour) || null : null;
+    // Advisory isn't a color: it meets on days whose schedule has an advisory period (any day letter).
+    // A color meets in the period that names it (exam days), or in its hour for the day letter.
+    return schedule.periods.find((p) => periodBlock(p, info.dayLetter) === block) || null;
   }
   // Can we tell whether `block` meets that school day? Not before the day letters are set (advisory
   // needs none), nor on a custom schedule whose periods aren't linked to any hour (an admin who only
   // typed the times).
   function classHoursKnown(info, customTypes, block) {
     const own = (o, k) => (o && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : null);
-    if (!info || !info.schoolDay || (block !== ADVISORY && !own(ROTATION, info.dayLetter))) return false;
+    if (!info || !info.schoolDay) return false;
     const schedule = own(customTypes, info.scheduleType) || own(SCHEDULES, info.scheduleType) || SCHEDULES.daily;
+    if (schedule.periods.some((p) => p.block)) return true; // periods that name their color need no day letter
+    if (block !== ADVISORY && !own(ROTATION, info.dayLetter)) return false;
     return schedule.periods.some((p) => Number.isInteger(p.hour) || p.hour === ADVISORY);
   }
 
   const api = {
-    blockPeriod, classHoursKnown,
+    blockPeriod, classHoursKnown, periodBlock, isClassPeriod, classFor,
     SCHEDULES, ADVISORY, classAt, timeToMinutes, minutesToTime, formatTime, getCurrentPeriod, useCustom, scheduleName,
     BLOCKS, BLOCK_KEYS, ROTATION, blockInfo, blockFor, meetings,
     LUNCH_HOUR, LUNCH_BLOCKS, LUNCH_NAMES, LUNCHES, lunchFor, lunchTimes, atLunch, sameClass, classNamesAlike, teacherKey, outOfSchool

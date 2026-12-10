@@ -96,14 +96,14 @@
   // 'Speaker1' -> 'Speaker 1', 'PostAdvJob' -> 'Post Adv Job'
   const spaced = (s) => s.replace(/([a-z])([A-Z0-9])/g, '$1 $2').replace(/([0-9])([A-Za-z])/g, '$1 $2').replace(/\s+/g, ' ').trim();
   // Which hour each color meets in: the day letter whose order fits them all (the `letter` given
-  // first), else the regular hour that starts closest.
+  // first). When no day letter has those colors in that order (an exam day: "Pink, then Yellow"),
+  // null: the periods then keep their colors, because guessing an hour would show everyone the class
+  // the day letter puts in that hour instead of the one the period is for.
   function colorHours(found, letter) {
     const colors = found.map((p) => p.color);
     const fits = (l) => { const row = bell.ROTATION[l]; let last = 0; return colors.every((c) => { const i = row.indexOf(c) + 1; const ok = i > last; last = i; return ok; }); };
     const l = [letter, ...Object.keys(bell.ROTATION)].find((x) => x && bell.ROTATION[x] && fits(x));
-    if (l) return colors.map((c) => bell.ROTATION[l].indexOf(c) + 1);
-    const daily = bell.SCHEDULES.daily.periods;
-    return found.map((p) => daily.reduce((best, d) => (Math.abs(bell.timeToMinutes(d.start) - bell.timeToMinutes(p.start)) < Math.abs(bell.timeToMinutes(best.start) - bell.timeToMinutes(p.start)) ? d : best)).hour);
+    return l ? colors.map((c) => bell.ROTATION[l].indexOf(c) + 1) : null;
   }
   // The first day in a schedule copied from Infinite Campus, as periods for a custom day. Class
   // names, teachers and rooms are left out: a custom day is for everyone.
@@ -138,13 +138,17 @@
       return { ...p, hour: /adv/i.test(p.raw) || /^advisory\b/i.test(p.cls) ? 'advisory' : null };
     });
     const colored = periods.filter((p) => p.color);
-    if (colored.length) colorHours(colored, letter).forEach((hr, i) => { colored[i].hour = hr; });
+    const hours = colored.length ? colorHours(colored, letter) : null;
+    if (hours) hours.forEach((hr, i) => { colored[i].hour = hr; });
+    else for (const p of colored) { p.hour = null; p.block = p.color; }
     return {
       name,
-      periods: periods.map((p) => ({
-        label: p.color ? `Hour ${p.hour}${p.hour === bell.LUNCH_HOUR ? ' (+ Lunch)' : ''}` : spaced(p.raw).slice(0, 30),
-        start: p.start, end: p.end, hour: p.hour
-      })),
+      periods: periods.map((p) => (p.block
+        ? { label: bell.blockInfo(p.block).label, start: p.start, end: p.end, hour: null, block: p.block }
+        : {
+          label: p.color ? `Hour ${p.hour}${p.hour === bell.LUNCH_HOUR ? ' (+ Lunch)' : ''}` : spaced(p.raw).slice(0, 30),
+          start: p.start, end: p.end, hour: p.hour
+        })),
       lunch: lunch && lunch.start && lunch.end ? lunch : null,
       dates: [...dates].sort()
     };

@@ -26,6 +26,8 @@
   const ADV = { key: ADVISORY, label: 'Advisory', color: '' };
   const binfo = (k) => blockInfo(k) || ADV;
   const hourName = (hour) => (hour === ADVISORY ? 'Advisory' : `Hour ${hour}`);
+  // where a class sits in a day: 'Hour 3', or the period's own name when it goes by color (an exam day's "Pink exam")
+  const hourOf = (at) => (at.hour == null ? at.period.label : hourName(at.hour));
   const VIEW_KEY = 'mhs-plan-view';
   const S = {
     info: null, classes: {}, reach: null, plans: {}, meta: {}, // plans: 'date|block' -> { text, objective, homework, assess, links }; meta: -> { meets, hour }
@@ -57,11 +59,18 @@
   // leave an hour out; those classes come back in `skipped`.
   function meetingOn(di) {
     const out = { list: [], skipped: [] };
-    if (!di.schoolDay || !di.dayLetter) return out;
     const periods = scheduleOf(di).periods;
+    const byColor = periods.some((p) => p.block); // an exam day: periods name their color, whatever the day letter
+    if (!di.schoolDay || (!di.dayLetter && !byColor)) return out;
+    const seen = new Set();
+    for (const p of periods) { // a period that names its color (exam days)
+      if (!p.block || !S.classes[p.block] || seen.has(p.block)) continue;
+      seen.add(p.block);
+      out.list.push({ block: p.block, hour: null, period: p });
+    }
     (ROTATION[di.dayLetter] || []).forEach((block, i) => {
-      if (!S.classes[block]) return;
-      const period = periods.find((p) => p.hour === i + 1);
+      if (!S.classes[block] || seen.has(block)) return;
+      const period = periods.find((p) => !p.block && p.hour === i + 1);
       (period ? out.list : out.skipped).push({ block, hour: i + 1, period });
     });
     const adv = S.classes[ADVISORY] && periods.find((p) => p.hour === ADVISORY); // advisory days: the advisory too, in time order
@@ -295,16 +304,16 @@
       onclick: () => { const p = lastPlan(d, b); if (p) set(plain(p.plan)); else toast('No earlier plan for this class yet'); }
     }, 'Copy from last class');
     const sameBtns = twins(d, b).filter((x) => !(course && course.blocks.includes(x.block))).map((x) => h('button', {
-      class: 'linklike small', type: 'button', title: `Put this plan on Hour ${x.hour} too`,
+      class: 'linklike small', type: 'button', title: `Put this plan on ${hourOf(x)} too`,
       onclick: async (e) => {
         const plan = plain(read());
         const other = S.boxes.get(key(d, x.block));
         await busy(e.currentTarget, async () => {
           if (other && other.set) await other.set(plan); else await savePlan(d, x.block, plan);
-          toast(`Hour ${x.hour} has the same plan`);
+          toast(`${hourOf(x)} has the same plan`);
         });
       }
-    }, `Same for Hour ${x.hour}`));
+    }, `Same for ${hourOf(x)}`));
     // later days (in what's on screen) this class meets and has no plan yet
     const later = () => S.days.filter((x) => x > d && meetsOn(x, b) && !S.plans[key(x, b)]);
     const laterBtn = h('button', {
@@ -484,7 +493,7 @@
           list.map(({ block, hour, period }) => {
             const b = binfo(block);
             const name = S.classes[block].name;
-            const label = hour === ADVISORY && norm(name) === 'advisory' ? 'Advisory' : `${hourName(hour)} · ${name}`;
+            const label = hour === ADVISORY && norm(name) === 'advisory' ? 'Advisory' : `${hour == null ? period.label : hourName(hour)} · ${name}`;
             const when = h('span', { class: 'small muted pd-time' }, times(period));
             if (free(S.classes[block].name)) return h('div', { class: 'pd-class small muted' }, h('span', null, colorDot(b.color), label), when);
             return h('div', { class: 'pd-class' }, h('div', { class: 'pd-label' }, h('span', { class: 'small' }, colorDot(b.color), h('strong', null, label)), reachBadge(block)), when, planBox(d, block, label));
@@ -545,7 +554,7 @@
         continue; // this class doesn't meet that day
       }
       const kind = dayKind(di);
-      const when = at ? [`Day ${di.dayLetter} · ${hourName(at.hour)}`, h('br'), times(at.period), kind ? [' · ', h('span', { class: 'day-kind' }, kind)] : null] : 'Day letter not set yet';
+      const when = at ? [`${di.dayLetter ? `Day ${di.dayLetter} · ` : ''}${hourOf(at)}`, h('br'), times(at.period), kind ? [' · ', h('span', { class: 'day-kind' }, kind)] : null] : 'Day letter not set yet';
       rows.push(h('div', { class: 'plan-row' + (d === t ? ' today' : '') + (d < t ? ' past' : '') },
         h('div', { class: 'pr-date' }, h('strong', null, d === t ? `Today · ${fmtShortDay(d)}` : fmtShortDay(d)), h('div', { class: 'small muted' }, when)),
         at ? h('div', { class: 'pd-class' }, planBox(d, block, b.key === ADVISORY ? c.name : `${c.name} (${b.label})`)) : h('p', { class: 'small muted' }, 'Plans can be added once an admin sets the day letter.')));
@@ -587,7 +596,7 @@
       const at = meetsOn(d, b.key);
       if (!at) return h('td', { class: 'pp-off' }, '–');
       const plan = S.plans[key(d, b.key)];
-      return h('td', null, h('div', { class: 'small' }, hourName(at.hour)), plan ? planParts(plan, true) : h('span', { class: 'muted' }, ''));
+      return h('td', null, h('div', { class: 'small' }, hourOf(at)), plan ? planParts(plan, true) : h('span', { class: 'muted' }, ''));
     };
     fill($('print-area'),
       h('h1', null, `Lesson plans: week of ${short(days[0])}`),
@@ -673,7 +682,7 @@
       h('div', { class: 'plan-moreitems' }, ed.actionEls, ed.moveInput, dayTemplates(ed), googleBlock(ed, d, b)));
     add(dlg,
       h('div', { class: 'sheet-head' }, h('div', null, h('h2', null, colorDot(bi.color), c.name),
-        h('div', { class: 'small muted' }, [fmtLongDay(d), at ? `${hourName(at.hour)} ${times(at.period)}` : null].filter(Boolean).join(' · ')))),
+        h('div', { class: 'small muted' }, [fmtLongDay(d), at ? `${hourOf(at)} ${times(at.period)}` : null].filter(Boolean).join(' · ')))),
       ed.main, menu, preview,
       h('div', { class: 'sheet-foot' }, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Done')));
     dlg.addEventListener('close', async () => {
