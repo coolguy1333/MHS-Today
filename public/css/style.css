@@ -1224,3 +1224,6 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
   .pm-day { border-bottom-width: 0; }
   .pm tr:last-child .pm-day:last-child { border-bottom-width: 1px; }
 }
+
+/* people who can't make public links (students, unless an admin allows it) get no Share buttons */
+.no-share #share-cal, .no-share #share-schedule, .no-share #share-page, .no-share #menu-share, .no-share .share-btn, .no-share #share-card { display: none; }

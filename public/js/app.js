@@ -148,6 +148,7 @@ async function requireLogin() {
   if (!me.user) { goToLogin(); await new Promise(() => {}); }
   if (me.user.mustAgree && !/terms\.html$/.test(location.pathname)) { goToTerms(); await new Promise(() => {}); }
   if (isTeacher(me.user) && !TEACHER_PAGES.includes(pageName())) { location.replace('index.html'); await new Promise(() => {}); }
+  document.body.classList.toggle('no-share', !me.user.canShare); // hides the Share buttons (see style.css)
   return me.user;
 }
 
