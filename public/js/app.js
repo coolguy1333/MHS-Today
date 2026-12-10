@@ -419,7 +419,7 @@ function friendNowText(friend, live) {
   if (live.status === 'after-school') return { text: "School's out", muted: true };
   if (live.status === 'passing') return { text: 'Passing period', muted: true };
   if (!MHSBell.isClassPeriod(live.cur.period)) return { text: live.cur.period.label, muted: false }; // not a class (a custom day's assembly…)
-  if (live.cur.period.hour === MHSBell.LUNCH_HOUR) {
+  if (MHSBell.isLunchPeriod(live.day.scheduleType, live.cur.period)) {
     const lunch = friendLunch(friend, live.day.dayLetter);
     if (MHSBell.atLunch(live.day.scheduleType, lunch, live.now.minutes)) return { text: `At ${lunch} Lunch`, muted: false };
   }

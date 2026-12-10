@@ -117,7 +117,7 @@
         buddies.length ? h('div', { class: 'with' }, `With ${listNames(buddies)}`) : null,
         planLine(block.key, m),
         dueLines(block.key, m),
-        p.hour === LUNCH_HOUR ? lunchLine(m) : null
+        MHSBell.isLunchPeriod(m.view.scheduleType, p) ? lunchLine(m) : null
       ];
     }
     if (!block) return null;
@@ -236,7 +236,7 @@
     };
     const periodText = (p) => `${p.label}${nameFor(p) ? ` – ${nameFor(p)}` : ''}`;
     let title, detail = null;
-    const lunch = cur.status === 'in-class' && cur.period.hour === LUNCH_HOUR ? lunchFor(S.classes, v.dayLetter) : null;
+    const lunch = cur.status === 'in-class' && MHSBell.isLunchPeriod(v.scheduleType, cur.period) ? lunchFor(S.classes, v.dayLetter) : null;
     const eating = lunch && atLunch(v.scheduleType, lunch, m.now.minutes);
     // Early Release / Late Arrival: out of school, back for the next real class
     const periods = (SCHEDULES[v.scheduleType] || SCHEDULES.daily).periods;

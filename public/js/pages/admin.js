@@ -382,6 +382,7 @@
   let editing = null; // { key, label, periods, lunches, dates } while the editor is open
   const usesOf = (key) => Object.values(info.calendar.types).filter((t) => t === key).length + Object.values(info.calendar.weekdayTypes).filter((t) => t === key).length;
   function renderCustomList() {
+    setTimeout(restoreDraft, 0); // an unsaved schedule from before a reload (once)
     const types = Object.entries(info.calendar.customTypes || {});
     fill($('custom-list'), types.length ? types.map(([key, t]) => {
       const n = usesOf(key);
@@ -408,59 +409,176 @@
   }
   // Lunch times that follow Hour 4: the same distance in as on a regular day, or from one lunch we know.
   function lunchesFor(periods, known) {
-    const h4 = periods.find((p) => p.hour === LUNCH_HOUR);
+    const h4 = periods.find((p) => p.lunch === true) || periods.find((p) => p.hour === LUNCH_HOUR);
     if (!h4) return {};
     const shift = known && LUNCHES.daily[known.letter] ? timeToMinutes(known.start) - timeToMinutes(LUNCHES.daily[known.letter].start)
       : timeToMinutes(h4.start) - timeToMinutes(SCHEDULES.daily.periods[LUNCH_HOUR - 1].start);
     return Object.fromEntries(LUNCH_NAMES.map((l) => [l, { start: minutesToTime(timeToMinutes(LUNCHES.daily[l].start) + shift), end: minutesToTime(timeToMinutes(LUNCHES.daily[l].end) + shift) }]));
   }
+  // The editor keeps what's being typed in this tab (sessionStorage), so a reload, a wrong tap on
+  // another tab or the phone dropping the page doesn't lose a half-built schedule.
+  const DRAFT = 'mhs-schedule-draft';
+  const E = MHSScheduleEdit;
+  const saveDraft = () => { try { if (editing) sessionStorage.setItem(DRAFT, JSON.stringify(editing)); } catch { /* storage blocked */ } };
+  const dropDraft = () => { try { sessionStorage.removeItem(DRAFT); } catch { /* storage blocked */ } };
+  let draftChecked = false;
+  function restoreDraft() {
+    if (draftChecked) return;
+    draftChecked = true;
+    let d = null;
+    try { d = JSON.parse(sessionStorage.getItem(DRAFT) || 'null'); } catch { /* not ours */ }
+    if (!d || typeof d !== 'object' || !Array.isArray(d.periods) || (d.key && !info.calendar.customTypes[d.key])) { dropDraft(); return; }
+    editing = { key: d.key || null, label: String(d.label || ''), periods: d.periods.filter((p) => p && typeof p === 'object'), lunches: d.lunches && typeof d.lunches === 'object' ? d.lunches : {}, dates: Array.isArray(d.dates) ? d.dates : [], datesOffered: Array.isArray(d.datesOffered) ? d.datesOffered : [], keep: d.keep !== false };
+    renderEditor();
+    toast('Picked up the schedule you were editing. Save it, or Cancel to drop it.');
+  }
   function openEditor(key) {
     const t = key ? info.calendar.customTypes[key] : null;
     editing = t
-      ? { key, label: t.label, periods: t.periods.map((p) => ({ ...p })), lunches: { ...lunchesFor(t.periods), ...t.lunches }, dates: [] }
-      : { key: null, label: '', periods: [], lunches: {}, dates: [] };
+      ? { key, label: t.label, periods: t.periods.map((p) => ({ ...p })), lunches: { ...lunchesFor(t.periods), ...t.lunches }, dates: [], keep: true }
+      : { key: null, label: '', periods: [], lunches: {}, dates: [], keep: true };
     renderEditor();
+    saveDraft();
     $('custom-editor').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  function closeEditor() { editing = null; $('custom-editor').hidden = true; clear($('custom-editor')); }
+  function closeEditor() { editing = null; dropDraft(); $('custom-editor').hidden = true; clear($('custom-editor')); }
   // What's typed in the editor right now, back into `editing`.
   function readEditor() {
     const form = $('custom-editor');
     editing.label = form.querySelector('[name=label]').value;
-    editing.periods = [...form.querySelectorAll('.period-edit:not(.head)')].map((row) => {
+    const host = form.querySelector('[name=lunch-in]');
+    editing.periods = [...form.querySelectorAll('.period-edit:not(.head)')].map((row, i) => {
       const what = row.querySelector('[name=hour]').value;
       const block = what.startsWith('b:') ? what.slice(2) : null;
       return {
         label: row.querySelector('[name=plabel]').value, start: row.querySelector('[name=start]').value, end: row.querySelector('[name=end]').value,
-        hour: block ? null : what === 'advisory' ? 'advisory' : what ? Number(what) : null, ...(block ? { block } : {}), info: what ? '' : row.querySelector('[name=info]').value
+        hour: block ? null : what === 'advisory' ? 'advisory' : what ? Number(what) : null, ...(block ? { block } : {}),
+        ...(host && host.value === String(i) && what ? { lunch: true } : {}), info: what ? '' : row.querySelector('[name=info]').value
       };
     });
+    // lunch marked on Hour 4 itself is just the usual place: no mark needed
+    const h4 = editing.periods.findIndex((p) => p.hour === LUNCH_HOUR);
+    for (const [i, p] of editing.periods.entries()) if (p.lunch && i === h4) delete p.lunch;
     for (const l of LUNCH_NAMES) {
       const a = form.querySelector(`[name=lunch-${l}-start]`), b = form.querySelector(`[name=lunch-${l}-end]`);
       if (a && b) editing.lunches[l] = { start: a.value, end: b.value };
     }
     editing.dates = [...form.querySelectorAll('[name=use-date]:checked')].map((x) => x.value);
+    const keep = form.querySelector('[name=keep-step]');
+    if (keep) editing.keep = keep.checked;
+  }
+  const lunchHost = (periods) => { const i = E.lunchIndex(periods); return i >= 0 ? periods[i] : null; };
+  // What would stop it saving, as typed (the same checks the server makes).
+  function problemsNow() {
+    const e = editing;
+    const host = lunchHost(e.periods);
+    return MHSCalendar.customTypeProblems({ label: e.label, periods: e.periods, lunches: host ? e.lunches : {} });
+  }
+  // Times as they are in `editing`, into the boxes already on the page (no redraw: typing keeps its place).
+  function pushTimes() {
+    const form = $('custom-editor');
+    [...form.querySelectorAll('.period-edit:not(.head)')].forEach((row, i) => {
+      const p = editing.periods[i];
+      if (!p) return;
+      for (const k of ['start', 'end']) { const box = row.querySelector(`[name=${k}]`); if (box.value !== p[k]) box.value = p[k]; }
+    });
+    for (const l of LUNCH_NAMES) {
+      const t = editing.lunches[l] || {};
+      const a = form.querySelector(`[name=lunch-${l}-start]`), b = form.querySelector(`[name=lunch-${l}-end]`);
+      if (a && a.value !== (t.start || '')) a.value = t.start || '';
+      if (b && b.value !== (t.end || '')) b.value = t.end || '';
+    }
+    const end = form.querySelector('[name=day-end]');
+    const last = editing.periods[editing.periods.length - 1];
+    if (end && last && last.end && document.activeElement !== end) end.value = last.end;
+  }
+  function showProblems(extra) {
+    const box = $('custom-editor').querySelector('.custom-problems');
+    if (!box) return;
+    const list = [...(extra ? [extra] : []), ...problemsNow().filter((p) => editing.periods.length || !/Add at least one/.test(p))];
+    box.hidden = !list.length;
+    fill(box, list.length ? [h('strong', null, list.length === 1 ? 'To fix before saving:' : `${list.length} things to fix before saving:`), h('ul', null, list.map((p) => h('li', null, p)))] : null);
+    saveDraft();
   }
   function renderEditor() {
     const form = $('custom-editor');
     form.hidden = false;
     const e = editing;
-    const hasH4 = e.periods.some((p) => p.hour === LUNCH_HOUR);
-    if (hasH4) for (const [l, t] of Object.entries(lunchesFor(e.periods))) if (!e.lunches[l] || !e.lunches[l].start) e.lunches[l] = t;
+    const host = lunchHost(e.periods);
+    if (host) for (const [l, t] of Object.entries(lunchesFor(e.periods))) if (!e.lunches[l] || !e.lunches[l].start) e.lunches[l] = t;
     const pasted = h('textarea', { rows: '6', 'aria-label': 'Schedule copied from Infinite Campus', placeholder: 'Day: MukReady\nPeriod Pre-Adv\n7:30 AM - 8:05 AM\n…' });
-    const rebuild = (fn) => () => { readEditor(); fn(); renderEditor(); };
+    const rebuild = (fn) => () => { readEditor(); fn(); renderEditor(); saveDraft(); };
+    const colorOf = (what) => (what.startsWith('b:') ? MHSBell.blockInfo(what.slice(2)) : null);
     const periodRow = (p, i) => {
       const what = h('select', { name: 'hour', 'aria-label': `Period ${i + 1}: what it is` },
         HOUR_CHOICES.map(([v, label]) => h('option', { value: v, selected: whatOf(p) === v }, label)));
+      const dot = h('span', { class: 'what-dot', 'aria-hidden': 'true' });
+      const paintDot = () => { const c = colorOf(what.value); dot.style.background = c ? c.color : 'transparent'; dot.classList.toggle('on', !!c); };
+      paintDot();
       const infoBox = h('input', { type: 'text', name: 'info', maxlength: '60', value: p.info || '', placeholder: 'Shown instead of a class (optional)', 'aria-label': `Period ${i + 1}: note`, disabled: p.hour != null || !!p.block });
-      what.addEventListener('change', () => { infoBox.disabled = what.value !== ''; if (what.value === String(LUNCH_HOUR) || hasH4) rebuild(() => {})(); });
+      what.addEventListener('change', () => { rebuild(() => {})(); }); // lunch may have gained or lost its period
+      // a time changed: the rest of the day follows (when asked to), without redrawing what's being typed
+      const timeBox = (name, label) => {
+        const box = h('input', { type: 'time', name, value: p[name] || '', 'aria-label': `Period ${i + 1}: ${label}`, required: true });
+        box.addEventListener('change', () => {
+          const before = editing.periods.map((x) => ({ ...x }));
+          readEditor();
+          const now = editing.periods[i];
+          if (editing.keep && now.start && now.end && now.start < now.end && before[i].start && before[i].end) {
+            const r = E.retime(before, editing.lunches, i, now.start, now.end);
+            r.periods.forEach((x, k) => { editing.periods[k].start = x.start; editing.periods[k].end = x.end; });
+            editing.lunches = r.lunches;
+          }
+          pushTimes(); showProblems();
+        });
+        return box;
+      };
+      const mover = (dir, label) => h('button', {
+        class: 'linklike move-btn', type: 'button', 'aria-label': `Move period ${i + 1} ${label}`, title: `Move ${label}: the times follow`, disabled: dir < 0 ? i === 0 : i === e.periods.length - 1,
+        onclick: rebuild(() => { const r = E.move(editing.periods, editing.lunches, i, i + dir); editing.periods = r.periods; editing.lunches = r.lunches; })
+      }, dir < 0 ? '▲' : '▼');
       return h('div', { class: 'period-edit' },
+        h('span', { class: 'move-cell' }, mover(-1, 'earlier'), mover(1, 'later')),
         h('input', { type: 'text', name: 'plabel', maxlength: '30', value: p.label, placeholder: 'Name, like Speaker 1', 'aria-label': `Period ${i + 1}: name`, required: true }),
-        h('input', { type: 'time', name: 'start', value: p.start, 'aria-label': `Period ${i + 1}: starts`, required: true }),
-        h('input', { type: 'time', name: 'end', value: p.end, 'aria-label': `Period ${i + 1}: ends`, required: true }),
-        what, infoBox,
+        timeBox('start', 'starts'), timeBox('end', 'ends'),
+        h('span', { class: 'what-cell' }, dot, what), infoBox,
         h('button', { class: 'linklike danger', type: 'button', 'aria-label': `Remove period ${i + 1}`, onclick: rebuild(() => e.periods.splice(i, 1)) }, '×'));
     };
+    const last = e.periods[e.periods.length - 1];
+    const dayEnd = h('input', { type: 'time', name: 'day-end', value: (last && last.end) || '', 'aria-label': 'School ends at' });
+    const fit = () => {
+      readEditor();
+      const r = E.fitEnd(editing.periods, editing.lunches, dayEnd.value);
+      if (r.error) { showProblems(r.error); toast('Those periods don\'t fit. See what to fix under the periods.', 'error'); return; }
+      editing.periods = r.periods; editing.lunches = r.lunches;
+      pushTimes(); showProblems();
+      toast(`Every period adjusted to end the day at ${formatTime(dayEnd.value)}`);
+    };
+    const classRows = e.periods.map((p, i) => [p, i]).filter(([p]) => p.hour != null || p.block);
+    const hostIndex = E.lunchIndex(e.periods);
+    const lunchIn = h('select', { name: 'lunch-in', 'aria-label': 'Lunch is during' },
+      e.periods.some((p) => p.hour === LUNCH_HOUR) ? null : h('option', { value: '', selected: hostIndex < 0 }, 'No lunch on this schedule'),
+      classRows.map(([p, i]) => h('option', { value: String(i), selected: i === hostIndex }, p.label || `Period ${i + 1}`)));
+    lunchIn.addEventListener('change', () => {
+      const before = editing.periods.map((x) => ({ ...x }));
+      const was = lunchHost(before);
+      readEditor();
+      const now = lunchHost(editing.periods);
+      // lunch moves with its period: the same distance into the new one
+      if (was && now && was.start && now.start) editing.lunches = Object.fromEntries(Object.entries(editing.lunches).map(([l, t]) => [l, t && t.start && t.end
+        ? { start: minutesToTime(timeToMinutes(t.start) + timeToMinutes(now.start) - timeToMinutes(was.start)), end: minutesToTime(timeToMinutes(t.end) + timeToMinutes(now.start) - timeToMinutes(was.start)) } : t]));
+      renderEditor(); saveDraft();
+    });
+    const nudge = (delta, label) => h('button', {
+      class: 'btn small secondary', type: 'button',
+      onclick: () => {
+        readEditor();
+        const r = E.nudgeLunch(editing.periods, editing.lunches, delta);
+        editing.lunches = r.lunches;
+        pushTimes(); showProblems();
+        if (r.stuck) toast(`Lunch is already at the ${delta < 0 ? 'start' : 'end'} of ${lunchHost(editing.periods).label}`);
+      }
+    }, label);
     fill(form,
       h('h3', null, e.key ? `Edit ${info.calendar.customTypes[e.key].label}` : 'New schedule'),
       h('label', null, h('span', null, 'Name'), h('input', { type: 'text', name: 'label', maxlength: '40', value: e.label, placeholder: 'MukReady', required: true })),
@@ -479,29 +597,44 @@
             e.lunches = lunchesFor(r.periods, r.lunch);
             e.dates = r.dates.filter((d) => d >= today());
             e.datesOffered = e.dates;
-            renderEditor();
+            renderEditor(); saveDraft();
             toast(`Read ${r.periods.length} periods. Check them, then save.`);
           }
         }, 'Read it')),
       h('div', { class: 'row small' }, h('span', { class: 'muted' }, 'Or start from:'),
         BUILT_IN_TYPES.map((t) => h('button', { class: 'linklike', type: 'button', onclick: rebuild(() => { e.periods = SCHEDULES[t].periods.map(({ note, ...p }) => ({ ...p })); e.lunches = {}; }) }, typeName(t)))),
-      h('div', { class: 'period-edit head small muted', 'aria-hidden': 'true' }, h('span', null, 'Period'), h('span', null, 'Starts'), h('span', null, 'Ends'), h('span', null, 'What it is'), h('span', null, 'Note'), h('span', null, '')),
+      h('div', { class: 'period-edit head small muted', 'aria-hidden': 'true' }, h('span', null, ''), h('span', null, 'Period'), h('span', null, 'Starts'), h('span', null, 'Ends'), h('span', null, 'What it is'), h('span', null, 'Note'), h('span', null, '')),
       e.periods.map(periodRow),
-      h('button', {
-        class: 'btn small secondary', type: 'button',
-        onclick: rebuild(() => {
-          const last = e.periods[e.periods.length - 1];
-          const start = last && last.end ? minutesToTime(timeToMinutes(last.end) + 5) : '07:30';
-          e.periods.push({ label: '', start, end: minutesToTime(timeToMinutes(start) + 30), hour: null });
-        })
-      }, '+ Add period'),
-      hasH4 ? h('fieldset', { class: 'plain lunch-edit' }, h('legend', { class: 'field-label' }, 'Lunch times (during Hour 4)'),
-        LUNCH_NAMES.map((l) => h('div', { class: 'row nowrap' }, h('strong', null, `${l} Lunch`),
-          h('input', { type: 'time', name: `lunch-${l}-start`, value: (e.lunches[l] || {}).start || '', 'aria-label': `${l} Lunch starts` }), '–',
-          h('input', { type: 'time', name: `lunch-${l}-end`, value: (e.lunches[l] || {}).end || '', 'aria-label': `${l} Lunch ends` })))) : null,
+      h('div', { class: 'row' },
+        h('button', {
+          class: 'btn small secondary', type: 'button',
+          onclick: rebuild(() => {
+            const prev = e.periods[e.periods.length - 1];
+            const start = prev && prev.end ? minutesToTime(timeToMinutes(prev.end) + 5) : '07:30';
+            e.periods.push({ label: '', start, end: minutesToTime(timeToMinutes(start) + 30), hour: null });
+          })
+        }, '+ Add period'),
+        h('label', { class: 'check small' }, h('input', { type: 'checkbox', name: 'keep-step', checked: e.keep !== false }), h('span', null, 'When I change a time, move the later periods (and lunch) with it'))),
+      e.periods.length ? h('div', { class: 'day-end-edit' },
+        h('label', null, h('span', null, 'School ends at'), dayEnd),
+        h('button', { class: 'btn small secondary', type: 'button', onclick: fit }, 'Fit the periods to this'),
+        h('span', { class: 'small muted' }, 'Every period gets longer or shorter by the same share; passing times stay.')) : null,
+      classRows.length ? h('fieldset', { class: 'plain lunch-edit' }, h('legend', { class: 'field-label' }, 'Lunch'),
+        h('label', { class: 'lunch-in' }, h('span', null, 'Lunch is during'), lunchIn),
+        host ? [
+          LUNCH_NAMES.map((l) => h('div', { class: 'row nowrap' }, h('strong', null, `${l} Lunch`),
+            h('input', { type: 'time', name: `lunch-${l}-start`, value: (e.lunches[l] || {}).start || '', 'aria-label': `${l} Lunch starts` }), '–',
+            h('input', { type: 'time', name: `lunch-${l}-end`, value: (e.lunches[l] || {}).end || '', 'aria-label': `${l} Lunch ends` }))),
+          h('div', { class: 'lunch-nudge small' }, h('span', { class: 'muted' }, 'Move all three:'), nudge(-5, '← 5 min earlier'), nudge(5, '5 min later →'))
+        ] : h('p', { class: 'small muted' }, 'Nobody is shown a lunch on days with this schedule.')) : null,
+      h('div', { class: 'notice error custom-problems', role: 'status', hidden: true }),
       (e.datesOffered || []).length ? h('div', null, e.datesOffered.map((d) => h('label', { class: 'check' },
         h('input', { type: 'checkbox', name: 'use-date', value: d, checked: e.dates.includes(d) }), h('span', null, `Use it on ${fmtLongDay(d)} (from Infinite Campus)`)))) : null,
       h('div', { class: 'row' }, h('button', { class: 'btn', type: 'submit' }, 'Save schedule'), h('button', { class: 'btn secondary', type: 'button', onclick: closeEditor }, 'Cancel')));
+    // names, notes and lunch times typed by hand: checked as they change
+    // (a period's own times are handled when the change is complete, above: reading them here first would hide how far they moved)
+    form.oninput = (ev) => { if (!['day-end', 'start', 'end', 'lunch-in', 'hour'].includes(ev.target.name)) { readEditor(); showProblems(); } };
+    showProblems();
   }
   $('custom-new').addEventListener('click', () => openEditor(null));
   $('custom-editor').addEventListener('submit', (ev) => {
@@ -510,17 +643,12 @@
     busy(ev.submitter, async () => {
       const e = editing;
       const label = e.label.trim();
-      if (!label) throw new Error('Give the schedule a name.');
-      if (!e.periods.length) throw new Error('Add at least one period.');
+      const found = problemsNow();
+      if (found.length) { showProblems(); throw new Error(found[0]); }
       const periods = e.periods.map((p) => ({ ...p, label: p.label.trim(), info: (p.info || '').trim() })).sort((a, b) => (a.start < b.start ? -1 : 1));
-      periods.forEach((p, i) => {
-        if (!p.label) throw new Error(`Period ${i + 1} needs a name.`);
-        if (!p.start || !p.end || p.start >= p.end) throw new Error(`${p.label}: the end time has to be after the start time.`);
-        if (i && p.start < periods[i - 1].end) throw new Error(`${p.label} starts before ${periods[i - 1].label} ends.`);
-      });
-      const hasH4 = periods.some((p) => p.hour === LUNCH_HOUR);
+      const host = lunchHost(periods);
       const lunches = {};
-      if (hasH4) for (const l of LUNCH_NAMES) {
+      if (host) for (const l of LUNCH_NAMES) {
         const t = e.lunches[l];
         if (!t || !t.start || !t.end || t.start >= t.end) throw new Error(`Check the ${l} Lunch times.`);
         lunches[l] = t;
@@ -528,7 +656,8 @@
       const cal = info.calendar;
       let key = e.key;
       if (!key) {
-        const base = `x-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'day'}`;
+        if (Object.keys(cal.customTypes).length >= MHSCalendar.MAX_CUSTOM) throw new Error(`There can be up to ${MHSCalendar.MAX_CUSTOM} custom schedules. Delete one you no longer use first.`);
+        const base = `x-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20).replace(/-+$/, '') || 'day'}`;
         key = base;
         for (let n = 2; Object.prototype.hasOwnProperty.call(cal.customTypes, key); n++) key = `${base}-${n}`;
       }
