@@ -127,3 +127,43 @@ test('semester 2: everyone with classes is asked once whether they are still rig
   await boss.put('/api/admin/school', { semester2: null });
   assert.equal(await prompt(kim), start, 'cleared: back to the calendar');
 });
+
+test('semester end dates: saved with the same checks, in order, and used before the calendar guess', async () => {
+  const ctx = await startApp({ mock });
+  const boss = ctx.client(); await boss.signIn(mock, user(99, { email: 'admin@school.test' }));
+  const kim = ctx.client(); await kim.signIn(mock, user(1));
+  const now = cal.schoolNow('America/Chicago').date;
+  const status = async () => (await boss.get('/api/admin/status')).data;
+  // the calendar says semester 1 ended a while ago; the admin's last day of semester 1 wins over it
+  let fri = cal.addDays(now, -40); while (new Date(cal.parseDate(fri)).getUTCDay() !== 5) fri = cal.addDays(fri, 1);
+  await boss.put('/api/admin/calendar', { anchorDate: cal.addDays(fri, -30), anchorLetter: 'A', noSchool: { [fri]: 'End of SEM 1' } });
+  const end1 = cal.addDays(fri, 12); // a Wednesday
+  assert.equal((await boss.put('/api/admin/school', { semester1End: end1 })).status, 200);
+  let s = await status();
+  assert.equal(s.semester1End, end1);
+  assert.equal(s.semester2Day, cal.addDays(end1, 1), 'semester 2 starts the school day after semester 1 ends');
+  assert.deepEqual(s.semesters, { semester1End: end1, semester2: cal.addDays(end1, 1), semester2End: null });
+  assert.deepEqual((await kim.get('/api/calendar')).data.semesters, s.semesters, 'everyone gets the same dates');
+  // same checks as the other dates
+  assert.equal((await boss.put('/api/admin/school', { semester2End: 'june' })).status, 400);
+  assert.equal((await boss.put('/api/admin/school', { semester2End: cal.addDays(now, 500) })).status, 400);
+  assert.equal((await kim.put('/api/admin/school', { semester2End: cal.addDays(now, 90) })).status, 403);
+  // and they have to be in order
+  assert.equal((await boss.put('/api/admin/school', { semester2End: cal.addDays(end1, -1) })).status, 400);
+  assert.equal((await boss.put('/api/admin/school', { semester2: end1 })).status, 400);
+  assert.equal((await boss.put('/api/admin/school', { semester2End: cal.addDays(now, 90) })).status, 200);
+  s = await status();
+  assert.equal(s.semester2End, cal.addDays(now, 90));
+  assert.equal(s.graduation, null, 'the graduation day is untouched');
+  // nobody is asked about their classes once the year is over
+  await kim.put('/api/classes', { red: { name: 'English 10', teacher: 'Lee' } });
+  for (const u of Object.values(ctx.app.state.users)) { u.created = Date.now() - 300 * 86400e3; delete u.classesSemester; }
+  assert.equal((await kim.me()).semesterPrompt, cal.addDays(end1, 1));
+  ctx.app.state.school.semester2End = cal.addDays(now, -1);
+  assert.equal((await kim.me()).semesterPrompt, null);
+  // clearing goes back to the calendar
+  assert.equal((await boss.put('/api/admin/school', { semester1End: null, semester2End: null })).status, 200);
+  s = await status();
+  assert.equal(s.semesters.semester2, cal.addDays(fri, 3));
+  assert.equal(s.semesters.semester1End, cal.addDays(fri, -1), 'worked out: the school day before semester 2');
+});

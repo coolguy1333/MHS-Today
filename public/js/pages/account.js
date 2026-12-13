@@ -334,6 +334,18 @@
           }
         }, 'Turn off')));
   }
+  // ---- school calendars (MHS, Guidance, PAC, District): each one on or off for this person
+  function renderSchoolCals(data) {
+    $('school-cals-card').hidden = !data.enabled || !data.calendars.length;
+    fill($('school-cals'), data.calendars.map((c) => h('label', { class: 'check' },
+      h('input', { type: 'checkbox', checked: c.on, 'data-cal': c.id, onchange: (e) => busy(e.currentTarget, async () => {
+        const off = [...document.querySelectorAll('#school-cals input[data-cal]')].filter((x) => !x.checked).map((x) => x.dataset.cal);
+        renderSchoolCals(await api('PUT', '/api/me/school-calendars', { off }));
+        toast(e.target.checked ? `${c.label} calendar on` : `${c.label} calendar off`);
+      }) }),
+      h('span', null, h('strong', null, c.label), ` · ${c.name}`, h('span', { class: 'small muted' }, c.updated ? ` · ${c.events} coming up` : ' · not loaded yet')))));
+  }
+  api('GET', '/api/me/school-calendars').then(renderSchoolCals).catch(() => {});
   api('GET', '/api/me/calendar').then(renderCalendar).catch((e) => fill($('cal-body'), h('p', { class: 'notice error' }, e.message)));
 
   const confirmBox = $('confirm-delete');

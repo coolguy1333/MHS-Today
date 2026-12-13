@@ -345,7 +345,7 @@ let calendarPromise = null;
 function loadCalendar(force) {
   if (!calendarPromise || force) {
     calendarPromise = api('GET', '/api/calendar')
-      .then((d) => { MHSBell.useCustom(d.calendar.customTypes); return { tz: d.tz, calendar: d.calendar, offset: d.serverTime - Date.now() }; })
+      .then((d) => { MHSBell.useCustom(d.calendar.customTypes); return { tz: d.tz, calendar: d.calendar, semesters: d.semesters || {}, offset: d.serverTime - Date.now() }; })
       .catch((e) => { calendarPromise = null; throw e; });
   }
   return calendarPromise;

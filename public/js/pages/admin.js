@@ -118,10 +118,15 @@
         ? item('ok', 'Only these Google Workspace domains can sign in: ', h('strong', null, status.allowedDomains.join(', ')))
         : item('warn', 'Any Google account can sign in. Set ALLOWED_DOMAINS (your school\'s domain) to limit it.'),
       status.admins ? item('ok', `${plural(status.admins, 'owner email')} configured.`) : item('bad', 'No owners: set ADMIN_EMAILS.'),
-      cal.anchorDate ? item('ok', `Day letter rotation is set (anchored ${fmtShortDay(cal.anchorDate)}).`)
+      MHSCalendar.letterFixes(cal).length ? item('ok', `Day letters are set (last set on ${fmtShortDay(MHSCalendar.letterFixes(cal).slice(-1)[0].date)}).`)
         : item('warn', 'The day letter has not been set. Set it on the Calendar tab.'),
       status.secureCookies ? item('ok', 'Cookies are HTTPS-only.') : item('warn', 'PUBLIC_URL is not https, so cookies are not marked Secure. Use https in production.'),
       status.lastSnapshot ? item('ok', `Latest automatic snapshot: ${status.lastSnapshot.replace(/^db-|\.json$/g, '')}.`) : item('warn', 'No automatic snapshot yet.'),
+      (() => {
+        const sem = status.semesters || {}, day = (d) => (d ? fmtShortDay(d) : 'not set');
+        const text = `Semesters: semester 1 ends ${day(sem.semester1End)}, semester 2 starts ${day(sem.semester2)}, the year ends ${day(sem.semester2End)}.`;
+        return item(sem.semester2 && sem.semester2End ? 'ok' : 'info', text, ' ', h('a', { href: '#people' }, 'Change'));
+      })(),
       item('info', `Event posting: ${POSTING_NAMES[status.eventPosting]}. School time zone: ${status.tz}.`)
     ];
     // problems only when something is wrong; everything is under "Site settings"
@@ -248,6 +253,32 @@
     renderSetup();
     if (message) toast(message);
   }
+  // Day letters: a list of fixes ("this day is Day B"), each counting on until the next one. Setting
+  // one never changes a day before it (MHSCalendar.setLetterFix).
+  const withFixes = (cal, letterFixes) => { const { anchorDate, anchorLetter, ...rest } = cal; return { ...rest, letterFixes }; };
+  async function saveLetter(d, letter) {
+    const cal = info.calendar;
+    if (!dayInfo(cal, d).schoolDay) throw new Error(`${fmtShortDay(d)} isn't a school day. Pick the school day the letter starts on.`);
+    if (MHSCalendar.letterFixes(cal).length >= MHSCalendar.MAX_FIXES) throw new Error('That is a lot of letter fixes. Remove some old ones first.');
+    await saveCalendar(withFixes(cal, MHSCalendar.setLetterFix(cal, d, letter)), `${fmtShortDay(d)} is Day ${letter}; earlier days keep their letters`);
+  }
+  function renderFixes() {
+    const cal = info.calendar, fixes = MHSCalendar.letterFixes(cal);
+    fill($('fix-list'), fixes.length ? [
+      h('p', { class: 'small muted fix-head' }, fixes.length === 1 ? 'Set once:' : `Set ${fixes.length} times (each counts on until the next):`),
+      fixes.slice().reverse().map((f, i) => h('div', { class: 'list-row' },
+        h('div', null, h('strong', null, fmtLongDay(f.date)), ` · Day ${f.letter}`, i === 0 && fixes.length > 1 ? h('span', { class: 'small muted' }, ' · in use from then on') : null),
+        h('button', {
+          class: 'linklike danger', type: 'button', 'aria-label': `Remove the letter set on ${fmtShortDay(f.date)}`,
+          onclick: (e) => {
+            const last = fixes.length === 1;
+            if (!confirm(last ? 'Remove the only day letter? Nobody will see a day letter until you set one again.'
+              : `Remove Day ${f.letter} on ${fmtShortDay(f.date)}? Days from then on go back to counting from the one before.`)) return;
+            busy(e.currentTarget, () => saveCalendar(withFixes(cal, MHSCalendar.removeLetterFix(cal, f.date)), 'Removed'));
+          }
+        }, 'Remove')))
+    ] : h('p', { class: 'small muted' }, 'No day letter set yet.'));
+  }
   let month = null; // 'YYYY-MM'
   let picked = null; // the day whose panel is open
   const monthOf = (d) => d.slice(0, 7);
@@ -323,7 +354,7 @@
           const letter = prompt(`Make ${fmtShortDay(d)} which day letter? (A, B, C or D)`, di.dayLetter || 'A');
           if (!letter) return;
           if (!/^[A-D]$/i.test(letter.trim())) { toast('Use A, B, C or D', 'error'); return; }
-          busy(e.currentTarget, () => saveCalendar({ ...cal, anchorDate: d, anchorLetter: letter.trim().toUpperCase() }, 'Day letter set'));
+          busy(e.currentTarget, () => saveLetter(d, letter.trim().toUpperCase()));
         }
       }, 'Fix the day letter from this day on')) : null);
   }
@@ -368,6 +399,7 @@
         onclick: (e) => busy(e.currentTarget, () => { const ty = { ...cal.types }; delete ty[d]; return saveCalendar({ ...cal, types: ty }, 'Removed'); })
       }, 'Remove'))) : h('p', { class: 'muted small' }, 'None coming up. Click a day in the month to add one.'));
     if (!$('anchor-date').value) $('anchor-date').value = t;
+    renderFixes();
     renderCustomList();
   }
 
@@ -673,7 +705,7 @@
   $('month-today').addEventListener('click', () => { month = monthOf(today()); renderMonth(); });
   $('anchor-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    busy(e.submitter, () => saveCalendar({ ...info.calendar, anchorDate: $('anchor-date').value, anchorLetter: $('anchor-letter').value }, 'Day letter set'));
+    busy(e.submitter, () => saveLetter($('anchor-date').value, $('anchor-letter').value));
   });
   $('noschool-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -795,16 +827,54 @@
     $('grad-note').textContent = status.graduation
       ? `${status.graduation <= today() ? 'Graduation was' : 'Graduation is'} ${fmtLongDay(status.graduation)}. ${status.seniors} senior${status.seniors === 1 ? '' : 's'} (12th grade) ${status.graduation <= today() ? 'left' : 'will be archived'}${status.archived ? `; ${status.archived} archived account${status.archived === 1 ? '' : 's'}` : ''}.`
       : `No graduation day set. ${status.seniors} senior${status.seniors === 1 ? '' : 's'} (12th grade).`;
+    // the end of the year is the usual graduation day: offer it, and warn when graduation comes much later
+    const end = status.semester2End;
+    if (end && !status.graduation && end >= today()) $('grad-note').textContent += ` The school year ends ${fmtLongDay(end)}: pick a graduation day near it.`;
+    if (end && status.graduation && status.graduation > MHSCalendar.addDays(end, 30)) $('grad-note').textContent += ` That is more than a month after the school year ends (${fmtLongDay(end)}).`;
   }
+  // ---- school calendars: the public Google Calendars everyone gets (src/schoolcals.js)
+  let schoolCals = null;
+  function renderSchoolCals(data) {
+    schoolCals = data;
+    const when = (ms) => (ms ? new Intl.DateTimeFormat('en-US', { timeZone: status ? status.tz : undefined, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms)) : null);
+    const save = (calendars) => async () => { renderSchoolCals(await api('PUT', '/api/admin/school-calendars', { calendars })); toast('Saved. Checking the calendars…'); renderSchoolCals(await api('POST', '/api/admin/school-calendars/refresh', {})); };
+    const plain = (c) => ({ id: c.id, label: c.label, name: c.name, calendarId: c.calendarId });
+    fill($('school-cals-list'), data.calendars.map((c) => h('div', { class: 'list-row' },
+      h('div', null, h('span', { class: 'badge vis' }, c.label), ' ', h('strong', null, c.name),
+        h('div', { class: 'small muted school-cal-id' }, c.calendarId),
+        h('div', { class: 'small' + (c.ok === false ? ' bad' : ' muted') }, !data.enabled ? 'Turned off on this server (SCHOOL_CALENDARS=off).'
+          : c.ok === null ? 'Not checked yet.' : c.ok ? `Working: ${c.events} event${c.events === 1 ? '' : 's'} coming up, read ${when(c.updated)}.`
+            : `Not working: ${c.error}.${c.updated ? ` Still showing what was read ${when(c.updated)}.` : ''}`)),
+      h('button', { class: 'btn small danger', type: 'button', 'aria-label': `Remove the ${c.label} calendar`, onclick: (e) => { if (confirm(`Remove the ${c.label} calendar? Its events go from everyone's pages and calendar links.`)) busy(e.currentTarget, save(data.calendars.filter((x) => x.id !== c.id).map(plain))); } }, 'Remove'))),
+      data.calendars.length ? null : h('p', { class: 'small muted' }, 'No school calendars.'));
+    $('school-cal-reset').hidden = data.defaults;
+    $('school-cal-form').hidden = data.calendars.length >= data.max;
+    $('school-cal-form').onsubmit = (e) => {
+      e.preventDefault();
+      const label = $('school-cal-label').value.trim();
+      let id = label.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'cal';
+      while (data.calendars.some((x) => x.id === id)) id = `${id.slice(0, 12)}${Math.floor(Math.random() * 90 + 10)}`;
+      busy(e.submitter, async () => { await save([...data.calendars.map(plain), { id, label, name: $('school-cal-name').value.trim() || label, calendarId: $('school-cal-id').value.trim() }])(); e.target.reset(); });
+    };
+  }
+  $('school-cal-check').addEventListener('click', (e) => busy(e.currentTarget, async () => { renderSchoolCals(await api('POST', '/api/admin/school-calendars/refresh', {})); const bad = schoolCals.calendars.filter((c) => c.ok === false); $('school-cal-note').textContent = !schoolCals.enabled ? '' : bad.length ? `${bad.map((c) => c.label).join(', ')}: not working. See above.` : 'All calendars were read.'; }));
+  $('school-cal-reset').addEventListener('click', (e) => { if (confirm('Go back to the built-in calendars (MHS, Guidance, PAC, District)?')) busy(e.currentTarget, async () => { renderSchoolCals(await api('PUT', '/api/admin/school-calendars', { reset: true })); toast('Back to the built-in calendars'); }); });
+  api('GET', '/api/admin/school-calendars').then(renderSchoolCals).catch((e) => { $('school-cal-note').textContent = e.message; });
   function renderSemester() {
+    $('semester1-end').value = status.semester1End || '';
     $('semester-date').value = status.semester2 || '';
-    $('semester-note').textContent = status.semester2Day
-      ? `People ${status.semester2Day <= today() ? 'have been asked since' : 'will be asked from'} ${fmtLongDay(status.semester2Day)}${status.semester2 ? '' : ' (worked out from the calendar)'}.`
-      : 'No date yet: nobody is asked. Set one here, or name a day off "End of SEM 1" on the calendar.';
+    $('semester2-end').value = status.semester2End || '';
+    const sem = status.semesters || {};
+    const parts = [];
+    if (sem.semester1End) parts.push(`Semester 1 ends ${fmtLongDay(sem.semester1End)}${status.semester1End ? '' : ' (worked out)'}.`);
+    if (status.semester2Day) parts.push(`People ${status.semester2Day <= today() ? 'have been asked about their classes since' : 'will be asked about their classes from'} ${fmtLongDay(status.semester2Day)}${status.semester2 ? '' : ' (worked out)'}.`);
+    if (sem.semester2End) parts.push(`The school year ends ${fmtLongDay(sem.semester2End)}.`);
+    $('semester-note').textContent = parts.length ? parts.join(' ')
+      : 'No dates yet: nobody is asked about their classes. Set them here, or name a day off "End of SEM 1" on the calendar.';
   }
-  const saveSemester = (semester2) => async () => { await api('PUT', '/api/admin/school', { semester2 }); await reloadStatus(); renderSemester(); toast('Saved'); };
-  $('semester-form').addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, saveSemester($('semester-date').value || null)); });
-  $('semester-clear').addEventListener('click', (e) => busy(e.currentTarget, saveSemester(null)));
+  const saveSemester = (dates) => async () => { await api('PUT', '/api/admin/school', dates); await reloadStatus(); renderSemester(); renderGraduation(); renderSetup(); toast('Saved'); };
+  $('semester-form').addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, saveSemester({ semester1End: $('semester1-end').value || null, semester2: $('semester-date').value || null, semester2End: $('semester2-end').value || null })); });
+  $('semester-clear').addEventListener('click', (e) => busy(e.currentTarget, saveSemester({ semester1End: null, semester2: null, semester2End: null })));
   const saveGraduation = (graduation) => async () => { await api('PUT', '/api/admin/school', { graduation }); await reloadStatus(); renderGraduation(); toast('Saved'); };
   $('grad-form').addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, saveGraduation($('grad-date').value || null)); });
   $('grad-clear').addEventListener('click', (e) => busy(e.currentTarget, saveGraduation(null)));

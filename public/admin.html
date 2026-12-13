@@ -113,15 +113,32 @@
         <div class="card">
           <h2>Set up</h2>
           <h3>Day letter</h3>
-          <p class="small muted">Only needed once, or if the letter drifts.</p>
+          <p class="small muted">Say which letter a day is. The letters count on from that day until the next one you set here; days before it keep their letters.</p>
           <form id="anchor-form" class="row">
             <label><span>Date</span><input type="date" id="anchor-date" required /></label>
             <label><span>is Day</span><select id="anchor-letter"><option>A</option><option>B</option><option>C</option><option>D</option></select></label>
             <button class="btn" type="submit">Set</button>
           </form>
+          <div id="fix-list"></div>
           <h3>Usual schedule by weekday</h3>
           <div class="weekday-grid" id="weekday-types"></div>
         </div>
+        <details class="card" id="school-cals-card">
+          <summary>School calendars (MHS, PAC, district)</summary>
+          <p class="small muted">Public Google Calendars whose events show on everyone's Calendar and Today pages and in their calendar links, each under its label. The server reads them every three hours. A calendar's ID is in Google Calendar under Settings → Integrate calendar (it looks like an email address); the calendar has to be public. Days off and early release days already on the calendar above are not shown twice.</p>
+          <div id="school-cals-list"></div>
+          <form id="school-cal-form" class="row">
+            <label><span>Label</span><input type="text" id="school-cal-label" maxlength="12" placeholder="PAC" required /></label>
+            <label><span>Name</span><input type="text" id="school-cal-name" maxlength="60" placeholder="PAC Performance Calendar" /></label>
+            <label><span>Google Calendar ID</span><input type="text" id="school-cal-id" maxlength="200" placeholder="…@group.calendar.google.com" required /></label>
+            <button class="btn" type="submit">Add</button>
+          </form>
+          <p class="row">
+            <button class="btn small secondary" type="button" id="school-cal-check">Check now</button>
+            <button class="linklike" type="button" id="school-cal-reset">Back to the built-in calendars</button>
+          </p>
+          <p class="small" id="school-cal-note" role="status"></p>
+        </details>
       </section>
 
       <section class="tab-panel" role="tabpanel" id="tab-people" aria-label="People" hidden>
@@ -147,12 +164,14 @@
           <p class="small" id="grad-note" role="status"></p>
         </details>
         <details class="card" id="semester-card">
-          <summary>Semester 2</summary>
-          <p class="small muted">From the first day of semester 2, everyone is asked once on Today whether their classes are still right (for 45 days, or until they answer). Leave the date empty to use the first school day after the calendar's "End of SEM 1" days off.</p>
+          <summary>Semesters</summary>
+          <p class="small muted">The last day of semester 1, the first day of semester 2 and the last day of the school year. From the first day of semester 2, everyone is asked once on Today whether their classes are still right (for 45 days, until the year ends, or until they answer). Lesson plans use these dates for "this semester". Leave a date empty to work it out: semester 2 starts on the school day after semester 1 ends, or after the calendar's "End of SEM 1" days off.</p>
           <form id="semester-form" class="row">
+            <label><span>Last day of semester 1</span><input type="date" id="semester1-end" /></label>
             <label><span>First day of semester 2</span><input type="date" id="semester-date" /></label>
+            <label><span>Last day of semester 2 (end of the year)</span><input type="date" id="semester2-end" /></label>
             <button class="btn" type="submit">Save</button>
-            <button class="linklike" type="button" id="semester-clear">Clear</button>
+            <button class="linklike" type="button" id="semester-clear">Clear all</button>
           </form>
           <p class="small" id="semester-note" role="status"></p>
         </details>

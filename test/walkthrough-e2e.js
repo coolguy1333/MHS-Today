@@ -18,7 +18,7 @@ async function walkthrough({ browser, mock, step }) {
   const base = `http://127.0.0.1:${port}`;
   const os = require('node:os'); const fs = require('node:fs'); const path = require('node:path');
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mhs-walk-'));
-  const config = loadConfig({ PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: base, ADMIN_EMAILS: `owner@${DOMAIN}`, ALLOWED_DOMAINS: DOMAIN, EVENT_POSTING: 'verified' });
+  const config = loadConfig({ SCHOOL_CALENDARS: 'off', PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: base, ADMIN_EMAILS: `owner@${DOMAIN}`, ALLOWED_DOMAINS: DOMAIN, EVENT_POSTING: 'verified' });
   mock.configure(config);
   const app = createApp(config, { log: () => {} });
   await app.listen();
@@ -86,12 +86,15 @@ async function walkthrough({ browser, mock, step }) {
     await t.page.waitForSelector('.toast:has-text("Schedule saved")');
     await t.page.goto(`${base}/plans.html?view=week&date=${monday}`);
     await t.page.waitForSelector('.plan-day textarea');
-    const days = t.page.locator('.plan-day');
-    assert.equal(await days.count(), 5, 'Monday to Friday');
+    // Days shows one day; › steps through the school week
+    const day = t.page.locator('.plan-day');
+    assert.equal(await day.count(), 1, 'one day at a time');
     const planText = (d) => `Biology ${d}: lab ${week.indexOf(d) + 1}`;
     let expected = 0;
-    for (const [i, d] of week.entries()) {
-      const box = days.nth(i).locator('textarea').first();
+    for (const d of week) {
+      await t.page.goto(`${base}/plans.html?view=week&day=${d}`);
+      await t.page.waitForSelector('.plan-day');
+      const box = day.locator('textarea').first();
       if (!(await box.count())) continue;
       await box.fill(planText(d));
       await box.blur(); // leaving the box saves it
@@ -99,6 +102,9 @@ async function walkthrough({ browser, mock, step }) {
       await t.page.waitForFunction(([from, to, n]) => fetch(`/api/plans?from=${from}&to=${to}`).then((r) => r.json()).then((p) => p.length >= n),
         [monday, week[4], expected], { timeout: 10000, polling: 200 });
     }
+    await t.page.goto(`${base}/plans.html?view=week&day=${monday}`);
+    await t.page.waitForSelector('.plan-day textarea');
+    const days = { nth: () => day };
     assert.ok(expected >= 4, `Biology meets at least four days this week (${expected})`);
     // Monday: the other section gets the same plan with one click
     const same = days.nth(0).locator('button:has-text("Same for Hour")').first();
