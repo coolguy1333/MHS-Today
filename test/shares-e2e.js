@@ -159,7 +159,7 @@ async function sharesE2e({ browser, mock, step, shots }) {
     await adm.goto(`${base}/auth/google`); await adm.waitForLoadState('networkidle');
     await adm.goto(`${base}/admin.html#people`); await adm.waitForSelector('#semester-card');
     await adm.locator('#semester-card summary').click(); await adm.locator('#testers-card summary').click();
-    await adm.waitForFunction(() => /asked since/.test(document.querySelector('#semester-note').textContent) && /No test accounts/.test(document.querySelector('#testers-note').textContent));
+    await adm.waitForFunction(() => /asked about their classes since/.test(document.querySelector('#semester-note').textContent) && /No test accounts/.test(document.querySelector('#testers-note').textContent));
     if (shots) { await adm.locator('#semester-card').screenshot({ path: path.join(shots, 'admin-semester.png') }); await adm.locator('#testers-card').screenshot({ path: path.join(shots, 'admin-testers.png') }); }
     await adm.setViewportSize({ width: 390, height: 800 });
     assert.equal(await adm.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false);
