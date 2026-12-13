@@ -1,7 +1,7 @@
 // Lesson plans (teachers). Two ways to plan, same boxes underneath:
 //   By week:  each school day of a week, with the classes that meet that day (from the day letter and
 //             that day's schedule: advisory, early release and custom days show their own times).
-//   By class: one class, every day it meets over four weeks, to lay out a unit.
+//   By class: one class, one day it meets at a time (the arrows go to the day before or after), to lay out a unit.
 // Each plan: what the class is doing, plus an optional goal, homework, quiz/test flag and https links.
 // Quick actions copy a plan to a twin section, the later days, last week; or move it to another day.
 // Print gives the week as one class-by-day table. Typing saves on its own; clearing a box removes that day's plan. A line at the top says how many
