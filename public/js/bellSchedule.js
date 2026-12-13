@@ -135,7 +135,7 @@
   // word of the shorter name must start, or be the start of, a word of the other.
   const ROMAN = { i: '1', ii: '2', iii: '3', iv: '4', v: '5', vi: '6', vii: '7', viii: '8', ix: '9', x: '10' };
   function classNamesAlike(a, b) {
-    const split = (s) => normClass(s).split(' ').filter(Boolean).map((w) => ROMAN[w] || w);
+    const split = (s) => normClass(s).split(' ').filter(Boolean).map((w) => (Object.prototype.hasOwnProperty.call(ROMAN, w) ? ROMAN[w] : w)); // (hasOwn: a class called "Constructor" is just a word)
     const wa = split(a), wb = split(b);
     if (!wa.length || !wb.length) return false;
     const nums = (ws) => ws.filter((w) => /^\d+$/.test(w)).map(Number).sort().join(',');
