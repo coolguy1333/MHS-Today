@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.12.0](https://github.com/coolguy1333/MHS-Today/compare/v2.11.0...v2.12.0) (2026-12-13)
+
+
+### Features
+
+* admin sets the last day of semester 1 and of the school year ([c27f9b9](https://github.com/coolguy1333/MHS-Today/commit/c27f9b9342777a630a74c3717c776bd4a39ec743))
+* built-in school calendars (MHS, Guidance, PAC, District) on Calendar, Today and calendar links ([3098ab2](https://github.com/coolguy1333/MHS-Today/commit/3098ab2ce43a43a42071cffce33fe3bc8ffd4d5d))
+* day letters are a list of fixes, so setting one never changes earlier days ([de835ce](https://github.com/coolguy1333/MHS-Today/commit/de835cec7ca10aef2d27f4429cb17934506878bd))
+* every class gets lesson numbers automatically, without linking ([155dc70](https://github.com/coolguy1333/MHS-Today/commit/155dc70547ed04ea42eb44f7a4526e83699b5beb))
+* planner shows one day in Days and One class, a real month, and exports and imports plans ([c6ded9e](https://github.com/coolguy1333/MHS-Today/commit/c6ded9ef9e8e5360a13aaa79f648cea3d7572253))
+* semester dates, letter fixes, one-day planner views, plan export/import and school calendars ([f8697b5](https://github.com/coolguy1333/MHS-Today/commit/f8697b51eb76f4cdc2386c557efd5b0d22f4a558))
+
+
+### Bug Fixes
+
+* calendar page offers no school calendar filters when school calendars are off ([4189033](https://github.com/coolguy1333/MHS-Today/commit/418903379e5562dc9fae300bd0def11008c39bbb))
+
 ## [2.11.0](https://github.com/coolguy1333/MHS-Today/compare/v2.10.0...v2.11.0) (2026-12-10)
 
 
