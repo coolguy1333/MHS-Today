@@ -836,7 +836,7 @@
   let schoolCals = null;
   function renderSchoolCals(data) {
     schoolCals = data;
-    const when = (ms) => (ms ? new Intl.DateTimeFormat('en-US', { timeZone: status.tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms)) : null);
+    const when = (ms) => (ms ? new Intl.DateTimeFormat('en-US', { timeZone: status ? status.tz : undefined, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms)) : null);
     const save = (calendars) => async () => { renderSchoolCals(await api('PUT', '/api/admin/school-calendars', { calendars })); toast('Saved. Checking the calendars…'); renderSchoolCals(await api('POST', '/api/admin/school-calendars/refresh', {})); };
     const plain = (c) => ({ id: c.id, label: c.label, name: c.name, calendarId: c.calendarId });
     fill($('school-cals-list'), data.calendars.map((c) => h('div', { class: 'list-row' },
@@ -859,7 +859,7 @@
   }
   $('school-cal-check').addEventListener('click', (e) => busy(e.currentTarget, async () => { renderSchoolCals(await api('POST', '/api/admin/school-calendars/refresh', {})); const bad = schoolCals.calendars.filter((c) => c.ok === false); $('school-cal-note').textContent = !schoolCals.enabled ? '' : bad.length ? `${bad.map((c) => c.label).join(', ')}: not working. See above.` : 'All calendars were read.'; }));
   $('school-cal-reset').addEventListener('click', (e) => { if (confirm('Go back to the built-in calendars (MHS, Guidance, PAC, District)?')) busy(e.currentTarget, async () => { renderSchoolCals(await api('PUT', '/api/admin/school-calendars', { reset: true })); toast('Back to the built-in calendars'); }); });
-  api('GET', '/api/admin/school-calendars').then(renderSchoolCals).catch(() => {});
+  api('GET', '/api/admin/school-calendars').then(renderSchoolCals).catch((e) => { $('school-cal-note').textContent = e.message; });
   function renderSemester() {
     $('semester1-end').value = status.semester1End || '';
     $('semester-date').value = status.semester2 || '';

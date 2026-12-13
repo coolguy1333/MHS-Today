@@ -203,6 +203,21 @@ async function plannerE2e({ browser, mock, step }) {
     await t.waitForFunction(() => !document.querySelector('dialog'));
     await t.click('#tab-month'); await t.waitForSelector('table.pm .pm-line');
     assert.ok((await t.locator('table.pm .pm-line').allInnerTexts()).some((x) => /Molar mass/.test(x)), 'the month lists the plan');
+    // Month is a real calendar month: its name as the title, whole weeks, other months' days dimmed, ‹ › by month
+    const monthTitle = await t.locator('#range-title').innerText();
+    assert.match(monthTitle, /^[A-Z][a-z]+ 20\d\d$/, 'the title is the month');
+    const firsts = await t.locator('table.pm tbody tr').count();
+    assert.ok(firsts >= 4 && firsts <= 6, 'four to six weeks');
+    await t.click('#range-next'); await t.waitForFunction((was) => document.querySelector('#range-title').textContent !== was, monthTitle);
+    assert.match(await t.locator('#range-title').innerText(), /^[A-Z][a-z]+ 20\d\d$/);
+    await t.click('#range-prev'); await t.waitForFunction((was) => document.querySelector('#range-title').textContent === was, monthTitle);
+    // Export offers a range, the classes and both kinds of file; the file itself is checked in planio.test.js
+    await t.click('#plan-menu summary'); await t.click('#menu-export');
+    await t.waitForSelector('dialog #export-json');
+    assert.ok(await t.locator('dialog .plan-io-classes input[type=checkbox]').count() >= 1);
+    const got = await call(t, 'GET', `/api/plans/export?from=${addDays(d3, -30)}&to=${addDays(d3, 30)}&classes=red&format=json`);
+    assert.equal(got.format, 'mhs-today-plans'); assert.ok(got.plans.some((p) => p.title === 'Moles'));
+    await t.locator('dialog button:has-text("Close")').click(); await t.waitForFunction(() => !document.querySelector('dialog'));
     await t.click('#tab-grid'); await t.waitForSelector('.pb-grid .pb-cell');
     await t.click('#plan-menu summary'); await t.click('#menu-flip');
     await t.waitForSelector('.pb-grid.flip');
