@@ -13,6 +13,9 @@
     fill($('cal-intro'), 'Your lesson plans, the events of the groups you advise, and days off, with each day\'s letter. ',
       h('a', { href: 'plans.html' }, 'Write or change plans'), ' on Lesson plans.');
   }
+  // the school's own calendars (MHS, Guidance, PAC, District) each get a filter, like the kinds above
+  const kindOf = (i) => (i.kind === 'cal' ? `cal:${i.cal}` : i.kind);
+  try { for (const c of (await api('GET', '/api/me/school-calendars')).calendars) if (c.on) KINDS.push([`cal:${c.id}`, c.label]); } catch { /* the page works without them */ }
   const shown = new Set(KINDS.map(([k]) => k));
   let info, items = [], month = null, picked = null;
 
@@ -20,7 +23,7 @@
   const shiftMonth = (ym, n) => { const [y, m] = ym.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
   const today = () => schoolClock(info).date;
   // the items on one date (multi-day events on every day they cover)
-  const on = (d) => items.filter((i) => shown.has(i.kind) && i.date <= d && (i.endDate || i.date) >= d)
+  const on = (d) => items.filter((i) => shown.has(kindOf(i)) && i.date <= d && (i.endDate || i.date) >= d)
     .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const when = (i) => (i.time ? `${MHSBell.formatTime(i.time)}${i.endTime && !i.endDate ? ` – ${MHSBell.formatTime(i.endTime)}` : ''}` : 'All day');
   const dayNote = (di) => (!di.schoolDay ? (di.reason === 'weekend' ? '' : di.label || 'No school')
@@ -28,13 +31,13 @@
 
   function renderFilters() {
     fill($('cal-filters'), KINDS.map(([k, label]) => h('button', {
-      class: `cal-filter kind-${k}` + (shown.has(k) ? ' on' : ''), type: 'button', 'aria-pressed': String(shown.has(k)),
+      class: `cal-filter kind-${k.replace(/:.*/, '')}` + (shown.has(k) ? ' on' : ''), type: 'button', 'aria-pressed': String(shown.has(k)),
       onclick: () => { if (shown.has(k)) shown.delete(k); else shown.add(k); renderFilters(); render(); }
     }, h('span', { class: 'cal-dot', 'aria-hidden': 'true' }), label)));
   }
   function chip(i) {
-    return h('div', { class: `cal-chip kind-${i.kind}`, title: [i.title, i.group, i.location].filter(Boolean).join(' · ') },
-      i.time ? h('span', { class: 'cal-time' }, MHSBell.formatTime(i.time).replace(':00', '').replace(' ', '').toLowerCase()) : null, i.title);
+    return h('div', { class: `cal-chip kind-${i.kind}`, title: [i.calendar, i.title, i.group, i.location].filter(Boolean).join(' · ') },
+      i.time ? h('span', { class: 'cal-time' }, MHSBell.formatTime(i.time).replace(':00', '').replace(' ', '').toLowerCase()) : null, i.calendar ? h('span', { class: 'cal-src' }, `${i.calendar} `) : null, i.title);
   }
   function dayList(d) {
     const di = dayInfo(info.calendar, d);
@@ -45,7 +48,7 @@
       off ? h('div', { class: 'cal-item kind-off' }, h('strong', null, di.label || 'No school')) : null,
       list.map((i) => h('div', { class: `cal-item kind-${i.kind}` },
         h('div', { class: 'small muted' }, when(i), i.group ? ` · ${i.group}` : '', i.location ? ` · ${i.location}` : ''),
-        h('strong', null, i.title),
+        i.calendar ? [h('span', { class: 'badge vis' }, i.calendar), ' '] : null, h('strong', null, i.title),
         (i.details !== undefined ? i.details : i.description) ? h('div', { class: 'small' }, i.details !== undefined ? i.details : i.description) : null)),
       !list.length && !off ? h('p', { class: 'small muted' }, 'Nothing on this day.') : null);
   }

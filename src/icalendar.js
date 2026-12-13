@@ -21,7 +21,7 @@ module.exports = function icalendar(app) {
   const PARTS = {
     school: { name: 'MHS Today · School days', kinds: ['school'] },
     classes: { name: 'MHS Today · Classes & assignments', kinds: ['classwork', 'study', 'plan', 'todo'] },
-    events: { name: 'MHS Today · Events & clubs', kinds: ['event', 'group'] }
+    events: { name: 'MHS Today · Events & clubs', kinds: ['event', 'group', 'cal'] } // 'cal': the school calendars (src/schoolcals.js)
   };
   // What each calendar holds, in words: shown next to its link and as the calendar's description.
   function contains(u, part) {
@@ -32,8 +32,8 @@ module.exports = function icalendar(app) {
         ? 'Your lesson plans, each at its class\'s time that day.'
         : 'Tests, quizzes and assignments for your classes and your teachers\' lesson plans (at that class\'s time that day), your to-dos with a due date, and study sessions you\'re going to.',
       events: teacher
-        ? 'Events of the groups you advise, and events you made or were invited to.'
-        : 'Events you made, signed up for or were invited to, and your groups\' events. Other school events stay on the Calendar page until you sign up.'
+        ? 'Events of the groups you advise, events you made or were invited to, and the school calendars you have on (MHS, PAC, district…).'
+        : 'Events you made, signed up for or were invited to, your groups\' events, and the school calendars you have on (MHS, PAC, district…). Other MHS Today events stay on the Calendar page until you sign up.'
     };
     return part ? text[part] : `School days, ${teacher ? 'lesson plans' : 'classes & assignments'}, and events & clubs, all in one calendar.`;
   }
@@ -183,7 +183,7 @@ module.exports = function icalendar(app) {
       } else {
         lines.push(`DTSTART;VALUE=DATE:${ymd(it.date)}`, `DTEND;VALUE=DATE:${ymd(cal.addDays(last, 1))}`, 'TRANSP:TRANSPARENT');
       }
-      lines.push(`SUMMARY:${esc(it.title)}`);
+      lines.push(`SUMMARY:${esc(it.calendar ? `${it.calendar}: ${it.title}` : it.title)}`); // a school calendar's event says which ("PAC: Winter concert")
       const description = [it.where, it.description].filter(Boolean).join('\n\n');
       if (description) lines.push(`DESCRIPTION:${esc(description)}`);
       if (it.location) lines.push(`LOCATION:${esc(it.location)}`);

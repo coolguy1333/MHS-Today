@@ -832,6 +832,34 @@
     if (end && !status.graduation && end >= today()) $('grad-note').textContent += ` The school year ends ${fmtLongDay(end)}: pick a graduation day near it.`;
     if (end && status.graduation && status.graduation > MHSCalendar.addDays(end, 30)) $('grad-note').textContent += ` That is more than a month after the school year ends (${fmtLongDay(end)}).`;
   }
+  // ---- school calendars: the public Google Calendars everyone gets (src/schoolcals.js)
+  let schoolCals = null;
+  function renderSchoolCals(data) {
+    schoolCals = data;
+    const when = (ms) => (ms ? new Intl.DateTimeFormat('en-US', { timeZone: status.tz, month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms)) : null);
+    const save = (calendars) => async () => { renderSchoolCals(await api('PUT', '/api/admin/school-calendars', { calendars })); toast('Saved. Checking the calendars…'); renderSchoolCals(await api('POST', '/api/admin/school-calendars/refresh', {})); };
+    const plain = (c) => ({ id: c.id, label: c.label, name: c.name, calendarId: c.calendarId });
+    fill($('school-cals-list'), data.calendars.map((c) => h('div', { class: 'list-row' },
+      h('div', null, h('span', { class: 'badge vis' }, c.label), ' ', h('strong', null, c.name),
+        h('div', { class: 'small muted school-cal-id' }, c.calendarId),
+        h('div', { class: 'small' + (c.ok === false ? ' bad' : ' muted') }, !data.enabled ? 'Turned off on this server (SCHOOL_CALENDARS=off).'
+          : c.ok === null ? 'Not checked yet.' : c.ok ? `Working: ${c.events} event${c.events === 1 ? '' : 's'} coming up, read ${when(c.updated)}.`
+            : `Not working: ${c.error}.${c.updated ? ` Still showing what was read ${when(c.updated)}.` : ''}`)),
+      h('button', { class: 'btn small danger', type: 'button', 'aria-label': `Remove the ${c.label} calendar`, onclick: (e) => { if (confirm(`Remove the ${c.label} calendar? Its events go from everyone's pages and calendar links.`)) busy(e.currentTarget, save(data.calendars.filter((x) => x.id !== c.id).map(plain))); } }, 'Remove'))),
+      data.calendars.length ? null : h('p', { class: 'small muted' }, 'No school calendars.'));
+    $('school-cal-reset').hidden = data.defaults;
+    $('school-cal-form').hidden = data.calendars.length >= data.max;
+    $('school-cal-form').onsubmit = (e) => {
+      e.preventDefault();
+      const label = $('school-cal-label').value.trim();
+      let id = label.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12) || 'cal';
+      while (data.calendars.some((x) => x.id === id)) id = `${id.slice(0, 12)}${Math.floor(Math.random() * 90 + 10)}`;
+      busy(e.submitter, async () => { await save([...data.calendars.map(plain), { id, label, name: $('school-cal-name').value.trim() || label, calendarId: $('school-cal-id').value.trim() }])(); e.target.reset(); });
+    };
+  }
+  $('school-cal-check').addEventListener('click', (e) => busy(e.currentTarget, async () => { renderSchoolCals(await api('POST', '/api/admin/school-calendars/refresh', {})); const bad = schoolCals.calendars.filter((c) => c.ok === false); $('school-cal-note').textContent = !schoolCals.enabled ? '' : bad.length ? `${bad.map((c) => c.label).join(', ')}: not working. See above.` : 'All calendars were read.'; }));
+  $('school-cal-reset').addEventListener('click', (e) => { if (confirm('Go back to the built-in calendars (MHS, Guidance, PAC, District)?')) busy(e.currentTarget, async () => { renderSchoolCals(await api('PUT', '/api/admin/school-calendars', { reset: true })); toast('Back to the built-in calendars'); }); });
+  api('GET', '/api/admin/school-calendars').then(renderSchoolCals).catch(() => {});
   function renderSemester() {
     $('semester1-end').value = status.semester1End || '';
     $('semester-date').value = status.semester2 || '';
