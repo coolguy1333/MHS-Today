@@ -15,7 +15,7 @@
   }
   // the school's own calendars (MHS, Guidance, PAC, District) each get a filter, like the kinds above
   const kindOf = (i) => (i.kind === 'cal' ? `cal:${i.cal}` : i.kind);
-  try { for (const c of (await api('GET', '/api/me/school-calendars')).calendars) if (c.on) KINDS.push([`cal:${c.id}`, c.label]); } catch { /* the page works without them */ }
+  try { const sc = await api('GET', '/api/me/school-calendars'); for (const c of sc.enabled ? sc.calendars : []) if (c.on) KINDS.push([`cal:${c.id}`, c.label]); } catch { /* the page works without them */ }
   const shown = new Set(KINDS.map(([k]) => k));
   let info, items = [], month = null, picked = null;
 
