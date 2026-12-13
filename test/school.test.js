@@ -115,8 +115,11 @@ test('semester 2: everyone with classes is asked once whether they are still rig
   // not asked: no classes yet, joined this semester, before the day, or long after it
   const ben = ctx.client(); await ben.signIn(mock, user(2)); old();
   assert.equal(await prompt(ben), null, 'no classes to update');
+  // a first day that moves a little (a snow day, a corrected date) doesn't ask again; a different one does
   await boss.put('/api/admin/school', { semester2: cal.addDays(now, -5) });
-  assert.equal(await prompt(kim), cal.addDays(now, -5));
+  assert.equal(await prompt(kim), null, 'answered within a week of this day');
+  await boss.put('/api/admin/school', { semester2: cal.addDays(now, -10) });
+  assert.equal(await prompt(kim), cal.addDays(now, -10));
   ctx.app.state.users[(await kim.me()).id].created = Date.now();
   assert.equal(await prompt(kim), null, 'joined after semester 2 began');
   old();
