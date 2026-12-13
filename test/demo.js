@@ -92,7 +92,7 @@ const monday = phase ? PRESET_MONDAY : mondayOf(today);
   const base = `http://127.0.0.1:${DEMO_PORT}`;
   const config = loadConfig({
     PORT: String(DEMO_PORT), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: base,
-    ADMIN_EMAILS: `owner@${DOMAIN}`, ALLOWED_DOMAINS: DOMAIN, EVENT_POSTING: 'verified'
+    ADMIN_EMAILS: `owner@${DOMAIN}`, ALLOWED_DOMAINS: DOMAIN, EVENT_POSTING: 'verified', SCHOOL_CALENDARS: 'off'
   });
   mock.configure(config);
   const quiet = process.env.DEMO_LOG === '1' ? (...a) => console.log(new Date().toISOString(), ...a) : () => {};

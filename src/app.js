@@ -233,16 +233,28 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // still right, for SEMESTER_ASK_DAYS. The day is the one an admin set (state.school.semester2), or
   // else the first school day after the last day off the calendar names as the end of semester 1.
   const SEMESTER_ASK_DAYS = 45;
+  const termDate = (key) => { const v = isPlainObject(state.school) ? state.school[key] : null; return typeof v === 'string' && cal.parseDate(v) !== null ? v : null; };
   function semester2Day() {
-    const set = isPlainObject(state.school) ? state.school.semester2 : null;
-    if (typeof set === 'string' && cal.parseDate(set) !== null) return set;
+    const set = termDate('semester2');
+    if (set) return set;
+    const end1 = termDate('semester1End'); // the admin's last day of semester 1 comes before the calendar guess
+    if (end1) return cal.nextSchoolDay(state.calendar, end1, 1);
     const ends = Object.entries((state.calendar && state.calendar.noSchool) || {}).filter(([, label]) => /\bsem(ester)?\.?\s*(1|one)\b/i.test(String(label))).map(([d]) => d).sort();
     return ends.length ? cal.nextSchoolDay(state.calendar, ends[ends.length - 1], 1) : null;
+  }
+  // The semester dates everything else uses: what an admin set, else worked out (null: not known).
+  //   semester1End: last day of semester 1 (else the school day before semester 2 starts)
+  //   semester2: first day of semester 2;  semester2End: last day of the school year (admin only)
+  function semesters() {
+    const semester2 = semester2Day();
+    const semester1End = termDate('semester1End') || (semester2 ? cal.nextSchoolDay(state.calendar, semester2, -1) : null);
+    return { semester1End, semester2, semester2End: termDate('semester2End') };
   }
   // the day to ask this person about (null: nothing to ask)
   function semesterPrompt(u) {
     const day = semester2Day(), t = today();
-    if (!day || t < day || t > cal.addDays(day, SEMESTER_ASK_DAYS) || u.classesSemester === day) return null;
+    const yearEnd = termDate('semester2End');
+    if (!day || t < day || t > cal.addDays(day, SEMESTER_ASK_DAYS) || (yearEnd && t > yearEnd) || u.classesSemester === day) return null;
     if (!Object.keys(u.classes || {}).length || u.created >= cal.parseDate(day)) return null; // nothing to update, or they joined this semester
     return day;
   }
@@ -426,6 +438,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
 
   // ---------- backup / restore ----------
+  const SCHOOL_DATES = ['graduation', 'graduated', 'semester1End', 'semester2', 'semester2End'];
+  const SCHOOL_KEYS = [...SCHOOL_DATES, 'publicSharing'];
   function exportData() {
     return {
       // 'mhs-hub' is the file format's id from before the rename: kept so old backups still restore
@@ -436,8 +450,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         givenName: u.givenName, familyName: u.familyName, searchable: u.searchable, shareLevels: u.shareLevels, shareDefault: u.shareDefault, suggest: u.suggest,
         grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, adminGranted: u.adminGranted,
         pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, hiddenSuggestions: u.hiddenSuggestions,
-        calendarToken: u.calendarToken, agreed: u.agreed, photo: u.photo, archived: u.archived, role: u.role, teacherApproved: u.teacherApproved
+        calendarToken: u.calendarToken, agreed: u.agreed, photo: u.photo, archived: u.archived, role: u.role, teacherApproved: u.teacherApproved,
+        classesSemester: u.classesSemester, schoolCalsOff: u.schoolCalsOff
       })),
+      // the school's own settings (not the owner's test accounts)
+      school: Object.fromEntries(SCHOOL_KEYS.filter((k) => isPlainObject(state.school) && state.school[k] != null).map((k) => [k, state.school[k]])),
       events: state.events,
       calendar: state.calendar,
       links: state.links,
@@ -482,6 +499,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       if (typeof u.calendarToken === 'string' && /^[0-9a-f]{48}$/.test(u.calendarToken)) users[u.id].calendarToken = u.calendarToken;
       if (isPlainObject(u.agreed) && typeof u.agreed.version === 'string' && u.agreed.version.length <= 20) users[u.id].agreed = { version: u.agreed.version, at: num(u.agreed.at) };
       if (isPlainObject(u.archived)) users[u.id].archived = { at: num(u.archived.at), deleteAfter: num(u.archived.deleteAfter) };
+      if (typeof u.classesSemester === 'string' && cal.parseDate(u.classesSemester) !== null) users[u.id].classesSemester = u.classesSemester;
+      if (Array.isArray(u.schoolCalsOff)) users[u.id].schoolCalsOff = u.schoolCalsOff.filter((x) => typeof x === 'string' && /^[a-z0-9]{1,16}$/.test(x)).slice(0, 8);
       users[u.id].rawHidden = Array.isArray(u.hiddenSuggestions) ? u.hiddenSuggestions : [];
       users[u.id].rawLevels = isPlainObject(u.shareLevels) ? u.shareLevels : {};
     }
@@ -522,6 +541,14 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     state.users = users;
     const counts = Object.assign({ events: 0, droppedEvents: 0 }, ...features.map((f) => f.importData(data, users) || {}));
     state.calendar = cal.cleanCalendar(data.calendar, today());
+    if (isPlainObject(data.school)) { // (a backup from before these were kept: the settings here stay)
+      const next = { ...(isPlainObject(state.school) ? state.school : {}) };
+      for (const k of SCHOOL_DATES) { if (typeof data.school[k] === 'string' && cal.parseDate(data.school[k]) !== null) next[k] = data.school[k]; else delete next[k]; }
+      if (['on', 'off', 'teachers'].includes(data.school.publicSharing)) next.publicSharing = data.school.publicSharing; else delete next.publicSharing;
+      if (next.graduation === undefined) next.graduation = null;
+      if (next.graduated === undefined) next.graduated = null;
+      state.school = next;
+    }
     if (Array.isArray(data.links)) state.links = data.links.map(cleanLink).filter(Boolean).slice(0, MAX_LINKS);
     for (const [h, s] of Object.entries(state.sessions)) if (!hasOwn(users, s.userId)) delete state.sessions[h];
     db.save();
@@ -555,7 +582,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     route, state, db, log, config, HttpError, bad, isAdmin, isOwner, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter, clientIp, isTeacher: (u) => !!u && u.role === 'teacher',
     // a teacher whose account an admin has approved (new teacher sign-ups wait for that)
     approvedTeacher: (u) => !!u && u.role === 'teacher' && u.teacherApproved !== false,
-    today, cal, bell, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit,
+    today, cal, bell, semesters, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit,
     // notify(userIds, kind, { title, body, url }): push notifications (set up by src/push.js below)
     notify: (...a) => (push ? push.notify(...a) : undefined)
   };
@@ -577,7 +604,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   feedbackFeature = require('./feedback')(shared);
   photosFeature = require('./photos')(shared);
   const plansFeature = require('./plans')(shared), groupsFeature = require('./groups')(shared);
-  features.push(reports, require('./study')(shared), require('./classevents')(shared), plansFeature, require('./todos')(shared), tasks, groupsFeature, require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, calendarFeed, require('./integrations')(shared));
+  const schoolCals = require('./schoolcals')(shared);
+  features.push(reports, require('./study')(shared), require('./classevents')(shared), plansFeature, require('./todos')(shared), tasks, groupsFeature, require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, schoolCals, calendarFeed, require('./integrations')(shared));
   push = require('./push')(shared);
   features.push(push);
   features.push(require('./shares')(shared, { plans: plansFeature, groups: groupsFeature, calendarFeed }));
@@ -678,7 +706,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return { ok: true };
   });
 
-  route('GET', '/api/calendar', { auth: 'none' }, () => ({ tz: config.tz, serverTime: Date.now(), calendar: state.calendar }));
+  route('GET', '/api/calendar', { auth: 'none' }, () => ({ tz: config.tz, serverTime: Date.now(), calendar: state.calendar, semesters: semesters() }));
 
   // Lunch menu for a day (default today). The server fetches it so pages never talk to other sites.
   route('GET', '/api/lunch', { auth: 'none' }, async ({ url }) => {
@@ -860,7 +888,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     ...Object.assign({}, ...features.map((f) => f.status())),
     lastSnapshot: db.lastSnapshot(),
     graduation: isPlainObject(state.school) ? state.school.graduation : null,
-    semester2: isPlainObject(state.school) ? state.school.semester2 || null : null, semester2Day: semester2Day(),
+    semester2: termDate('semester2'), semester2Day: semester2Day(),
+    semester1End: termDate('semester1End'), semester2End: termDate('semester2End'), semesters: semesters(),
     seniors: Object.values(state.users).filter((u) => u.grade === 12 && !u.archived && !isAdmin(u)).length,
     archived: Object.values(state.users).filter((u) => u.archived).length,
     teachersPending: Object.values(state.users).filter((u) => u.role === 'teacher' && u.teacherApproved === false && !u.archived).length,
@@ -1327,13 +1356,20 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   }
   route('PUT', '/api/admin/school', { auth: 'admin' }, ({ body }) => {
     const next = { ...(isPlainObject(state.school) ? state.school : {}) };
-    for (const key of ['graduation', 'semester2']) { // (each only when sent)
+    // how far back each date may be (a year's dates are still editable near its end)
+    const BACK = { graduation: 7, semester2: 200, semester1End: 370, semester2End: 30 };
+    for (const key of Object.keys(BACK)) { // (each only when sent)
       if (body[key] === undefined) continue;
       const day = body[key];
       if (day !== null && (typeof day !== 'string' || cal.parseDate(day) === null)) throw bad('Pick a valid date');
-      if (day && (day < cal.addDays(today(), key === 'semester2' ? -200 : -7) || day > cal.addDays(today(), 400))) throw bad('Pick a date in the next year');
+      if (day && (day < cal.addDays(today(), -BACK[key]) || day > cal.addDays(today(), 400))) throw bad('Pick a date in the next year');
       next[key] = day;
     }
+    // the semester dates have to be in order
+    const inOrder = (a, b, msg) => { if (next[a] && next[b] && next[a] >= next[b]) throw bad(msg); };
+    inOrder('semester1End', 'semester2', 'Semester 2 has to start after the last day of semester 1');
+    inOrder('semester2', 'semester2End', 'The last day of semester 2 has to be after its first day');
+    inOrder('semester1End', 'semester2End', 'The last day of semester 2 has to be after the last day of semester 1');
     state.school = next;
     db.save();
     return state.school;
@@ -1388,6 +1424,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         timer.unref();
         reminderTimer = setInterval(() => { runReminders(); saveSeen(); }, 5 * 60e3);
         reminderTimer.unref();
+        schoolCals.start();
         resolve(server.address().port);
       });
     });
@@ -1396,6 +1433,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return new Promise((resolve) => {
       if (timer) clearInterval(timer);
       if (reminderTimer) clearInterval(reminderTimer);
+      schoolCals.stop();
       const force = setTimeout(() => server.closeAllConnections(), 3000);
       force.unref();
       server.close(() => { // also fires if it was never listening

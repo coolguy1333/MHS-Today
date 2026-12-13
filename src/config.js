@@ -56,6 +56,10 @@ function loadConfig(env = process.env) {
     // Teacher integrations with Google Calendar, Tasks and Classroom (src/integrations/): off until the
     // district approves them. INTEGRATIONS_GOOGLE=on turns them on; off asks Google for nothing.
     integrationsGoogle: env.INTEGRATIONS_GOOGLE === 'on',
+    // The built-in school calendars (src/schoolcals.js): the server reads the public Google Calendars an
+    // admin lists (the high school's, guidance, the PAC and the district by default) every few hours.
+    // SCHOOL_CALENDARS=off asks Google for nothing.
+    schoolCalendars: env.SCHOOL_CALENDARS !== 'off',
     // Audit log entries about an account that has been deleted are removed this many days after they
     // happened (AUDIT_KEEP_DELETED_DAYS; default 365, 0 = keep them forever).
     auditKeepDeletedDays: /^\d{1,5}$/.test(String(env.AUDIT_KEEP_DELETED_DAYS || '').trim()) ? Number(String(env.AUDIT_KEEP_DELETED_DAYS).trim()) : 365,

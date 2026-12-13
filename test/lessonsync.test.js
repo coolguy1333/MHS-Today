@@ -57,7 +57,7 @@ test('courses: two or more of your own classes, none in two courses; delete keep
   await t.put('/api/plans', { block: 'red', date: d, text: 'Causes of the war', lesson: 1 });
   assert.equal((await t.del(`/api/plans/courses/${course.id}`)).status, 200);
   const left = (await t.get(`/api/plans?from=${d}&to=${d}`)).data[0];
-  assert.deepEqual([left.text, left.lesson], ['Causes of the war', null], 'the plan stays, no longer a lesson');
+  assert.deepEqual([left.text, left.lesson], ['Causes of the war', 1], 'the plan stays, numbered on its own now (automatic)');
 });
 
 test('lessons: "only this class" keeps one section\'s own version, marked, and can be put back', async () => {
@@ -138,7 +138,7 @@ test('lessons: "Only this class", taking a lesson number and unlinked days', asy
   assert.equal(joined.data.lesson, 2);
   assert.equal((await t.get('/api/plans/courses')).data[0].lessons.find((l) => l.n === 2).text, 'Blue wrote this');
   assert.equal((await t.put('/api/plans', { block: 'blue', date: days('blue', 3)[2], text: '', lesson: 9 })).status, 400, 'a new lesson needs something in it');
-  assert.equal((await t.put('/api/plans', { block: 'yellow', date: r1, text: 'x', lesson: 1 })).status, 400, 'Art is not in a course');
+  assert.equal((await t.put('/api/plans', { block: 'yellow', date: r1, text: 'x', own: true })).status, 400, 'Art is not in a course');
   assert.equal((await t.put('/api/plans', { block: 'red', date: r1, text: 'x', lesson: 0 })).status, 400);
 });
 
@@ -286,4 +286,56 @@ test('lessons: courses, lessons and lesson numbers survive backup and restore', 
   const red = await at('red', r1), blue = await at('blue', b1);
   assert.deepEqual([red.lesson, red.own, blue.lesson, blue.own], [1, false, 1, true]);
   assert.equal((await t.get('/api/plans/courses')).data[0].lessons.length, 1);
+});
+
+test('automatic lesson numbers: every class counts its plans in order, without linking', async () => {
+  const ctx = await startApp({ mock });
+  const { t, kim, boss, days, start } = await setup(ctx);
+  const d = days('yellow', 6);
+  const nums = async () => (await t.get(`/api/plans?from=${start}&to=${cal.addDays(start, 100)}`)).data.filter((p) => p.block === 'yellow').map((p) => [p.date, p.lesson]);
+  // written out of order: numbered by date
+  assert.equal((await t.put('/api/plans', { block: 'yellow', date: d[2], text: 'Colour wheel' })).data.lesson, 1);
+  await t.put('/api/plans', { block: 'yellow', date: d[0], text: 'Line' });
+  await t.put('/api/plans', { block: 'yellow', date: d[1], text: 'Shape' });
+  assert.deepEqual(await nums(), [[d[0], 1], [d[1], 2], [d[2], 3]]);
+  // "Not a lesson": the day keeps its plan, the later ones count one back; and back again
+  const off = await t.put('/api/plans', { block: 'yellow', date: d[1], text: 'Assembly', noLesson: true });
+  assert.deepEqual([off.data.lesson, off.data.noLesson], [null, true]);
+  assert.deepEqual(await nums(), [[d[0], 1], [d[1], null], [d[2], 2]]);
+  await t.put('/api/plans', { block: 'yellow', date: d[1], text: 'Shape', noLesson: false });
+  assert.deepEqual(await nums(), [[d[0], 1], [d[1], 2], [d[2], 3]]);
+  // skip a day: that plan and the later ones move one class day on, the day says so and is not a lesson
+  assert.equal((await t.post('/api/plans/lessons/skip', { block: 'yellow', date: d[1] })).status, 200);
+  assert.deepEqual(await nums(), [[d[0], 1], [d[1], null], [d[2], 2], [d[3], 3]]);
+  assert.equal((await t.post('/api/plans/undo', {})).status, 200);
+  assert.deepEqual(await nums(), [[d[0], 1], [d[1], 2], [d[2], 3]]);
+  // bumping keeps the count; a locked plan stays on its day and the numbers follow the dates
+  await t.put('/api/plans', { block: 'yellow', date: d[2], text: 'Colour wheel', locked: true });
+  assert.equal((await t.post('/api/plans/bump', { date: d[0], block: 'yellow', dir: 'forward' })).status, 200);
+  assert.deepEqual(await nums(), [[d[1], 1], [d[2], 2], [d[3], 3]]);
+  // deleting one renumbers what follows; a copy from /bulk is numbered like any plan
+  await t.put('/api/plans', { block: 'yellow', date: d[1], text: '' });
+  assert.deepEqual(await nums(), [[d[2], 1], [d[3], 2]]);
+  assert.equal((await t.post('/api/plans/bulk', { plans: [{ block: 'yellow', date: d[5], text: 'Copy', lesson: null }] })).status, 200);
+  assert.deepEqual(await nums(), [[d[2], 1], [d[3], 2], [d[5], 3]]);
+  // students never get lesson numbers
+  await kim.put('/api/classes', { yellow: { name: 'Art', teacher: 'Mr. Wienke' } });
+  const seen = (await kim.get(`/api/plans?from=${start}&to=${cal.addDays(start, 100)}`)).data;
+  assert.ok(seen.length && seen.every((p) => !('lesson' in p) && !('noLesson' in p)));
+  // semester 2 starts again at 1
+  assert.equal((await boss.put('/api/admin/school', { semester2: d[3] })).status, 200);
+  await t.put('/api/plans', { block: 'yellow', date: d[4], text: 'Texture' });
+  assert.deepEqual(await nums(), [[d[2], 1], [d[3], 1], [d[4], 2], [d[5], 3]]);
+  await boss.put('/api/admin/school', { semester2: null });
+  // plans removed after two months leave their numbers behind
+  const mine = ctx.app.state.plans.filter((p) => p.block === 'yellow').sort((a, b) => a.date.localeCompare(b.date));
+  await t.put('/api/plans', { block: 'yellow', date: d[4], text: 'Texture!' });
+  mine[0].date = cal.addDays(cal.schoolNow('America/Chicago').date, -90);
+  ctx.app.runMaintenance();
+  await t.put('/api/plans', { block: 'yellow', date: d[4], text: 'Texture' });
+  assert.deepEqual(await nums(), [[d[3], 2], [d[4], 3], [d[5], 4]]);
+  // linking a class into a course: the course counts from there (its automatic numbers go)
+  await t.put('/api/classes', { red: { name: 'AP US' }, blue: { name: 'AP US' }, green: { name: 'AP US' }, yellow: { name: 'Art' }, orange: { name: 'Art' } });
+  assert.equal((await t.post('/api/plans/courses', { name: 'Art', blocks: ['yellow', 'orange'], start })).status, 200);
+  assert.ok((await nums()).every(([, n]) => n === null));
 });

@@ -211,3 +211,65 @@ test('custom day schedules: kept when valid, used by days and weekdays, dropped 
   assert.equal(cal.dayInfo(c, '2026-11-04').dayLetter, 'A', 'a custom day is a school day like any other');
   assert.deepEqual(cal.cleanCalendar({ ...c, customTypes: {} }).types, {}, 'deleting a schedule frees its days');
 });
+
+// ---- day-letter fixes: a list, each counting on until the next
+const letters = (c, from, n) => { const out = []; for (let d = from, i = 0; i < n; d = cal.addDays(d, 1), i++) { const di = cal.dayInfo(c, d); if (di.schoolDay) out.push(`${d.slice(5)}:${di.dayLetter}`); } return out.join(' '); };
+const withFix = (c, d, l) => cal.cleanCalendar({ ...c, anchorDate: undefined, letterFixes: cal.setLetterFix(c, d, l) });
+
+test('letter fixes: the old single anchor becomes a one-fix list and gives the same letters', () => {
+  const old = { anchorDate: '2026-09-01', anchorLetter: 'B', noSchool: { '2026-09-07': 'Labor Day' }, types: {}, weekdayTypes: {}, customTypes: {} };
+  const now = cal.cleanCalendar(old);
+  assert.deepEqual(now.letterFixes, [{ date: '2026-09-01', letter: 'B' }]);
+  assert.deepEqual([now.anchorDate, now.anchorLetter], ['2026-09-01', 'B'], 'older pages still find the first fix');
+  assert.equal(letters(now, '2026-08-20', 40), letters(old, '2026-08-20', 40), 'no day changes, before or after the anchor');
+  assert.deepEqual(cal.cleanCalendar(now).letterFixes, now.letterFixes, 'cleaning again changes nothing');
+  assert.deepEqual(cal.cleanCalendar({}).letterFixes, []);
+  assert.equal(cal.dayInfo(cal.cleanCalendar({}), '2026-09-01').dayLetter, null);
+});
+
+test('letter fixes: two in a row, and one in the middle of the year, never change an earlier day', () => {
+  let c = cal.cleanCalendar({ anchorDate: '2026-09-01', anchorLetter: 'A' }); // Tue Sep 1 = A
+  const before = letters(c, '2026-08-17', 200);
+  assert.match(letters(c, '2026-09-01', 4), /^09-01:A 09-02:B 09-03:C 09-04:D$/);
+  c = withFix(c, '2026-09-03', 'A'); // the letter drifted: Thu is A again
+  c = withFix(c, '2026-09-04', 'D'); // and Fri is D: two fixes on days next to each other
+  assert.equal(letters(c, '2026-09-01', 9), '09-01:A 09-02:B 09-03:A 09-04:D 09-07:A 09-08:B 09-09:C');
+  c = withFix(c, '2027-01-19', 'A'); // semester 2 starts over at A
+  const after = letters(c, '2026-08-17', 200);
+  const upTo = (s, d) => s.split(' ').filter((x) => x.slice(0, 5) < d.slice(5) && x.slice(0, 2) !== '01').join(' ');
+  assert.equal(upTo(after, '2026-09-03'), upTo(before, '2026-09-03'), 'days before the first new fix are as they were');
+  assert.equal(cal.dayInfo(c, '2027-01-18').dayLetter, cal.dayInfo(withFix(c, '2027-01-19', 'C'), '2027-01-18').dayLetter, 'changing a fix leaves the day before it alone');
+  assert.equal(letters(c, '2027-01-19', 4), '01-19:A 01-20:B 01-21:C 01-22:D');
+  assert.deepEqual(c.letterFixes.map((f) => f.date), ['2026-09-01', '2026-09-03', '2026-09-04', '2027-01-19']);
+  // setting the same day again replaces it; removing one goes back to counting from the one before
+  assert.deepEqual(withFix(c, '2026-09-04', 'B').letterFixes.filter((f) => f.date === '2026-09-04'), [{ date: '2026-09-04', letter: 'B' }]);
+  const gone = cal.cleanCalendar({ ...c, letterFixes: cal.removeLetterFix(c, '2026-09-04') });
+  assert.equal(letters(gone, '2026-09-03', 5), '09-03:A 09-04:B 09-07:C');
+});
+
+test('letter fixes: a fix on the day after days off, and one earlier than every other fix', () => {
+  let c = cal.cleanCalendar({ anchorDate: '2026-11-02', anchorLetter: 'A', noSchool: { '2026-11-26': 'Thanksgiving', '2026-11-27': 'Thanksgiving' } });
+  const wed = cal.dayInfo(c, '2026-11-25').dayLetter;
+  c = withFix(c, '2026-11-30', 'A'); // the Monday after the break
+  assert.equal(cal.dayInfo(c, '2026-11-25').dayLetter, wed, 'the day before the break keeps its letter');
+  assert.equal(cal.dayInfo(c, '2026-11-26').dayLetter, null);
+  assert.equal(letters(c, '2026-11-30', 3), '11-30:A 12-01:B 12-02:C');
+  // a fix on a day off counts from the next school day, like the old anchor
+  const off = cal.cleanCalendar({ ...c, letterFixes: [...c.letterFixes.filter((f) => f.date !== '2026-11-30'), { date: '2026-11-26', letter: 'D' }] });
+  assert.equal(cal.dayInfo(off, '2026-11-30').dayLetter, 'D');
+  // earlier than the first fix: the school day before it is pinned, so nothing before changes
+  const was = letters(c, '2026-10-01', 22);
+  const early = withFix(c, '2026-10-20', 'D');
+  assert.equal(letters(early, '2026-10-01', 19), was.split(' ').slice(0, 13).join(' '), 'Oct 1-19 unchanged');
+  assert.equal(cal.dayInfo(early, '2026-10-20').dayLetter, 'D');
+  assert.equal(cal.dayInfo(early, '2026-11-02').dayLetter, 'A', 'the later fix still holds');
+  assert.deepEqual(early.letterFixes.map((f) => f.date), ['2026-10-19', '2026-10-20', '2026-11-02', '2026-11-30']);
+});
+
+test('letter fixes: untrusted input is cleaned (bad rows dropped, one per day, sorted, capped)', () => {
+  const c = cal.cleanCalendar({ letterFixes: [{ date: '2026-09-02', letter: 'B' }, { date: 'nope', letter: 'A' }, { date: '2026-09-01', letter: 'E' }, null, 'x', { date: '2026-09-01', letter: 'A' }, { date: '2026-09-02', letter: 'C' }], anchorDate: '2020-01-01', anchorLetter: 'D' });
+  assert.deepEqual(c.letterFixes, [{ date: '2026-09-01', letter: 'A' }, { date: '2026-09-02', letter: 'C' }], 'the list wins over an old anchor sent with it');
+  const many = cal.cleanCalendar({ letterFixes: Array.from({ length: 300 }, (_, i) => ({ date: cal.addDays('2026-01-01', i), letter: 'A' })) });
+  assert.equal(many.letterFixes.length, cal.MAX_FIXES);
+  assert.equal(many.letterFixes[many.letterFixes.length - 1].date, cal.addDays('2026-01-01', 299), 'the newest are kept');
+});

@@ -14,7 +14,7 @@ async function sharesE2e({ browser, mock, step, shots }) {
   const port = await freePort();
   const base = `http://127.0.0.1:${port}`;
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mhs-shares-'));
-  const config = loadConfig({ PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: base, ADMIN_EMAILS: `owner@${DOMAIN}`, ALLOWED_DOMAINS: DOMAIN, EVENT_POSTING: 'verified' });
+  const config = loadConfig({ SCHOOL_CALENDARS: 'off', PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: base, ADMIN_EMAILS: `owner@${DOMAIN}`, ALLOWED_DOMAINS: DOMAIN, EVENT_POSTING: 'verified' });
   mock.configure(config);
   const app = createApp(config, { log: () => {} });
   await app.listen();
@@ -159,7 +159,7 @@ async function sharesE2e({ browser, mock, step, shots }) {
     await adm.goto(`${base}/auth/google`); await adm.waitForLoadState('networkidle');
     await adm.goto(`${base}/admin.html#people`); await adm.waitForSelector('#semester-card');
     await adm.locator('#semester-card summary').click(); await adm.locator('#testers-card summary').click();
-    await adm.waitForFunction(() => /asked since/.test(document.querySelector('#semester-note').textContent) && /No test accounts/.test(document.querySelector('#testers-note').textContent));
+    await adm.waitForFunction(() => /asked about their classes since/.test(document.querySelector('#semester-note').textContent) && /No test accounts/.test(document.querySelector('#testers-note').textContent));
     if (shots) { await adm.locator('#semester-card').screenshot({ path: path.join(shots, 'admin-semester.png') }); await adm.locator('#testers-card').screenshot({ path: path.join(shots, 'admin-testers.png') }); }
     await adm.setViewportSize({ width: 390, height: 800 });
     assert.equal(await adm.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1), false);
