@@ -567,7 +567,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     route, state, db, log, config, HttpError, bad, isAdmin, isOwner, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter, clientIp, isTeacher: (u) => !!u && u.role === 'teacher',
     // a teacher whose account an admin has approved (new teacher sign-ups wait for that)
     approvedTeacher: (u) => !!u && u.role === 'teacher' && u.teacherApproved !== false,
-    today, cal, bell, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit,
+    today, cal, bell, semesters, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit,
     // notify(userIds, kind, { title, body, url }): push notifications (set up by src/push.js below)
     notify: (...a) => (push ? push.notify(...a) : undefined)
   };

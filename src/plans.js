@@ -21,7 +21,7 @@ const MAX_PER_TEACHER = 1500;
 const KEEP_DAYS = 60; // removed this long after their day
 
 module.exports = function plans(app) {
-  const { route, state, db, HttpError, bad, getUser, cleanText, randomId, limiter, today, cal, bell, isPlainObject, hasOwn, num, checkWords, isTeacher, approvedTeacher, reports } = app;
+  const { route, state, db, HttpError, bad, getUser, cleanText, randomId, limiter, today, cal, bell, semesters, isPlainObject, hasOwn, num, checkWords, isTeacher, approvedTeacher, reports } = app;
   if (!Array.isArray(state.plans)) state.plans = [];
   if (!Array.isArray(state.planTemplates)) state.planTemplates = [];
   if (!Array.isArray(state.planCourses)) state.planCourses = []; // a course: one teacher's sections that share lessons
@@ -101,7 +101,7 @@ module.exports = function plans(app) {
   const view = (p) => {
     const t = getUser(p.by);
     const { meets, period } = meeting(p);
-    return { id: p.id, date: p.date, block: p.block, className: p.name, title: p.title || '', locked: !!p.locked, private: !!p.private, text: p.text || '', objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [], agenda: p.agenda || [], lesson: p.lesson || null, own: !!p.own, teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null, hidden: reports.hidden('plan', p.id) };
+    return { id: p.id, date: p.date, block: p.block, className: p.name, title: p.title || '', locked: !!p.locked, private: !!p.private, text: p.text || '', objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [], agenda: p.agenda || [], lesson: p.lesson || null, own: !!p.own, noLesson: !!p.noLesson, teacher: t ? t.name : 'Former teacher', updated: p.updated, meets, hour: period ? period.hour : null, hidden: reports.hidden('plan', p.id) };
   };
   // Students can report a plan they see (Admin → Review); three reports hide it from students until an
   // admin keeps or removes it. The teacher who wrote it still sees it, marked hidden.
@@ -185,7 +185,7 @@ module.exports = function plans(app) {
     const counts = lastNameCounts();
     return state.plans.filter((p) => p.date >= from && p.date <= to && visible(user, p, counts))
       .sort((a, b) => a.date.localeCompare(b.date) || PLAN_BLOCKS.indexOf(a.block) - PLAN_BLOCKS.indexOf(b.block)).map(view)
-      .map((v) => { if (isTeacher(user)) return v; const { lesson, own, updated, locked, private: _p, ...rest } = v; return rest; }); // lesson numbers, flags and edit times are for the teacher
+      .map((v) => { if (isTeacher(user)) return v; const { lesson, own, noLesson, updated, locked, private: _p, ...rest } = v; return rest; }); // lesson numbers, flags and edit times are for the teacher
   });
   // A teacher's page for their students (teacher.html?t=<id>, the link a teacher posts in Google
   // Classroom): signed-in people only, and a student gets the plans only for the classes where they
@@ -345,7 +345,7 @@ module.exports = function plans(app) {
     const trashWas = new Set(state.planTrash.map((p) => p.id));
     const offWas = state.planDaysOff.filter((x) => x.by === user.id).map((x) => ({ ...x }));
     let out;
-    try { out = fn(); } catch (e) { restore(user, snap); state.planTrash = state.planTrash.filter((p) => p.by !== user.id || trashWas.has(p.id)); state.planDaysOff = [...state.planDaysOff.filter((x) => x.by !== user.id), ...offWas]; throw e; }
+    try { out = fn(); autoNumber(user); } catch (e) { restore(user, snap); state.planTrash = state.planTrash.filter((p) => p.by !== user.id || trashWas.has(p.id)); state.planDaysOff = [...state.planDaysOff.filter((x) => x.by !== user.id), ...offWas]; throw e; }
     const after = snapshot(user);
     const step = {
       id: randomId(), by: user.id, at: Date.now(), label: label || 'Plans changed', key: mergeKey || null,
@@ -396,6 +396,7 @@ module.exports = function plans(app) {
     const tr = new Set(u.trash); // what it had deleted is back, so not "deleted"
     state.planTrash = state.planTrash.filter((p) => !(p.by === user.id && tr.has(p.id)));
     if (u.daysOff) state.planDaysOff = [...state.planDaysOff.filter((x) => x.by !== user.id), ...u.daysOff];
+    autoNumber(user);
     return u;
   }
   let trashing = false; // set while a request's deletions should go to Recently deleted
@@ -482,6 +483,36 @@ module.exports = function plans(app) {
     const ns = new Set([...state.planLessons.filter((l) => l.course === course.id).map((l) => l.n), ...state.plans.filter((p) => p.by === user.id && p.lesson && course.blocks.includes(p.block)).map((p) => p.lesson)]);
     for (const n of ns) refreshLesson(user, course, n);
   };
+  // ---- automatic lesson numbers: a class that is not linked into a course counts its own. Its plans
+  // are Lesson 1, 2, 3… in date order within a term (semester 1, semester 2, after the year ends: the
+  // admin's semester dates), not counting a "no new lesson" note, a plan marked "Not a lesson"
+  // (`noLesson`), or a plan on a day the class doesn't meet. The number is worked out again after
+  // every change (so a bump, a move, an insert or a delete renumbers what follows), and kept on the
+  // plan as `lesson` like a course's. Plans are removed two months after their day; state.planCounts
+  // remembers the highest number removed per class and term, so the ones left keep their numbers.
+  if (!isPlainObject(state.planCounts)) state.planCounts = {};
+  function termOf(date) {
+    const sem = semesters ? semesters() : {};
+    if (sem.semester2End && date > sem.semester2End) return `>${sem.semester2End}`;
+    if (sem.semester2 && date >= sem.semester2) return sem.semester2;
+    return '';
+  }
+  const isLesson = (p) => !p.noLesson && !isSkipNote(p) && meeting(p).meets;
+  function autoNumber(user) {
+    for (const block of PLAN_BLOCKS) {
+      if (!hasOwn(user.classes, block) || courseOf(user.id, block)) continue;
+      const seen = new Map(); // term -> lessons so far
+      const gone = state.planCounts[`${user.id}|${block}`];
+      for (const p of state.plans.filter((x) => x.by === user.id && x.block === block).sort((a, b) => a.date.localeCompare(b.date))) {
+        delete p.own;
+        if (!isLesson(p)) { delete p.lesson; continue; }
+        const term = termOf(p.date);
+        const n = (seen.has(term) ? seen.get(term) : (gone && gone.term === term ? gone.n : 0)) + 1;
+        seen.set(term, n);
+        p.lesson = Math.min(n, 9999);
+      }
+    }
+  }
   // { lesson, own, useMine } from a request: undefined when it didn't say
   function lessonInput(body) {
     const out = {};
@@ -490,6 +521,7 @@ module.exports = function plans(app) {
       out.lesson = body.lesson;
     }
     if (body.own !== undefined) out.own = body.own === true;
+    if (body.noLesson !== undefined) out.noLesson = body.noLesson === true;
     if (body.useMine === true) out.useMine = true;
     return out;
   }
@@ -498,9 +530,11 @@ module.exports = function plans(app) {
   function applyWithLesson(user, block, date, f, x) {
     const course = courseOf(user.id, block);
     const cur = findPlan(user.id, block, date);
-    if (!course) {
-      if (x.lesson || x.own) throw bad('Link this class with its other sections first (Lessons)');
-      return applyPlan(user, block, date, f);
+    if (!course) { // numbered automatically (autoNumber); only "Not a lesson" is the teacher's to say
+      if (x.own) throw bad('Link this class with its other sections first (Lessons)');
+      const r = applyPlan(user, block, date, f);
+      if (r.plan && x.noLesson !== undefined) { if (x.noLesson) r.plan.noLesson = true; else delete r.plan.noLesson; }
+      return r;
     }
     const had = cur && cur.lesson ? cur.lesson : null;
     let n = x.lesson === undefined ? had : x.lesson;
@@ -512,7 +546,7 @@ module.exports = function plans(app) {
     }
     if (n === null) { // not a lesson (any more)
       const r = applyPlan(user, block, date, f);
-      if (r.plan) { delete r.plan.lesson; delete r.plan.own; }
+      if (r.plan) { delete r.plan.lesson; delete r.plan.own; delete r.plan.noLesson; }
       return r;
     }
     // a private plan is this section's own: it never becomes the lesson the other sections show
@@ -563,6 +597,8 @@ module.exports = function plans(app) {
     const c = edit || { id: randomId(), by: user.id };
     atomic(user, () => {
       if (edit) for (const p of state.plans) if (p.by === user.id && p.lesson && edit.blocks.includes(p.block) && !blocks.includes(p.block)) { delete p.lesson; delete p.own; } // left the course: keeps its content
+      const joined = blocks.filter((b) => !edit || !edit.blocks.includes(b)); // their automatic numbers go: the course counts from here
+      for (const p of state.plans) if (p.by === user.id && joined.includes(p.block)) { delete p.lesson; delete p.own; delete p.noLesson; }
       Object.assign(c, { name, blocks, start });
       if (!edit) state.planCourses.push(c);
       fillCourse(user, c);
@@ -664,12 +700,20 @@ module.exports = function plans(app) {
   route('POST', '/api/plans/lessons/skip', { auth: 'user' }, ({ user, body }) => {
     teacherOnly(user);
     const block = typeof body.block === 'string' && hasOwn(user.classes, body.block) ? body.block : null;
-    const course = block && courseOf(user.id, block);
-    if (!course) throw bad('Pick a class that is in a course');
+    if (!block || !PLAN_BLOCKS.includes(block)) throw bad('Pick one of your classes');
+    const course = courseOf(user.id, block);
     if (typeof body.date !== 'string' || !okDate(body.date, today())) throw bad('Pick a day within the next year');
-    const later = atomic(user, () => skipLesson(user, course, block, body.date), `${user.classes[block].name}: no new lesson on ${niceDay(body.date)}`);
+    const date = body.date;
+    // a class on its own: that day's plan and the later ones move one class day on, and the day gets the note
+    const moved = atomic(user, () => {
+      if (course) return skipLesson(user, course, block, date).length;
+      if (!meetsOn(user, block, date)) throw bad(`${user.classes[block].name} does not meet on that day`);
+      const n = bumpForward(user, block, date);
+      if (!findPlan(user.id, block, date)) applyPlan(user, block, date, { text: SKIP_NOTE });
+      return n;
+    }, `${user.classes[block].name}: no new lesson on ${niceDay(date)}`);
     db.save();
-    return { moved: later.length };
+    return { moved };
   });
 
   // ---- bumping: a lost day (a snow day, an assembly) pushes that day's plans to the class's next
@@ -993,7 +1037,7 @@ module.exports = function plans(app) {
     }); },
     userData: (user) => ({ planTemplates: state.planTemplates.filter((t) => t.by === user.id).map(tplView), lessonPlans: state.plans.filter((p) => p.by === user.id).map((p) => ({ date: p.date, class: p.name, title: p.title || '', text: p.text, objective: p.objective || '', homework: p.homework || '', assess: p.assess || '', links: p.links || [], agenda: p.agenda || [] })) }),
     status: () => ({ plans: state.plans.length }),
-    exportData: () => ({ plans: state.plans, planTemplates: state.planTemplates, planCourses: state.planCourses, planLessons: state.planLessons }),
+    exportData: () => ({ plans: state.plans, planTemplates: state.planTemplates, planCourses: state.planCourses, planLessons: state.planLessons, planCounts: state.planCounts }),
     importData(data, users) {
       // a restored plan keeps its parts; a link that isn't an acceptable https address is dropped
       const importFields = (p) => ({ title: cleanText(p.title, 100), text: cleanPlanText(p.text), objective: cleanText(p.objective, 200), homework: cleanText(p.homework, 300), assess: ASSESS.includes(p.assess) ? p.assess : '', links: cleanLinks(p.links), agenda: cleanSteps(p.agenda) });
@@ -1007,7 +1051,7 @@ module.exports = function plans(app) {
         const f = importFields(p), name = cleanText(p.name, 60), slot = `${p.by}|${p.block}|${p.date}`;
         if (isEmpty(f) || !name || slots.has(slot) || (per.get(p.by) || 0) >= MAX_PER_TEACHER) continue;
         ids.add(p.id); slots.add(slot); per.set(p.by, (per.get(p.by) || 0) + 1);
-        out.push({ id: p.id, by: p.by, block: p.block, name, date: p.date, ...f, ...lessonOf(p), ...(p.locked === true ? { locked: true } : {}), ...(p.private === true ? { private: true } : {}), updated: num(p.updated) });
+        out.push({ id: p.id, by: p.by, block: p.block, name, date: p.date, ...f, ...lessonOf(p), ...(p.locked === true ? { locked: true } : {}), ...(p.private === true ? { private: true } : {}), ...(p.noLesson === true ? { noLesson: true } : {}), updated: num(p.updated) });
       }
       state.plans = out;
       const tpls = [], tids = new Set(), tper = new Map();
@@ -1048,6 +1092,12 @@ module.exports = function plans(app) {
         } catch { /* left out */ }
       }
       state.planLessons = cards;
+      const kept = {};
+      for (const [k, v] of Object.entries(isPlainObject(data.planCounts) ? data.planCounts : {}).slice(0, MAX_PLANS)) {
+        const [uid, block] = k.split('|');
+        if (hasOwn(users, uid) && PLAN_BLOCKS.includes(block) && isPlainObject(v) && typeof v.term === 'string' && v.term.length <= 11 && Number.isInteger(v.n) && v.n >= 1 && v.n <= 9999) kept[`${uid}|${block}`] = { term: v.term, n: v.n };
+      }
+      state.planCounts = kept;
       return {};
     },
     // what a stranger with a share link may read: this teacher's plans on days the class meets, never the
@@ -1058,13 +1108,19 @@ module.exports = function plans(app) {
       .map((p) => ({ id: p.id, date: p.date, block: p.block, name: p.name, ...partsOf(p) })),
     maintain() {
       const cutoff = cal.addDays(today(), -KEEP_DAYS);
+      // an automatically numbered plan that goes leaves its number behind, so the later ones keep theirs
+      for (const p of state.plans) {
+        if (p.date >= cutoff || !p.lesson || courseOf(p.by, p.block)) continue;
+        const k = `${p.by}|${p.block}`, term = termOf(p.date), was = state.planCounts[k];
+        if (!was || was.term !== term || was.n < p.lesson) state.planCounts[k] = { term, n: p.lesson };
+      }
       state.plans = state.plans.filter((p) => p.date >= cutoff);
       pruneTrash();
       const old = Date.now() - UNDO_DAYS * 86400e3;
       state.planUndo = state.planUndo.filter((u) => u.at >= old);
       state.planDaysOff = state.planDaysOff.filter((x) => x.date >= cutoff);
     },
-    forgetUser(id) { state.planUndo = state.planUndo.filter((u) => u.by !== id); state.planDaysOff = state.planDaysOff.filter((x) => x.by !== id); state.planTrash = state.planTrash.filter((p) => p.by !== id); state.plans = state.plans.filter((p) => p.by !== id); state.planTemplates = state.planTemplates.filter((t) => t.by !== id);
+    forgetUser(id) { for (const k of Object.keys(state.planCounts)) if (k.startsWith(`${id}|`)) delete state.planCounts[k]; state.planUndo = state.planUndo.filter((u) => u.by !== id); state.planDaysOff = state.planDaysOff.filter((x) => x.by !== id); state.planTrash = state.planTrash.filter((p) => p.by !== id); state.plans = state.plans.filter((p) => p.by !== id); state.planTemplates = state.planTemplates.filter((t) => t.by !== id);
       const mine = new Set(state.planCourses.filter((c) => c.by === id).map((c) => c.id));
       state.planCourses = state.planCourses.filter((c) => c.by !== id); state.planLessons = state.planLessons.filter((l) => !mine.has(l.course)); }
   };
