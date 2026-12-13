@@ -29,6 +29,7 @@ function emptyState() {
     planCourses: [], planLessons: [], // linked sections and their shared lessons: src/plans.js
     planTrash: [], planUndo: [], // recently deleted plans, and each teacher's undo history: src/plans.js
     planDaysOff: [],   // a teacher's own days off (sub day, field trip): src/plans.js
+    planCounts: {},    // lesson numbers of plans already removed, per class: src/plans.js
     shares: [],        // public read-only links: src/shares.js
     todos: [],         // each student's own to-do list: src/todos.js
     school: { graduation: null, graduated: null }, // graduation day (src/app.js: graduate())
@@ -54,7 +55,7 @@ function openDb(dataDir, log = () => {}) {
     }
     if (!isObj(parsed)) throw new Error(`${file} has an unexpected format.`);
     if (parsed.version === VERSION) {
-      for (const k of ['users', 'sessions', 'calendar', 'vapid', 'sentReminders', 'school']) if (isObj(parsed[k])) state[k] = parsed[k];
+      for (const k of ['users', 'sessions', 'calendar', 'vapid', 'sentReminders', 'school', 'planCounts']) if (isObj(parsed[k])) state[k] = parsed[k];
       for (const k of ['events', 'links', 'groups', 'tools', 'toolSuggestions', 'announcements', 'countdowns', 'blockedWords', 'studySessions', 'feedback', 'reports', 'classEvents', 'plans', 'planTemplates', 'planCourses', 'planLessons', 'planTrash', 'planUndo', 'planDaysOff', 'shares', 'todos']) {
         if (Array.isArray(parsed[k])) state[k] = parsed[k];
       }
