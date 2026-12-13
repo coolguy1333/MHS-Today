@@ -233,16 +233,28 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // still right, for SEMESTER_ASK_DAYS. The day is the one an admin set (state.school.semester2), or
   // else the first school day after the last day off the calendar names as the end of semester 1.
   const SEMESTER_ASK_DAYS = 45;
+  const termDate = (key) => { const v = isPlainObject(state.school) ? state.school[key] : null; return typeof v === 'string' && cal.parseDate(v) !== null ? v : null; };
   function semester2Day() {
-    const set = isPlainObject(state.school) ? state.school.semester2 : null;
-    if (typeof set === 'string' && cal.parseDate(set) !== null) return set;
+    const set = termDate('semester2');
+    if (set) return set;
+    const end1 = termDate('semester1End'); // the admin's last day of semester 1 comes before the calendar guess
+    if (end1) return cal.nextSchoolDay(state.calendar, end1, 1);
     const ends = Object.entries((state.calendar && state.calendar.noSchool) || {}).filter(([, label]) => /\bsem(ester)?\.?\s*(1|one)\b/i.test(String(label))).map(([d]) => d).sort();
     return ends.length ? cal.nextSchoolDay(state.calendar, ends[ends.length - 1], 1) : null;
+  }
+  // The semester dates everything else uses: what an admin set, else worked out (null: not known).
+  //   semester1End: last day of semester 1 (else the school day before semester 2 starts)
+  //   semester2: first day of semester 2;  semester2End: last day of the school year (admin only)
+  function semesters() {
+    const semester2 = semester2Day();
+    const semester1End = termDate('semester1End') || (semester2 ? cal.nextSchoolDay(state.calendar, semester2, -1) : null);
+    return { semester1End, semester2, semester2End: termDate('semester2End') };
   }
   // the day to ask this person about (null: nothing to ask)
   function semesterPrompt(u) {
     const day = semester2Day(), t = today();
-    if (!day || t < day || t > cal.addDays(day, SEMESTER_ASK_DAYS) || u.classesSemester === day) return null;
+    const yearEnd = termDate('semester2End');
+    if (!day || t < day || t > cal.addDays(day, SEMESTER_ASK_DAYS) || (yearEnd && t > yearEnd) || u.classesSemester === day) return null;
     if (!Object.keys(u.classes || {}).length || u.created >= cal.parseDate(day)) return null; // nothing to update, or they joined this semester
     return day;
   }
@@ -678,7 +690,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return { ok: true };
   });
 
-  route('GET', '/api/calendar', { auth: 'none' }, () => ({ tz: config.tz, serverTime: Date.now(), calendar: state.calendar }));
+  route('GET', '/api/calendar', { auth: 'none' }, () => ({ tz: config.tz, serverTime: Date.now(), calendar: state.calendar, semesters: semesters() }));
 
   // Lunch menu for a day (default today). The server fetches it so pages never talk to other sites.
   route('GET', '/api/lunch', { auth: 'none' }, async ({ url }) => {
@@ -860,7 +872,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     ...Object.assign({}, ...features.map((f) => f.status())),
     lastSnapshot: db.lastSnapshot(),
     graduation: isPlainObject(state.school) ? state.school.graduation : null,
-    semester2: isPlainObject(state.school) ? state.school.semester2 || null : null, semester2Day: semester2Day(),
+    semester2: termDate('semester2'), semester2Day: semester2Day(),
+    semester1End: termDate('semester1End'), semester2End: termDate('semester2End'), semesters: semesters(),
     seniors: Object.values(state.users).filter((u) => u.grade === 12 && !u.archived && !isAdmin(u)).length,
     archived: Object.values(state.users).filter((u) => u.archived).length,
     teachersPending: Object.values(state.users).filter((u) => u.role === 'teacher' && u.teacherApproved === false && !u.archived).length,
@@ -1327,13 +1340,20 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   }
   route('PUT', '/api/admin/school', { auth: 'admin' }, ({ body }) => {
     const next = { ...(isPlainObject(state.school) ? state.school : {}) };
-    for (const key of ['graduation', 'semester2']) { // (each only when sent)
+    // how far back each date may be (a year's dates are still editable near its end)
+    const BACK = { graduation: 7, semester2: 200, semester1End: 370, semester2End: 30 };
+    for (const key of Object.keys(BACK)) { // (each only when sent)
       if (body[key] === undefined) continue;
       const day = body[key];
       if (day !== null && (typeof day !== 'string' || cal.parseDate(day) === null)) throw bad('Pick a valid date');
-      if (day && (day < cal.addDays(today(), key === 'semester2' ? -200 : -7) || day > cal.addDays(today(), 400))) throw bad('Pick a date in the next year');
+      if (day && (day < cal.addDays(today(), -BACK[key]) || day > cal.addDays(today(), 400))) throw bad('Pick a date in the next year');
       next[key] = day;
     }
+    // the semester dates have to be in order
+    const inOrder = (a, b, msg) => { if (next[a] && next[b] && next[a] >= next[b]) throw bad(msg); };
+    inOrder('semester1End', 'semester2', 'Semester 2 has to start after the last day of semester 1');
+    inOrder('semester2', 'semester2End', 'The last day of semester 2 has to be after its first day');
+    inOrder('semester1End', 'semester2End', 'The last day of semester 2 has to be after the last day of semester 1');
     state.school = next;
     db.save();
     return state.school;

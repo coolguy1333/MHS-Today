@@ -122,6 +122,11 @@
         : item('warn', 'The day letter has not been set. Set it on the Calendar tab.'),
       status.secureCookies ? item('ok', 'Cookies are HTTPS-only.') : item('warn', 'PUBLIC_URL is not https, so cookies are not marked Secure. Use https in production.'),
       status.lastSnapshot ? item('ok', `Latest automatic snapshot: ${status.lastSnapshot.replace(/^db-|\.json$/g, '')}.`) : item('warn', 'No automatic snapshot yet.'),
+      (() => {
+        const sem = status.semesters || {}, day = (d) => (d ? fmtShortDay(d) : 'not set');
+        const text = `Semesters: semester 1 ends ${day(sem.semester1End)}, semester 2 starts ${day(sem.semester2)}, the year ends ${day(sem.semester2End)}.`;
+        return item(sem.semester2 && sem.semester2End ? 'ok' : 'info', text, ' ', h('a', { href: '#people' }, 'Change'));
+      })(),
       item('info', `Event posting: ${POSTING_NAMES[status.eventPosting]}. School time zone: ${status.tz}.`)
     ];
     // problems only when something is wrong; everything is under "Site settings"
@@ -822,16 +827,26 @@
     $('grad-note').textContent = status.graduation
       ? `${status.graduation <= today() ? 'Graduation was' : 'Graduation is'} ${fmtLongDay(status.graduation)}. ${status.seniors} senior${status.seniors === 1 ? '' : 's'} (12th grade) ${status.graduation <= today() ? 'left' : 'will be archived'}${status.archived ? `; ${status.archived} archived account${status.archived === 1 ? '' : 's'}` : ''}.`
       : `No graduation day set. ${status.seniors} senior${status.seniors === 1 ? '' : 's'} (12th grade).`;
+    // the end of the year is the usual graduation day: offer it, and warn when graduation comes much later
+    const end = status.semester2End;
+    if (end && !status.graduation && end >= today()) $('grad-note').textContent += ` The school year ends ${fmtLongDay(end)}: pick a graduation day near it.`;
+    if (end && status.graduation && status.graduation > MHSCalendar.addDays(end, 30)) $('grad-note').textContent += ` That is more than a month after the school year ends (${fmtLongDay(end)}).`;
   }
   function renderSemester() {
+    $('semester1-end').value = status.semester1End || '';
     $('semester-date').value = status.semester2 || '';
-    $('semester-note').textContent = status.semester2Day
-      ? `People ${status.semester2Day <= today() ? 'have been asked since' : 'will be asked from'} ${fmtLongDay(status.semester2Day)}${status.semester2 ? '' : ' (worked out from the calendar)'}.`
-      : 'No date yet: nobody is asked. Set one here, or name a day off "End of SEM 1" on the calendar.';
+    $('semester2-end').value = status.semester2End || '';
+    const sem = status.semesters || {};
+    const parts = [];
+    if (sem.semester1End) parts.push(`Semester 1 ends ${fmtLongDay(sem.semester1End)}${status.semester1End ? '' : ' (worked out)'}.`);
+    if (status.semester2Day) parts.push(`People ${status.semester2Day <= today() ? 'have been asked about their classes since' : 'will be asked about their classes from'} ${fmtLongDay(status.semester2Day)}${status.semester2 ? '' : ' (worked out)'}.`);
+    if (sem.semester2End) parts.push(`The school year ends ${fmtLongDay(sem.semester2End)}.`);
+    $('semester-note').textContent = parts.length ? parts.join(' ')
+      : 'No dates yet: nobody is asked about their classes. Set them here, or name a day off "End of SEM 1" on the calendar.';
   }
-  const saveSemester = (semester2) => async () => { await api('PUT', '/api/admin/school', { semester2 }); await reloadStatus(); renderSemester(); toast('Saved'); };
-  $('semester-form').addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, saveSemester($('semester-date').value || null)); });
-  $('semester-clear').addEventListener('click', (e) => busy(e.currentTarget, saveSemester(null)));
+  const saveSemester = (dates) => async () => { await api('PUT', '/api/admin/school', dates); await reloadStatus(); renderSemester(); renderGraduation(); renderSetup(); toast('Saved'); };
+  $('semester-form').addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, saveSemester({ semester1End: $('semester1-end').value || null, semester2: $('semester-date').value || null, semester2End: $('semester2-end').value || null })); });
+  $('semester-clear').addEventListener('click', (e) => busy(e.currentTarget, saveSemester({ semester1End: null, semester2: null, semester2End: null })));
   const saveGraduation = (graduation) => async () => { await api('PUT', '/api/admin/school', { graduation }); await reloadStatus(); renderGraduation(); toast('Saved'); };
   $('grad-form').addEventListener('submit', (e) => { e.preventDefault(); busy(e.submitter, saveGraduation($('grad-date').value || null)); });
   $('grad-clear').addEventListener('click', (e) => busy(e.currentTarget, saveGraduation(null)));
