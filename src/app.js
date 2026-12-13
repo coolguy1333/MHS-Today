@@ -438,6 +438,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
 
   // ---------- backup / restore ----------
+  const SCHOOL_DATES = ['graduation', 'graduated', 'semester1End', 'semester2', 'semester2End'];
+  const SCHOOL_KEYS = [...SCHOOL_DATES, 'publicSharing'];
   function exportData() {
     return {
       // 'mhs-hub' is the file format's id from before the rename: kept so old backups still restore
@@ -448,8 +450,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         givenName: u.givenName, familyName: u.familyName, searchable: u.searchable, shareLevels: u.shareLevels, shareDefault: u.shareDefault, suggest: u.suggest,
         grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, adminGranted: u.adminGranted,
         pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, hiddenSuggestions: u.hiddenSuggestions,
-        calendarToken: u.calendarToken, agreed: u.agreed, photo: u.photo, archived: u.archived, role: u.role, teacherApproved: u.teacherApproved
+        calendarToken: u.calendarToken, agreed: u.agreed, photo: u.photo, archived: u.archived, role: u.role, teacherApproved: u.teacherApproved,
+        classesSemester: u.classesSemester, schoolCalsOff: u.schoolCalsOff
       })),
+      // the school's own settings (not the owner's test accounts)
+      school: Object.fromEntries(SCHOOL_KEYS.filter((k) => isPlainObject(state.school) && state.school[k] != null).map((k) => [k, state.school[k]])),
       events: state.events,
       calendar: state.calendar,
       links: state.links,
@@ -494,6 +499,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       if (typeof u.calendarToken === 'string' && /^[0-9a-f]{48}$/.test(u.calendarToken)) users[u.id].calendarToken = u.calendarToken;
       if (isPlainObject(u.agreed) && typeof u.agreed.version === 'string' && u.agreed.version.length <= 20) users[u.id].agreed = { version: u.agreed.version, at: num(u.agreed.at) };
       if (isPlainObject(u.archived)) users[u.id].archived = { at: num(u.archived.at), deleteAfter: num(u.archived.deleteAfter) };
+      if (typeof u.classesSemester === 'string' && cal.parseDate(u.classesSemester) !== null) users[u.id].classesSemester = u.classesSemester;
+      if (Array.isArray(u.schoolCalsOff)) users[u.id].schoolCalsOff = u.schoolCalsOff.filter((x) => typeof x === 'string' && /^[a-z0-9]{1,16}$/.test(x)).slice(0, 8);
       users[u.id].rawHidden = Array.isArray(u.hiddenSuggestions) ? u.hiddenSuggestions : [];
       users[u.id].rawLevels = isPlainObject(u.shareLevels) ? u.shareLevels : {};
     }
@@ -534,6 +541,14 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     state.users = users;
     const counts = Object.assign({ events: 0, droppedEvents: 0 }, ...features.map((f) => f.importData(data, users) || {}));
     state.calendar = cal.cleanCalendar(data.calendar, today());
+    if (isPlainObject(data.school)) { // (a backup from before these were kept: the settings here stay)
+      const next = { ...(isPlainObject(state.school) ? state.school : {}) };
+      for (const k of SCHOOL_DATES) { if (typeof data.school[k] === 'string' && cal.parseDate(data.school[k]) !== null) next[k] = data.school[k]; else delete next[k]; }
+      if (['on', 'off', 'teachers'].includes(data.school.publicSharing)) next.publicSharing = data.school.publicSharing; else delete next.publicSharing;
+      if (next.graduation === undefined) next.graduation = null;
+      if (next.graduated === undefined) next.graduated = null;
+      state.school = next;
+    }
     if (Array.isArray(data.links)) state.links = data.links.map(cleanLink).filter(Boolean).slice(0, MAX_LINKS);
     for (const [h, s] of Object.entries(state.sessions)) if (!hasOwn(users, s.userId)) delete state.sessions[h];
     db.save();
@@ -589,7 +604,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   feedbackFeature = require('./feedback')(shared);
   photosFeature = require('./photos')(shared);
   const plansFeature = require('./plans')(shared), groupsFeature = require('./groups')(shared);
-  features.push(reports, require('./study')(shared), require('./classevents')(shared), plansFeature, require('./todos')(shared), tasks, groupsFeature, require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, calendarFeed, require('./integrations')(shared));
+  const schoolCals = require('./schoolcals')(shared);
+  features.push(reports, require('./study')(shared), require('./classevents')(shared), plansFeature, require('./todos')(shared), tasks, groupsFeature, require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, schoolCals, calendarFeed, require('./integrations')(shared));
   push = require('./push')(shared);
   features.push(push);
   features.push(require('./shares')(shared, { plans: plansFeature, groups: groupsFeature, calendarFeed }));
@@ -1408,6 +1424,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         timer.unref();
         reminderTimer = setInterval(() => { runReminders(); saveSeen(); }, 5 * 60e3);
         reminderTimer.unref();
+        schoolCals.start();
         resolve(server.address().port);
       });
     });
@@ -1416,6 +1433,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return new Promise((resolve) => {
       if (timer) clearInterval(timer);
       if (reminderTimer) clearInterval(reminderTimer);
+      schoolCals.stop();
       const force = setTimeout(() => server.closeAllConnections(), 3000);
       force.unref();
       server.close(() => { // also fires if it was never listening

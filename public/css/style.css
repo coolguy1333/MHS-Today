@@ -827,7 +827,7 @@ body:not(.teacher) .teacher-only { display: none !important; }
 .cal-filter.on { color: var(--text); border-color: var(--text); }
 .cal-filter:not(.on) .cal-dot { opacity: 0.3; }
 .cal-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--k); }
-.kind-event { --k: #2f6fbf; } .kind-group { --k: #16a34a; } .kind-classwork { --k: #e0731d; } .kind-study { --k: #9b5de5; } .kind-plan { --k: #0e9aa7; } .kind-todo { --k: #d6336c; } .kind-off { --k: #8a8f98; }
+.kind-event { --k: #2f6fbf; } .kind-group { --k: #16a34a; } .kind-classwork { --k: #e0731d; } .kind-study { --k: #9b5de5; } .kind-plan { --k: #0e9aa7; } .kind-todo { --k: #d6336c; } .kind-off { --k: #8a8f98; } .kind-cal { --k: #b45309; }
 .cal-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, 0.7fr)); gap: 4px; }
 .cal-head { text-align: center; font-size: 0.75rem; font-weight: 700; color: var(--muted); text-transform: uppercase; padding: 2px 0; }
 .cal-cell { display: flex; flex-direction: column; align-items: stretch; gap: 3px; min-height: 96px; padding: 5px; text-align: left; font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--border); border-radius: 8px; cursor: pointer; overflow: hidden; }
@@ -1264,3 +1264,6 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 .plan-io-table th, .plan-io-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .plan-io-table tr.io-skip td, .plan-io-table tr.io-same td { color: var(--muted); }
 @media (max-width: 640px) { .plan-io-map, .plan-io-start { grid-template-columns: minmax(0, 1fr); } }
+/* a school calendar's event says which calendar it is from (MHS, PAC…) */
+.cal-src { font-weight: 700; }
+.school-cal-id { overflow-wrap: anywhere; }

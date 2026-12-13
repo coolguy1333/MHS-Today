@@ -994,4 +994,4 @@ const step = (m) => console.log('•', m);
   console.log(`Screenshots: ${SHOTS}`);
   console.log(real.length ? '\nPROBLEMS:\n' + real.join('\n') : '\nNo console errors, page errors or CSP violations.');
   if (real.length) process.exitCode = 1;
-})().catch((e) => { console.error('\nE2E FAILED:', e.message.split('\n').slice(0, 12).join('\n')); process.exit(1); });
+})().catch((e) => { console.error('\nE2E FAILED:', e.message.split('\n').slice(0, 12).join('\n')); console.error(String(e.stack || '').split('\n').filter((l) => /\/test\//.test(l)).slice(0, 4).join('\n')); process.exit(1); });

@@ -200,6 +200,7 @@
   }
   // (leaving the Week or Month for one day: today when it is in what was shown, else the day it was on)
   const shownHasToday = () => S.days.includes(today());
+  const linked = (b) => S.courses.some((c) => c.blocks.includes(b)); // in a course: its lessons are shared with the other sections
   const flushAll = () => Promise.all([...S.boxes.values()].map((x) => x.flush && x.flush()));
 
   // A plan for one class on one day. The big box is what the class is doing; "Goal, homework, quiz,
@@ -396,7 +397,7 @@
         await save(); await flushAll();
         if (S.plans[key(to, b)] && !confirm(`${S.classes[b].name} already has a plan on ${fmtLongDay(to)}. Replace it?`)) return;
         const plan = read();
-        if (plan.lesson) { await savePlan(to, b, plan); await savePlan(d, b, blank()); } // a lesson keeps its number
+        if (plan.lesson && linked(b)) { await savePlan(to, b, plan); await savePlan(d, b, blank()); } // a course's lesson keeps its number
         else await savePlans([{ date: to, block: b, plan }, { date: d, block: b, plan: blank() }]);
         toast(`Moved to ${fmtShortDay(to)}`);
         if (opts.onChanged) opts.onChanged(); else render();
@@ -603,7 +604,7 @@
       h('span', { class: 'plan-actions' },
         next ? h('button', {
           class: 'linklike small', type: 'button', title: `Move it to ${fmtLongDay(next)}`,
-          onclick: (e) => busy(e.currentTarget, async () => { if (plan.lesson) { await savePlan(d, b, blank()); await savePlan(next, b, plan); } else await savePlans([{ date: next, block: b, plan }, { date: d, block: b, plan: blank() }]); toast(`Moved to ${fmtShortDay(next)}`); render(); })
+          onclick: (e) => busy(e.currentTarget, async () => { if (plan.lesson && linked(b)) { await savePlan(d, b, blank()); await savePlan(next, b, plan); } else await savePlans([{ date: next, block: b, plan }, { date: d, block: b, plan: blank() }]); toast(`Moved to ${fmtShortDay(next)}`); render(); })
         }, `Move to next class (${fmtShortDay(next)})`) : null,
         h('button', {
           class: 'linklike small', type: 'button',
@@ -650,7 +651,7 @@
       will.forEach((d, i) => {
         const plan = was[i] && S.plans[key(was[i], b)];
         // lessons of linked classes follow the course by themselves, and "no new lesson" notes are not for copying
-        if (plan && !plan.lesson && plan.text !== SKIP_NOTE && !S.plans[key(d, b)]) out.push({ date: d, block: b, plan: plain(plan) });
+        if (plan && !(plan.lesson && linked(b)) && plan.text !== SKIP_NOTE && !S.plans[key(d, b)]) out.push({ date: d, block: b, plan: plain(plan) });
       });
     }
     return out;

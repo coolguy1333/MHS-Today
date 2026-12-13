@@ -29,6 +29,7 @@ async function startApp({ mock, env = {}, tweak, fetchFn } = {}) {
       PORT: String(port), HOST: '127.0.0.1', DATA_DIR: dataDir, PUBLIC_URL: `http://127.0.0.1:${port}`, TRUST_PROXY: 'true',
       ADMIN_EMAILS: 'admin@school.test', GOOGLE_CLIENT_ID: 'test-client', GOOGLE_CLIENT_SECRET: 'test-secret',
       EVENT_POSTING: 'everyone', // most tests post as plain students; the verified default has its own test
+      SCHOOL_CALENDARS: 'off', // nothing is fetched from Google unless a test turns it on (with its own fetch)
       ...env
     });
     if (mock) mock.configure(config);

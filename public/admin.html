@@ -123,6 +123,22 @@
           <h3>Usual schedule by weekday</h3>
           <div class="weekday-grid" id="weekday-types"></div>
         </div>
+        <details class="card" id="school-cals-card">
+          <summary>School calendars (MHS, PAC, district)</summary>
+          <p class="small muted">Public Google Calendars whose events show on everyone's Calendar and Today pages and in their calendar links, each under its label. The server reads them every three hours. A calendar's ID is in Google Calendar under Settings → Integrate calendar (it looks like an email address); the calendar has to be public. Days off and early release days already on the calendar above are not shown twice.</p>
+          <div id="school-cals-list"></div>
+          <form id="school-cal-form" class="row">
+            <label><span>Label</span><input type="text" id="school-cal-label" maxlength="12" placeholder="PAC" required /></label>
+            <label><span>Name</span><input type="text" id="school-cal-name" maxlength="60" placeholder="PAC Performance Calendar" /></label>
+            <label><span>Google Calendar ID</span><input type="text" id="school-cal-id" maxlength="200" placeholder="…@group.calendar.google.com" required /></label>
+            <button class="btn" type="submit">Add</button>
+          </form>
+          <p class="row">
+            <button class="btn small secondary" type="button" id="school-cal-check">Check now</button>
+            <button class="linklike" type="button" id="school-cal-reset">Back to the built-in calendars</button>
+          </p>
+          <p class="small" id="school-cal-note" role="status"></p>
+        </details>
       </section>
 
       <section class="tab-panel" role="tabpanel" id="tab-people" aria-label="People" hidden>

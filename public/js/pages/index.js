@@ -301,6 +301,22 @@
     }
   }
 
+  // What the school's own calendars (MHS, Guidance, PAC, District) have on the day shown; hidden when nothing.
+  async function renderSchoolCal(m) {
+    if (!S.me || S.schoolCalDate === m.viewDate) return;
+    const date = S.schoolCalDate = m.viewDate;
+    try {
+      const { events } = await api('GET', `/api/school-calendars/day?date=${date}`);
+      if (S.schoolCalDate !== date) return;
+      $('school-cal-card').hidden = !events.length;
+      $('school-cal-title').textContent = date === m.now.date ? 'At school today' : `At school ${fmtShortDay(date)}`;
+      fill($('school-cal-list'), events.slice(0, 8).map((e) => h('div', { class: 'list-row' }, h('div', null,
+        h('span', { class: 'badge vis' }, e.calendar), ' ', h('strong', null, e.title),
+        h('div', { class: 'small muted' }, (e.time ? `${MHSBell.formatTime(e.time)}${e.endTime && !e.endDate ? ` – ${MHSBell.formatTime(e.endTime)}` : ''}` : e.endDate ? `Until ${fmtShortDay(e.endDate)}` : 'All day') + (e.location ? ` · ${e.location}` : ''))))),
+      events.length > 8 ? h('p', { class: 'small muted' }, `and ${events.length - 8} more on the Calendar page`) : null);
+    } catch { S.schoolCalDate = null; $('school-cal-card').hidden = true; }
+  }
+
   // A short version of the day's menu: each counter and its first few dishes.
   async function renderLunchMenu(m) {
     const box = $('lunch-preview');
@@ -393,6 +409,7 @@
     renderFriends();
     renderTasks(m);
     renderLunchMenu(m);
+    renderSchoolCal(m);
     renderCountdowns(m);
   }
 
