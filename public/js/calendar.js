@@ -2,8 +2,12 @@
 // (require) so both always agree on the day letter and schedule type.
 //
 // A calendar is plain data:
-//   anchorDate    'YYYY-MM-DD' | null   a date whose letter is known...
-//   anchorLetter  'A'..'D'              ...the first school day on/after it is this letter
+//   letterFixes   [{ date: 'YYYY-MM-DD', letter: 'A'..'D' }]   sorted by date: the first school day
+//                 on/after `date` is this letter, and the letters count on from there until the next
+//                 fix. Days before the first fix are counted backwards from it. So adding a fix never
+//                 changes the letter of a day before it (setLetterFix sees to that for the first one).
+//   anchorDate, anchorLetter   the first fix again (or null, 'A'): what older files, backups and
+//                 pages had instead of the list; read as a one-fix list when there is no list.
 //   noSchool      { 'YYYY-MM-DD': 'label' }   holidays/breaks (weekends are implicit)
 //   types         { 'YYYY-MM-DD': 'advisory' | 'early_release' | 'daily' }   one-off overrides
 //   weekdayTypes  { '1'..'5': 'advisory' | 'early_release' }   repeating pattern (1 = Monday)
@@ -21,7 +25,7 @@
   const TYPES = ['daily', 'advisory', 'early_release'];
   const MAX_SPAN_DAYS = 1500;
   const CUSTOM_KEY = /^x-[a-z0-9-]{1,24}$/;
-  const MAX_CUSTOM = 12, MAX_PERIODS = 16;
+  const MAX_CUSTOM = 12, MAX_PERIODS = 16, MAX_FIXES = 120;
   const HOURS = [1, 2, 3, 4, 5, 6, 'advisory'];
   const COLORS = ['yellow', 'red', 'pink', 'green', 'orange', 'purple', 'silver', 'blue']; // the color blocks (bellSchedule.js BLOCKS)
   const LUNCH_NAMES = ['A', 'B', 'C']; // don't loop forever for absurd dates
@@ -50,7 +54,7 @@
   }
 
   function emptyCalendar() {
-    return { anchorDate: null, anchorLetter: 'A', noSchool: {}, types: {}, weekdayTypes: {}, customTypes: {} };
+    return { anchorDate: null, anchorLetter: 'A', letterFixes: [], noSchool: {}, types: {}, weekdayTypes: {}, customTypes: {} };
   }
 
   function isSchoolMs(cal, ms) {
@@ -65,7 +69,7 @@
   const letterCache = new WeakMap(); // calendar -> { sig, noSchool, byMs: Map }
   const MAX_CACHED_DATES = 4000;
   function cachedLetters(cal) {
-    const sig = `${cal.anchorDate}|${cal.anchorLetter}|${cal.noSchool ? Object.keys(cal.noSchool).length : 0}`;
+    const sig = `${fixesOf(cal).map((f) => f.date + f.letter).join(',')}|${cal.noSchool ? Object.keys(cal.noSchool).length : 0}`;
     let c = letterCache.get(cal);
     if (!c || c.sig !== sig || c.noSchool !== cal.noSchool) {
       c = { sig, noSchool: cal.noSchool, byMs: new Map() };
@@ -82,9 +86,19 @@
     if (cache) cache.set(ms, letter);
     return letter;
   }
+  // The calendar's letter fixes, oldest first (a calendar from before the list: its one anchor).
+  function fixesOf(cal) {
+    if (cal && Array.isArray(cal.letterFixes) && cal.letterFixes.length) return cal.letterFixes;
+    return cal && parseDate(cal.anchorDate) !== null && LETTERS.includes(cal.anchorLetter) ? [{ date: cal.anchorDate, letter: cal.anchorLetter }] : [];
+  }
   function countLetter(cal, ms) {
-    const anchor = parseDate(cal.anchorDate);
-    const base = LETTERS.indexOf(cal.anchorLetter);
+    const fixes = fixesOf(cal);
+    if (!fixes.length) return null;
+    // the last fix on or before this day; before the first one, count back from the first
+    let fix = fixes[0];
+    for (const f of fixes) { const at = parseDate(f.date); if (at !== null && at <= ms) fix = f; else break; }
+    const anchor = parseDate(fix.date);
+    const base = LETTERS.indexOf(fix.letter);
     if (anchor === null || base < 0) return null;
     if (Math.abs(ms - anchor) / DAY_MS > MAX_SPAN_DAYS) return null;
     let n = 0;
@@ -115,6 +129,22 @@
     info.dayLetter = letterFor(cal, ms);
     return info;
   }
+
+  // The fixes after making `dateStr` (a school day) Day `letter` from that day on. No day before it
+  // changes: when this becomes the first fix, the school day before it is pinned to the letter it has now.
+  function setLetterFix(cal, dateStr, letter) {
+    const fixes = fixesOf(cal).filter((f) => f.date !== dateStr).map((f) => ({ date: f.date, letter: f.letter }));
+    if (parseDate(dateStr) === null || !LETTERS.includes(letter)) return fixes;
+    if (fixes.length && dateStr < fixes[0].date) {
+      const before = nextSchoolDay(cal, dateStr, -1);
+      const was = before ? letterFor(cal, parseDate(before)) : null;
+      if (was) fixes.push({ date: before, letter: was });
+    }
+    fixes.push({ date: dateStr, letter });
+    return fixes.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  }
+  // The fixes without the one on `dateStr`: its days go back to counting from the fix before it.
+  const removeLetterFix = (cal, dateStr) => fixesOf(cal).filter((f) => f.date !== dateStr).map((f) => ({ date: f.date, letter: f.letter }));
 
   // Nearest school day strictly after/before dateStr (within ~a year), or null.
   function nextSchoolDay(cal, dateStr, step = 1) {
@@ -236,8 +266,13 @@
     const minDate = today && parseDate(today) !== null ? addDays(today, -365) : '0000-00-00';
     const okDate = (d) => parseDate(d) !== null && d >= '2000-01-01' && d <= '2100-12-31';
 
-    if (okDate(src.anchorDate)) out.anchorDate = src.anchorDate;
-    if (LETTERS.includes(src.anchorLetter)) out.anchorLetter = src.anchorLetter;
+    // the list of letter fixes; a file or page from before the list has one anchor instead
+    const given = Array.isArray(src.letterFixes) ? src.letterFixes
+      : okDate(src.anchorDate) ? [{ date: src.anchorDate, letter: LETTERS.includes(src.anchorLetter) ? src.anchorLetter : 'A' }] : [];
+    const byDate = new Map();
+    for (const f of given.slice(0, 1000)) if (f && typeof f === 'object' && okDate(f.date) && LETTERS.includes(f.letter)) byDate.set(f.date, f.letter);
+    out.letterFixes = [...byDate].map(([date, letter]) => ({ date, letter })).sort((a, b) => (a.date < b.date ? -1 : 1)).slice(-MAX_FIXES);
+    if (out.letterFixes.length) { out.anchorDate = out.letterFixes[0].date; out.anchorLetter = out.letterFixes[0].letter; }
 
     const ct = src.customTypes && typeof src.customTypes === 'object' ? src.customTypes : {};
     for (const k of Object.keys(ct)) {
@@ -265,7 +300,7 @@
   }
 
   const api = {
-    LETTERS, TYPES, CUSTOM_KEY, MAX_CUSTOM, MAX_PERIODS, customTypeProblems, calendarProblems, parseDate, formatDate, addDays, emptyCalendar, dayInfo, nextSchoolDay, schoolNow, cleanCalendar
+    LETTERS, TYPES, CUSTOM_KEY, MAX_CUSTOM, MAX_PERIODS, MAX_FIXES, customTypeProblems, calendarProblems, parseDate, formatDate, addDays, emptyCalendar, dayInfo, nextSchoolDay, schoolNow, cleanCalendar, letterFixes: fixesOf, setLetterFix, removeLetterFix
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.MHSCalendar = api;

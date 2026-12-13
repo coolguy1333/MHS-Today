@@ -113,12 +113,13 @@
         <div class="card">
           <h2>Set up</h2>
           <h3>Day letter</h3>
-          <p class="small muted">Only needed once, or if the letter drifts.</p>
+          <p class="small muted">Say which letter a day is. The letters count on from that day until the next one you set here; days before it keep their letters.</p>
           <form id="anchor-form" class="row">
             <label><span>Date</span><input type="date" id="anchor-date" required /></label>
             <label><span>is Day</span><select id="anchor-letter"><option>A</option><option>B</option><option>C</option><option>D</option></select></label>
             <button class="btn" type="submit">Set</button>
           </form>
+          <div id="fix-list"></div>
           <h3>Usual schedule by weekday</h3>
           <div class="weekday-grid" id="weekday-types"></div>
         </div>
