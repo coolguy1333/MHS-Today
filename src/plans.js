@@ -1015,11 +1015,95 @@ module.exports = function plans(app) {
       if (typeof x.date !== 'string' || !okDate(x.date, t)) throw bad('Pick a day within the next year');
       if (seen.has(`${block}|${x.date}`)) throw bad('That would put two plans on the same class and day, so nothing was changed');
       seen.add(`${block}|${x.date}`);
-      items.push({ block, date: x.date, x: lessonInput({ lesson: x.lesson, own: x.own }), f: planFields({ title: '', objective: '', homework: '', assess: '', links: [], agenda: [], ...x }) });
+      items.push({ block, date: x.date, x: lessonInput({ lesson: x.lesson, own: x.own, noLesson: x.noLesson }), f: planFields({ title: '', objective: '', homework: '', assess: '', links: [], agenda: [], ...x }) });
     }
     try {
       return atomic(user, () => ({ plans: items.map(({ block, date, f, x }) => { const r = applyWithLesson(user, block, date, f, x); return r.deleted ? { block, date, deleted: true } : view(r.plan); }) }), `${items.length === 1 ? '1 plan' : `${items.length} plans`} added or changed`);
     } finally { db.save(); }
+  });
+
+  // ---- export and import: a teacher's plans as a file (to keep, to share with a colleague, or to use
+  // again next year). GET /api/plans/export?from=&to=&classes=red,blue&format=json|csv downloads them;
+  // POST /api/plans/import takes that file's plans back, already mapped onto this teacher's classes and
+  // days by the page: { plans: [{ block, date, ...parts }], conflicts: 'skip' | 'replace', dryRun }.
+  // Everything is checked here again. A day that already has a plan is never overwritten unless the
+  // request says 'replace' (the page asks first); `dryRun` only reports what would happen.
+  const EXPORT_FORMAT = 'mhs-today-plans', MAX_IMPORT = 1000;
+  const csvCell = (v) => {
+    let t = String(v == null ? '' : v);
+    if (/^[=+\-@\t\r]/.test(t)) t = `'${t}`; // never a formula when opened in a spreadsheet
+    return /[",\r\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
+  };
+  route('GET', '/api/plans/export', { auth: 'user' }, ({ user, url, res }) => {
+    teacherOnly(user);
+    const t = today(), q = url.searchParams;
+    const from = cal.parseDate(q.get('from')) !== null ? q.get('from') : cal.addDays(t, -KEEP_DAYS);
+    const to = cal.parseDate(q.get('to')) !== null ? q.get('to') : cal.addDays(t, 366);
+    if (to < from) throw bad('The last day is before the first');
+    const mineBlocks = planBlocksOf(user);
+    const asked = (q.get('classes') || '').split(',').filter(Boolean);
+    const blocks = asked.length ? mineBlocks.filter((b) => asked.includes(b)) : mineBlocks;
+    if (!blocks.length) throw bad('Pick at least one of your classes');
+    if (!limiter.hit(`plans-export:${user.id}`, 30, 3600e3)) throw new HttpError(429, 'You\'ve exported plans a lot in the last hour. Try again later.');
+    const rows = state.plans.filter((p) => p.by === user.id && blocks.includes(p.block) && p.date >= from && p.date <= to && !isSkipNote(p))
+      .sort((a, b) => a.date.localeCompare(b.date) || PLAN_BLOCKS.indexOf(a.block) - PLAN_BLOCKS.indexOf(b.block));
+    const stamp = `${from}-to-${to}`;
+    let body, type, ext;
+    if (q.get('format') === 'csv') {
+      const head = ['Date', 'Class', 'Block', 'Lesson', 'Title', 'In class', 'Goal', 'Steps', 'Homework', 'Quiz or test', 'Links', 'Hidden from students'];
+      const line = (p) => [p.date, user.classes[p.block].name, p.block, p.lesson || '', p.title || '', p.text || '', p.objective || '', (p.agenda || []).join(' | '), p.homework || '', p.assess || '',
+        (p.links || []).map((l) => (l.label ? `${l.label}: ${l.url}` : l.url)).join(' | '), p.private ? 'yes' : ''].map(csvCell).join(',');
+      body = `﻿${[head.join(','), ...rows.map(line)].join('\r\n')}\r\n`; type = 'text/csv; charset=utf-8'; ext = 'csv';
+    } else {
+      body = JSON.stringify({
+        format: EXPORT_FORMAT, version: 1, exported: new Date().toISOString(), from, to,
+        classes: blocks.map((b) => ({ block: b, name: user.classes[b].name })),
+        plans: rows.map((p) => ({ block: p.block, date: p.date, ...partsOf(p), ...(p.locked ? { locked: true } : {}), ...(p.private ? { private: true } : {}), ...(p.noLesson ? { noLesson: true } : {}), ...(p.lesson ? { lesson: p.lesson } : {}) }))
+      }, null, 2);
+      type = 'application/json; charset=utf-8'; ext = 'json';
+    }
+    res.writeHead(200, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'Content-Disposition': `attachment; filename="lesson-plans-${stamp}.${ext}"` });
+    res.end(body);
+  });
+  route('POST', '/api/plans/import', { auth: 'user', maxBody: 2 * 1024 * 1024, auditBody: false }, ({ user, body }) => {
+    teacherOnly(user);
+    const list = Array.isArray(body.plans) ? body.plans : null;
+    if (!list || !list.length) throw bad('There are no plans in that file to import');
+    if (list.length > MAX_IMPORT) throw bad(`A file can bring in up to ${MAX_IMPORT} plans at once. Pick fewer classes or a shorter range.`);
+    const replace = body.conflicts === 'replace';
+    const dry = body.dryRun === true;
+    if (!limiter.hit(`plans-import:${user.id}`, dry ? 120 : 20, 3600e3)) throw new HttpError(429, 'You\'ve imported plans a lot in the last hour. Try again later.');
+    const t = today(), seen = new Set(), items = [];
+    const report = { add: 0, replace: 0, skip: 0, same: 0, noMeet: 0, rows: [] };
+    for (const [i, x] of list.entries()) {
+      const where = `Plan ${i + 1}`;
+      if (!isPlainObject(x)) throw bad(`${where} is not a plan`);
+      const block = oneBlock(user, x.block);
+      if (!block) throw bad(`${where}: pick one of your classes for it`);
+      if (typeof x.date !== 'string' || !okDate(x.date, t)) throw bad(`${where} (${typeof x.date === 'string' ? x.date.slice(0, 10) : 'no date'}): plans can go from two months back to a year ahead`);
+      if (seen.has(`${block}|${x.date}`)) throw bad(`${where}: two plans would land on ${user.classes[block].name}, ${niceDay(x.date)}. Nothing was changed.`);
+      seen.add(`${block}|${x.date}`);
+      let f;
+      try { f = planFields({ title: '', objective: '', homework: '', assess: '', links: [], agenda: [], locked: false, private: false, ...x }); } catch (e) { throw bad(`${where} (${niceDay(x.date)}): ${e.message}`); }
+      if (isEmpty(f)) continue; // nothing in it
+      const cur = findPlan(user.id, block, x.date);
+      const meets = meetsOn(user, block, x.date);
+      const status = !cur ? 'add' : JSON.stringify(partsOf(cur)) === JSON.stringify(partsOf(f)) ? 'same' : replace ? 'replace' : 'skip';
+      report[status]++;
+      if (!meets && (status === 'add' || status === 'replace')) report.noMeet++;
+      if (report.rows.length < 400) report.rows.push({ block, date: x.date, status, meets, title: headline(f).slice(0, 80) });
+      if (status === 'add' || status === 'replace') items.push({ block, date: x.date, f, noLesson: x.noLesson === true });
+    }
+    if (dry) return { ...report, dryRun: true };
+    const total = state.plans.reduce((n, p) => n + (p.by === user.id), 0) + report.add;
+    if (total > MAX_PER_TEACHER) throw bad(`That would make ${total} lesson plans; one teacher can have ${MAX_PER_TEACHER}. Import fewer, or clear some you don't need.`);
+    if (!items.length) return { ...report, undo: null };
+    const label = `${items.length === 1 ? '1 plan' : `${items.length} plans`} imported`;
+    try {
+      // (ordinary plans: a linked class's lessons are not rewritten by a file)
+      atomic(user, () => { for (const { block, date, f, noLesson } of items) applyWithLesson(user, block, date, f, { lesson: null, noLesson }); }, label);
+    } finally { db.save(); }
+    return { ...report, undo: label };
   });
 
   return {
