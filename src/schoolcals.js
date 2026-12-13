@@ -101,14 +101,19 @@ module.exports = function schoolCalendars(app) {
     } finally { clearTimeout(stop); }
   }
   // all of them, one after another; one refresh at a time
+  let again = false;
   function refresh() {
     if (!enabled) return Promise.resolve();
+    if (refreshing) again = true; // the list may have changed since this one started: go round once more
     if (!refreshing) {
       refreshing = (async () => {
-        const list = calendars();
-        for (const c of list) await fetchOne(c);
-        const live = new Set(list.map((c) => c.calendarId));
-        for (const k of cache.keys()) if (!live.has(k)) cache.delete(k); // a calendar that was removed
+        do {
+          again = false;
+          const list = calendars();
+          for (const c of list) await fetchOne(c);
+          const live = new Set(list.map((c) => c.calendarId));
+          for (const k of cache.keys()) if (!live.has(k)) cache.delete(k); // a calendar that was removed
+        } while (again);
       })().catch((e) => log(`School calendars failed: ${e.message}`)).finally(() => { refreshing = null; });
     }
     return refreshing;
@@ -124,7 +129,9 @@ module.exports = function schoolCalendars(app) {
   const offFor = (user) => (Array.isArray(user.schoolCalsOff) ? user.schoolCalsOff : []);
   const mine = (user) => { const off = offFor(user); return calendars().filter((c) => !off.includes(c.id)); };
   const norm = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-  const NO_SCHOOL = /\b(no school|schools? closed|break|recess|holiday|vacation|in ?service|professional development|teacher work ?day|records day|snow day)\b/i;
+  // a title that says "there is no school": "No School - Fall Break", "Winter Break", "Teacher In-Service".
+  // Not "Holiday Hoops Tournament" or "Winter Break Alumni Game": those are things to go to.
+  const NO_SCHOOL = /\b(no school|schools? closed|snow day)\b|^(\w+ ){0,3}(break|recess|holiday|vacation)$|^(teacher |staff )?(in ?service|professional development|work ?day|records day)( day)?$/i;
   const EARLY = /\b(early release|early dismissal|half day)\b/i;
   // The admin calendar already has days off and early release days: an event that only says the same
   // is left out, so nothing shows twice.
@@ -132,7 +139,7 @@ module.exports = function schoolCalendars(app) {
     const days = [];
     for (let d = e.date, i = 0; d <= (e.endDate || e.date) && i < 60; d = cal.addDays(d, 1), i++) days.push(d);
     const infos = days.map((d) => cal.dayInfo(state.calendar, d));
-    if (NO_SCHOOL.test(e.title) || infos.some((x) => x.label && norm(x.label) === norm(e.title))) {
+    if ((!e.time && NO_SCHOOL.test(norm(e.title))) || infos.some((x) => x.label && norm(x.label) === norm(e.title))) {
       const weekdays = infos.filter((x) => x.reason !== 'weekend');
       if (weekdays.length && weekdays.every((x) => !x.schoolDay)) return true;
     }
