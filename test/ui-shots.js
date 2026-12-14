@@ -56,7 +56,8 @@ const slug = (p) => (p === '/' ? 'index' : p.replace(/^\//, '').replace(/\.html/
     return run;
   };
   const jobs = [];
-  for (const role of roles) for (const width of widths) for (const scheme of schemes) jobs.push({ role, width, scheme });
+  // role by role in turn, so one person rarely has two browsers at once (the demo limits requests per person)
+  for (const width of widths) for (const scheme of schemes) for (const role of roles) jobs.push({ role, width, scheme });
   let done = 0;
   async function runJob({ role, width, scheme }) {
     const phone = width < 600;

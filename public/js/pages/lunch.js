@@ -22,13 +22,14 @@
     const v = m.view;
     fill($('lunch-head'),
       h('h1', { class: 'day-title' }, `Lunch · ${fmtLongDay(m.viewDate)}`),
+      !S.viewDate && !m.isToday ? h('p', { class: 'small muted' }, 'No school today: this is the next school day.') : null,
       h('p', { class: 'day-sub muted' }, v.schoolDay
         ? [v.dayLetter ? h('span', { class: 'badge blue' }, `Day ${v.dayLetter}`) : null, ' ', scheduleTitle(v.scheduleType)]
         : (v.reason === 'weekend' ? 'Weekend' : 'No school') + (v.label ? ` – ${v.label}` : '')),
       h('div', { class: 'day-nav' },
-        prev ? h('button', { class: 'btn secondary small', type: 'button', 'aria-label': 'Previous school day', onclick: () => go(prev) }, '← Previous') : null,
-        S.viewDate ? h('button', { class: 'btn small', type: 'button', onclick: () => go(null) }, 'Back to today') : null,
-        next ? h('button', { class: 'btn secondary small', type: 'button', 'aria-label': 'Next school day', onclick: () => go(next) }, 'Next →') : null));
+        prev ? h('button', { class: 'btn secondary small', type: 'button', 'data-nav': 'prev', 'aria-label': 'Previous school day', onclick: () => go(prev, 'prev') }, '← Previous') : null,
+        next ? h('button', { class: 'btn secondary small', type: 'button', 'data-nav': 'next', 'aria-label': 'Next school day', onclick: () => go(next, 'next') }, 'Next →') : null,
+        S.viewDate ? h('button', { class: 'btn small', type: 'button', 'data-nav': 'back', onclick: () => go(null, 'back') }, 'Back to today') : null));
   }
 
   function renderMine(m) {
@@ -74,9 +75,14 @@
       if (mine === seq) fill($('menu'), h('p', { class: 'notice error' }, e.message));
     }
   }
-  function go(date) {
+  // the day lives in the address (lunch.html?date=…), and the keyboard stays on the button that was pressed
+  function go(date, from) {
     S.viewDate = date && date !== schoolClock(S.info).date ? date : null;
+    history.replaceState(null, '', location.pathname + (S.viewDate ? `?date=${S.viewDate}` : ''));
     renderAll();
+    const nav = $('lunch-head').querySelector('.day-nav');
+    const again = nav && from && (nav.querySelector(`[data-nav="${from}"]`) || nav.querySelector('button'));
+    if (again) again.focus();
   }
 
   try {
@@ -90,5 +96,7 @@
     fill($('lunch-head'), h('p', { class: 'notice error' }, e.message));
     return;
   }
+  const asked = new URLSearchParams(location.search).get('date') || '';
+  if (/^\d{4}-\d\d-\d\d$/.test(asked) && !isNaN(utcDate(asked)) && asked !== schoolClock(S.info).date) S.viewDate = asked;
   renderAll();
 })();

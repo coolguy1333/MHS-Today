@@ -200,7 +200,11 @@
     $('edit-card').hidden = !g.canManage;
     $('ev-visibility').querySelector('option[value="public"]').disabled = !g.approved;
     if (g.canManage) fillEditForm();
-    await Promise.all([loadEvents(), loadBoard()]);
+    // (each part on its own: a part that can't load says so instead of failing the page)
+    await Promise.all([
+      loadEvents().catch((e) => fill($('events'), h('p', { class: 'notice error' }, `The events didn't load: ${e.message}`))),
+      loadBoard().catch((e) => fill($('posts'), h('p', { class: 'notice error' }, `The board didn't load: ${e.message}`)))
+    ]);
   }
 
   $('ev-signup').addEventListener('change', () => { $('ev-limit').disabled = !$('ev-signup').checked; });

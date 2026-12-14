@@ -25,19 +25,39 @@
   // the items on one date (multi-day events on every day they cover)
   const on = (d) => items.filter((i) => shown.has(kindOf(i)) && i.date <= d && (i.endDate || i.date) >= d)
     .sort((a, b) => (a.time || '').localeCompare(b.time || ''));
-  const when = (i) => (i.time ? `${MHSBell.formatTime(i.time)}${i.endTime && !i.endDate ? ` – ${MHSBell.formatTime(i.endTime)}` : ''}` : 'All day');
+  // an event over several days starts at its time on the first day only and ends at its end time on the last
+  const startsOn = (i, d) => !i.endDate || i.endDate === i.date || d === i.date;
+  const when = (i, d) => {
+    const t = MHSBell.formatTime;
+    if (!i.endDate || i.endDate === i.date) return i.time ? `${t(i.time)}${i.endTime ? ` – ${t(i.endTime)}` : ''}` : 'All day';
+    if (d === i.date) return i.time ? `Starts ${t(i.time)}` : 'All day';
+    if (d === i.endDate) return i.time && i.endTime ? `Ends ${t(i.endTime)}` : 'All day';
+    return 'All day';
+  };
+  // the month and the picked day live in the address, so a reload or a shared link opens the same view
+  function remember() {
+    const q = new URLSearchParams();
+    if (month !== monthOf(today())) q.set('month', month);
+    if (picked) q.set('day', picked);
+    const s = q.toString();
+    history.replaceState(null, '', location.pathname + (s ? `?${s}` : ''));
+  }
   const dayNote = (di) => (!di.schoolDay ? (di.reason === 'weekend' ? '' : di.label || 'No school')
     : [di.dayLetter ? `Day ${di.dayLetter}` : '', di.scheduleType !== 'daily' ? MHSBell.scheduleName(di.scheduleType) : ''].filter(Boolean).join(' · '));
 
   function renderFilters() {
     fill($('cal-filters'), KINDS.map(([k, label]) => h('button', {
       class: `cal-filter kind-${k.replace(/:.*/, '')}` + (shown.has(k) ? ' on' : ''), type: 'button', 'aria-pressed': String(shown.has(k)),
-      onclick: () => { if (shown.has(k)) shown.delete(k); else shown.add(k); renderFilters(); render(); }
+      onclick: () => {
+        if (shown.has(k)) shown.delete(k); else shown.add(k);
+        renderFilters(); render();
+        $('cal-filters').children[KINDS.findIndex(([x]) => x === k)].focus(); // drawn again: the keyboard stays on it
+      }
     }, h('span', { class: 'cal-dot', 'aria-hidden': 'true' }), label)));
   }
-  function chip(i) {
+  function chip(i, d) {
     return h('div', { class: `cal-chip kind-${i.kind}`, title: [i.calendar, i.title, i.group, i.location].filter(Boolean).join(' · ') },
-      i.time ? h('span', { class: 'cal-time' }, MHSBell.formatTime(i.time).replace(':00', '').replace(' ', '').toLowerCase()) : null, i.calendar ? h('span', { class: 'cal-src' }, `${i.calendar} `) : null, i.title);
+      i.time && startsOn(i, d) ? h('span', { class: 'cal-time' }, MHSBell.formatTime(i.time).replace(':00', '').replace(' ', '').toLowerCase()) : null, i.calendar ? h('span', { class: 'cal-src' }, `${i.calendar} `) : null, i.title);
   }
   function dayList(d) {
     const di = dayInfo(info.calendar, d);
@@ -47,7 +67,7 @@
       h('h3', null, fmtLongDay(d), ' ', h('span', { class: 'small muted' }, dayNote(di))),
       off ? h('div', { class: 'cal-item kind-off' }, h('strong', null, di.label || 'No school')) : null,
       list.map((i) => h('div', { class: `cal-item kind-${i.kind}` },
-        h('div', { class: 'small muted' }, when(i), i.group ? ` · ${i.group}` : '', i.location ? ` · ${i.location}` : ''),
+        h('div', { class: 'small muted' }, when(i, d), i.group ? ` · ${i.group}` : '', i.location ? ` · ${i.location}` : ''),
         i.calendar ? [h('span', { class: 'badge vis' }, i.calendar), ' '] : null, h('strong', null, i.title),
         (i.details !== undefined ? i.details : i.description) ? h('div', { class: 'small' }, i.details !== undefined ? i.details : i.description) : null)),
       !list.length && !off ? h('p', { class: 'small muted' }, 'Nothing on this day.') : null);
@@ -62,6 +82,7 @@
     while (utcDate(d).getUTCDay() !== 1) d = addDays(d, -1);
     const cells = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((w) => h('div', { class: 'cal-head' }, w));
     const agenda = [];
+    let any = false;
     for (; monthOf(d) <= month || utcDate(d).getUTCDay() !== 1; d = addDays(d, 1)) {
       const di = dayInfo(info.calendar, d);
       const list = on(d);
@@ -73,23 +94,34 @@
       const drawn = [
         h('span', { class: 'cal-num' }, String(Number(d.slice(8))), di.schoolDay && di.dayLetter ? h('span', { class: 'cal-letter' }, di.dayLetter) : null),
         off ? h('span', { class: 'cal-off' }, di.label || 'No school') : null,
-        ...list.slice(0, 3).map(chip),
+        ...list.slice(0, 3).map((i) => chip(i, day)),
         list.length > 3 ? h('span', { class: 'cal-more' }, `+${list.length - 3} more`) : null
       ].filter(Boolean);
       for (const el of drawn) el.setAttribute('aria-hidden', 'true');
       cells.push(h('button', {
         type: 'button', class: ['cal-cell', inMonth ? null : 'other', di.reason === 'weekend' ? 'weekend' : null, off ? 'off' : null, d === t ? 'today' : null, d === picked ? 'picked' : null].filter(Boolean).join(' '),
-        'aria-pressed': String(d === picked), onclick: () => { picked = picked === day ? null : day; render(); }
+        'aria-pressed': String(d === picked), 'data-date': d,
+        onclick: () => {
+          picked = picked === day ? null : day;
+          render();
+          // drawn again: the keyboard stays on the day, and its list (below the month) comes into view
+          const cell = $('cal-grid').querySelector(`[data-date="${day}"]`);
+          if (cell) cell.focus({ preventScroll: true });
+          const box = $('cal-agenda').querySelector('.cal-picked');
+          if (box) box.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+        }
       },
       h('span', { class: 'sr-only' }, `${fmtLongDay(d)}${dayNote(di) ? `, ${dayNote(di)}` : ''}: ${list.length ? `${list.length} thing${list.length === 1 ? '' : 's'}` : 'nothing'}`),
       drawn));
       if (inMonth && (list.length || off) && d >= (monthOf(t) === month ? t : `${month}-01`)) agenda.push(d);
+      if (inMonth && (list.length || off)) any = true;
     }
+    remember();
     fill($('cal-grid'), cells);
     // below the month: the picked day; on a phone, every day from today (or the 1st) with something on it
     fill($('cal-agenda'),
       picked ? h('div', { class: 'cal-picked' }, dayList(picked)) : null,
-      h('div', { class: 'cal-phone-list' }, agenda.length ? agenda.map(dayList) : h('p', { class: 'muted' }, 'Nothing else this month.')));
+      h('div', { class: 'cal-phone-list' }, agenda.length ? agenda.map(dayList) : h('p', { class: 'muted' }, any ? 'Nothing else this month.' : 'Nothing this month.')));
   }
 
   $('cal-prev').addEventListener('click', () => { month = shiftMonth(month, -1); picked = null; render(); });
@@ -120,6 +152,9 @@
     return;
   }
   month = monthOf(today());
+  const q = new URLSearchParams(location.search);
+  if (/^\d{4}-(0[1-9]|1[0-2])$/.test(q.get('month') || '')) month = q.get('month');
+  if (/^\d{4}-\d\d-\d\d$/.test(q.get('day') || '') && !isNaN(utcDate(q.get('day')))) { picked = q.get('day'); month = monthOf(picked); }
   renderFilters();
   render();
 })();
