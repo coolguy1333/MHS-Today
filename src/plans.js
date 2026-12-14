@@ -200,7 +200,7 @@ module.exports = function plans(app) {
     const plans = state.plans.filter((p) => p.by === t.id && p.date >= from && p.date <= to && !p.private && !isSkipNote(p)
       && (self ? meeting(p).meets && hasOwn(t.classes, p.block) : forStudent(user, p, counts)))
       .sort((a, b) => a.date.localeCompare(b.date) || PLAN_BLOCKS.indexOf(a.block) - PLAN_BLOCKS.indexOf(b.block)).map(view)
-      .map(({ lesson, own, updated, locked, private: _p, ...rest }) => rest);
+      .map(({ lesson, own, noLesson, updated, locked, private: _p, ...rest }) => rest);
     return {
       teacher: { name: t.name, lastName: String(t.familyName || '').trim() || String(t.name || '').trim().split(/\s+/).pop() },
       self, listed: self || blocks.length > 0,
@@ -219,7 +219,7 @@ module.exports = function plans(app) {
     const key = lastName(user);
     const counts = lastNameCounts();
     const out = {};
-    for (const block of PLAN_BLOCKS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, unsure: 0, other: {}, blocks: {}, renamed: {}, different: {} };
+    for (const block of PLAN_BLOCKS.filter((b) => hasOwn(user.classes, b))) out[block] = { students: 0, noTeacher: 0, unsure: 0, other: Object.create(null), blocks: Object.create(null), renamed: Object.create(null), different: Object.create(null) }; // keyed by typed names: no prototype to trip over
     // the teacher's block for a class name (the first, when two sections share it)
     const blockOf = (name) => Object.keys(out).find((b) => b !== bell.ADVISORY && norm(user.classes[b].name) === norm(name));
     for (const u of Object.values(state.users)) {
@@ -491,12 +491,24 @@ module.exports = function plans(app) {
   // plan as `lesson` like a course's. Plans are removed two months after their day; state.planCounts
   // remembers the highest number removed per class and term, so the ones left keep their numbers.
   if (!isPlainObject(state.planCounts)) state.planCounts = {};
+  // The term a day belongs to, as "2026/S1" (the school year that starts in August 2026, semester 1).
+  // It doesn't hold the semester dates themselves, so a corrected or re-worked-out first day of semester 2
+  // keeps the counts, and next fall is a new term even before an admin enters next year's dates
+  // (semester 2 is then taken to start on the same day of the year).
   function termOf(date) {
+    const year = (d) => Number(d.slice(0, 4)) - (d.slice(5, 7) < '08' ? 1 : 0); // the school year a day is in
+    const sy = year(date);
     const sem = semesters ? semesters() : {};
-    if (sem.semester2End && date > sem.semester2End) return `>${sem.semester2End}`;
-    if (sem.semester2 && date >= sem.semester2) return sem.semester2;
-    return '';
+    if (!sem.semester2) return `${sy}/S1`;
+    const md = sem.semester2.slice(5);
+    const start2 = year(sem.semester2) === sy ? sem.semester2 : `${md < '08' ? sy + 1 : sy}-${md}`;
+    if (date < start2) return `${sy}/S1`;
+    if (sem.semester2End && year(sem.semester2End) === sy && date > sem.semester2End) return `${sy}/after`;
+    return `${sy}/S2`;
   }
+  // counts remembered under the first way of naming terms (the semester's date, or nothing) belong to the
+  // term of the plans that were being removed then
+  for (const v of Object.values(state.planCounts)) if (isPlainObject(v) && !/^\d{4}\/(S1|S2|after)$/.test(v.term)) v.term = termOf(cal.addDays(today(), -KEEP_DAYS));
   const isLesson = (p) => !p.noLesson && !isSkipNote(p) && meeting(p).meets;
   function autoNumber(user) {
     for (const block of PLAN_BLOCKS) {
@@ -1109,7 +1121,7 @@ module.exports = function plans(app) {
   return {
     // at the class's time that day (src/icalendar.js finds it from the block), titled "Plan · English 10,
     // Hour 2: Poetry unit…" so two sections of a class tell apart; students see whose plan it is
-    calendarItems: (user) => { const counts = lastNameCounts(); return state.plans.filter((p) => p.date >= cal.addDays(today(), -14) && visible(user, p, counts)).map((p) => {
+    calendarItems: (user) => { const counts = lastNameCounts(), since = cal.addDays(today(), -14); return state.plans.filter((p) => p.date >= since && visible(user, p, counts)).map((p) => {
       const first = Array.from(headline(p));
       const t = getUser(p.by);
       const { period } = meeting(p);
@@ -1123,6 +1135,9 @@ module.exports = function plans(app) {
     status: () => ({ plans: state.plans.length }),
     exportData: () => ({ plans: state.plans, planTemplates: state.planTemplates, planCourses: state.planCourses, planLessons: state.planLessons, planCounts: state.planCounts }),
     importData(data, users) {
+      // history from before the restore would undo into plans that are no longer there
+      state.planUndo = []; state.planTrash = [];
+      state.planDaysOff = state.planDaysOff.filter((x) => hasOwn(users, x.by));
       // a restored plan keeps its parts; a link that isn't an acceptable https address is dropped
       const importFields = (p) => ({ title: cleanText(p.title, 100), text: cleanPlanText(p.text), objective: cleanText(p.objective, 200), homework: cleanText(p.homework, 300), assess: ASSESS.includes(p.assess) ? p.assess : '', links: cleanLinks(p.links), agenda: cleanSteps(p.agenda) });
       const lessonOf = (p) => (Number.isInteger(p.lesson) && p.lesson >= 1 && p.lesson <= MAX_LESSON ? { lesson: p.lesson, ...(p.own === true ? { own: true } : {}) } : {});

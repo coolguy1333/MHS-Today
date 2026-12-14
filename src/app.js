@@ -254,8 +254,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   function semesterPrompt(u) {
     const day = semester2Day(), t = today();
     const yearEnd = termDate('semester2End');
-    if (!day || t < day || t > cal.addDays(day, SEMESTER_ASK_DAYS) || (yearEnd && t > yearEnd) || u.classesSemester === day) return null;
-    if (!Object.keys(u.classes || {}).length || u.created >= cal.parseDate(day)) return null; // nothing to update, or they joined this semester
+    if (!day || t < day || t > cal.addDays(day, SEMESTER_ASK_DAYS) || (yearEnd && t > yearEnd)) return null;
+    // answered for this semester: also when its first day moved a little since (a snow day, a corrected date)
+    if (typeof u.classesSemester === 'string' && u.classesSemester >= cal.addDays(day, -7) && u.classesSemester <= cal.addDays(day, 7)) return null;
+    if (!Object.keys(u.classes || {}).length || cal.schoolNow(config.tz, new Date(u.created)).date >= day) return null; // nothing to update, or they joined this semester (school time)
     return day;
   }
   // may this person make public share links? (src/shares.js; teachers only until an admin picks)
@@ -529,6 +531,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       u.email = old.email;
       if (old.googleTasks) u.googleTasks = old.googleTasks;
       if (old.integrations) u.integrations = old.integrations;
+      // the devices that get notifications and what they asked for: the browsers still hold these subscriptions
+      if (Array.isArray(old.pushSubs) && old.pushSubs.length) u.pushSubs = old.pushSubs;
+      if (isPlainObject(old.notify)) u.notify = old.notify;
       if (old.calendarToken) u.calendarToken = old.calendarToken; else delete u.calendarToken;
     }
     // two accounts must not end up with the same calendar link (the account that has it here keeps it)
@@ -572,8 +577,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   }
   function auditDetail(body) {
     if (!isPlainObject(body) || !Object.keys(body).length) return null;
-    const text = JSON.stringify(body);
-    return text.length <= 2000 ? body : `${text.slice(0, 2000)}… (${text.length} characters)`;
+    try {
+      const text = JSON.stringify(body);
+      return text.length <= 2000 ? body : `${text.slice(0, 2000)}… (${text.length} characters)`;
+    } catch { return '(could not be written out)'; } // the change is still logged
   }
 
   // Feature modules add their own routes and say how to back up, restore and tidy their data, and
@@ -1073,6 +1080,19 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   });
 
   // ---------- request pipeline ----------
+  // Nothing the app accepts is nested more than a few levels; a body thousands of levels deep would
+  // overflow the stack wherever it is walked later (JSON.stringify for the audit log).
+  const MAX_DEPTH = 32;
+  function tooDeep(v) {
+    let level = [v];
+    for (let depth = 0; level.length; depth++) {
+      if (depth > MAX_DEPTH) return true;
+      const next = [];
+      for (const x of level) if (x && typeof x === 'object') for (const y of Array.isArray(x) ? x : Object.values(x)) if (y && typeof y === 'object') next.push(y);
+      level = next;
+    }
+    return false;
+  }
   function readJson(req, max) {
     return new Promise((resolve, reject) => {
       let size = 0;
@@ -1091,6 +1111,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         let v;
         try { v = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { return reject(bad('Invalid JSON')); }
         if (!isPlainObject(v)) return reject(bad('Expected a JSON object'));
+        if (tooDeep(v)) return reject(bad('That is nested too deeply'));
         resolve(v);
       });
       req.on('error', reject);
@@ -1141,6 +1162,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     const params = {};
     try { r.names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1]); }); } catch { throw bad('Bad request'); }
     const body = method === 'POST' || method === 'PUT' ? await readJson(req, r.maxBody || 100 * 1024) : {};
+    // the upload took a while: the account may have been deleted, archived or lost its admin rights meanwhile
+    if (user && (getUser(user.id) !== user || user.archived)) throw new HttpError(401, 'Sign in first');
+    if (r.auth === 'admin' && !isAdmin(user)) throw new HttpError(403, 'Admins only');
     const result = await r.handler({ req, res, url, params, user, body });
     if (method !== 'GET' && r.audit) {
       audit(`${method} ${r.pattern}`, req, user, { target: Object.keys(params).length ? params : null, detail: r.auditBody ? auditDetail(body) : null });
@@ -1333,7 +1357,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   function graduate(now) {
     if (!isPlainObject(state.school)) state.school = { graduation: null, graduated: null };
     const day = state.school.graduation;
-    if (day && today() >= day && state.school.graduated !== day) {
+    // once a school year: a date corrected after graduation ran (June 5 -> June 6) must not run it again
+    const ran = state.school.graduated;
+    const sameYear = ran && cal.parseDate(ran) !== null && Math.abs(cal.parseDate(day || ran) - cal.parseDate(ran)) < 200 * 86400e3;
+    if (day && today() >= day && ran !== day && sameYear) { state.school.graduated = day; db.save(); }
+    else if (day && today() >= day && ran !== day) {
       let archived = 0, movedUp = 0;
       for (const u of Object.values(state.users)) {
         if (u.archived) continue;

@@ -9,7 +9,8 @@
 // readEvents(text, { tz, from, to, max }) -> [{ uid, title, date, time, endDate, endTime, location, description }]
 //   date/endDate 'YYYY-MM-DD', time/endTime 'HH:MM' in `tz` (null: all day); only events that touch from..to.
 const DAY = 86400e3;
-const MAX_LINES = 400000, MAX_INSTANCES = 800, MAX_STEPS = 6000;
+const MAX_LINES = 400000, MAX_INSTANCES = 800, MAX_STEPS = 6000, MAX_TOKENS = 40;
+const MAX_FILE_STEPS = 400000, MAX_FILE_MS = 3000; // all the repeat rules of one file together
 const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 
 const ms = (date) => Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)));
@@ -92,7 +93,7 @@ function monthDates(year, month, r, startDay) { // month 0-11
   const at = (d) => `${String(year).padStart(4, '0')}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
   let days = [];
   if (r.BYDAY) {
-    for (const tok of r.BYDAY.split(',')) {
+    for (const tok of [...new Set(r.BYDAY.split(','))].slice(0, MAX_TOKENS)) {
       const m = /^([+-]?\d{1,2})?(SU|MO|TU|WE|TH|FR|SA)$/.exec(tok.trim().toUpperCase());
       if (!m) continue;
       const wd = WEEKDAYS.indexOf(m[2]);
@@ -102,13 +103,14 @@ function monthDates(year, month, r, startDay) { // month 0-11
       else { const n = Number(m[1]); const d = n > 0 ? all[n - 1] : all[all.length + n]; if (d) days.push(d); }
     }
   } else if (r.BYMONTHDAY) {
-    for (const tok of r.BYMONTHDAY.split(',')) { const n = Number(tok); if (Number.isInteger(n) && n !== 0) { const d = n > 0 ? n : dim + 1 + n; if (d >= 1 && d <= dim) days.push(d); } }
+    for (const tok of [...new Set(r.BYMONTHDAY.split(','))].slice(0, MAX_TOKENS)) { const n = Number(tok); if (Number.isInteger(n) && n !== 0) { const d = n > 0 ? n : dim + 1 + n; if (d >= 1 && d <= dim) days.push(d); } }
   } else if (startDay <= dim) days.push(startDay);
   days = [...new Set(days)].sort((a, b) => a - b);
   if (r.BYSETPOS) { const n = Number(r.BYSETPOS); const d = n > 0 ? days[n - 1] : days[days.length + n]; days = d ? [d] : []; }
   return days.map(at);
 }
-function repeats(start, rule, limit, untilOf, early) {
+// `budget`: { steps, until } shared by every rule in one file, so no file can keep the server busy
+function repeats(start, rule, limit, untilOf, early, budget) {
   const r = {};
   for (const kv of rule.split(';')) { const i = kv.indexOf('='); if (i > 0) r[kv.slice(0, i).toUpperCase()] = kv.slice(i + 1); }
   const interval = Math.min(Math.max(parseInt(r.INTERVAL, 10) || 1, 1), 1000);
@@ -120,15 +122,17 @@ function repeats(start, rule, limit, untilOf, early) {
   const take = (d) => {
     if (d < start) return true;
     if ((until && d > until) || n >= count || d > limit || out.length >= MAX_INSTANCES) return false;
-    n++; out.push(d);
+    n++; // (every date counts toward COUNT; only the ones near the days that are wanted are kept)
+    if (d >= early) out.push(d);
     return true;
   };
+  const more = () => steps++ < MAX_STEPS && budget.steps-- > 0 && (steps % 64 || Date.now() < budget.until);
   const sy = Number(start.slice(0, 4)), sm = Number(start.slice(5, 7)) - 1, sd = Number(start.slice(8, 10));
   const byDay = r.BYDAY ? r.BYDAY.split(',').map((t) => WEEKDAYS.indexOf(t.trim().toUpperCase().replace(/^[+-]?\d+/, ''))).filter((x) => x >= 0) : null;
   // a rule with no COUNT that began long ago: start counting just before the days that are wanted
   const skipTo = (first, stepDays) => (count === Infinity && first < early ? addDays(first, Math.floor((ms(early) - ms(first)) / DAY / stepDays) * stepDays) : first);
   if (r.FREQ === 'DAILY') {
-    for (let d = skipTo(start, interval); steps++ < MAX_STEPS; d = addDays(d, interval)) {
+    for (let d = skipTo(start, interval); more(); d = addDays(d, interval)) {
       if (byDay && !byDay.includes(new Date(ms(d)).getUTCDay())) { if (d > limit) break; continue; }
       if (!take(d)) break;
     }
@@ -136,18 +140,21 @@ function repeats(start, rule, limit, untilOf, early) {
     const first = r.WKST === 'SU' ? 0 : 1; // the week starts on Monday unless it says Sunday
     const days = (byDay && byDay.length ? byDay : [new Date(ms(start)).getUTCDay()]).map((wd) => (wd - first + 7) % 7).sort((a, b) => a - b);
     let week = skipTo(addDays(start, -((new Date(ms(start)).getUTCDay() - first + 7) % 7)), 7 * interval);
-    loop: for (; steps++ < MAX_STEPS; week = addDays(week, 7 * interval)) {
+    loop: for (; more(); week = addDays(week, 7 * interval)) {
       for (const off of days) if (!take(addDays(week, off))) break loop;
     }
   } else if (r.FREQ === 'MONTHLY') {
-    loop: for (let i = 0; steps++ < MAX_STEPS; i += interval) {
+    // (no COUNT: begin at the month the wanted days start in, on the rule's own rhythm)
+    const ahead = count === Infinity && start < early ? (Number(early.slice(0, 4)) - sy) * 12 + (Number(early.slice(5, 7)) - 1 - sm) - 1 : 0;
+    loop: for (let i = Math.max(0, Math.floor(ahead / interval) * interval); more(); i += interval) {
       const y = sy + Math.floor((sm + i) / 12), m = (sm + i) % 12;
       for (const d of monthDates(y, m, r, sd)) if (!take(d)) break loop;
       if (y > Number(limit.slice(0, 4)) + 1) break;
     }
   } else if (r.FREQ === 'YEARLY') {
     const months = r.BYMONTH ? r.BYMONTH.split(',').map((x) => Number(x) - 1).filter((x) => Number.isInteger(x) && x >= 0 && x < 12).sort((a, b) => a - b) : [sm];
-    loop: for (let y = sy; steps++ < MAX_STEPS; y += interval) {
+    const yearsAhead = count === Infinity && start < early ? Number(early.slice(0, 4)) - sy - 1 : 0;
+    loop: for (let y = sy + Math.max(0, Math.floor(yearsAhead / interval) * interval); more(); y += interval) {
       for (const m of months) for (const d of monthDates(y, m, r, sd)) if (!take(d)) break loop;
       if (y > Number(limit.slice(0, 4)) + 1) break;
     }
@@ -186,6 +193,7 @@ function readEvents(source, { tz, from, to, max = 2000 }) {
   for (const e of raws) if (e.changed && e.uid) { if (!changed.has(e.uid)) changed.set(e.uid, []); changed.get(e.uid).push(e.changed); }
   const out = [];
   const limit = addDays(to, 2), early = addDays(from, -2);
+  const budget = { steps: MAX_FILE_STEPS, until: Date.now() + MAX_FILE_MS };
   for (const e of raws) {
     if (out.length >= max) break;
     if (e.status === 'CANCELLED' || !e.title) continue;
@@ -199,7 +207,11 @@ function readEvents(source, { tz, from, to, max = 2000 }) {
     if (e.rule && !e.changed) {
       const skip = new Set([...e.exdates, ...(changed.get(e.uid) || [])].map((w) => dateIn(w, s.tz)));
       const untilOf = (v) => { const w = when({ params: {}, value: v }, s.tz || tz); return w ? dateIn(w, s.tz) : null; };
-      dates = repeats(s.date, e.rule, limit, untilOf, addDays(early, -days - Math.ceil(minutes / 1440))).filter((d) => !skip.has(d));
+      dates = repeats(s.date, e.rule, limit, untilOf, addDays(early, -days - Math.ceil(minutes / 1440)), budget).filter((d) => !skip.has(d));
+      // UNTIL with a time of day ends a timed event at that moment, not at the end of that day
+      const um = !allDay && /(?:^|;)UNTIL=(\d{8}T\d{4,6}Z?)/i.exec(e.rule);
+      const uw = um ? when({ params: {}, value: um[1] }, s.tz || tz) : null;
+      if (uw && uw.time) { const end = toUtc(uw, uw.tz); dates = dates.filter((d) => toUtc({ date: d, time: s.time }, s.tz) <= end); }
     }
     for (const d of dates) {
       if (out.length >= max) break;
@@ -215,7 +227,8 @@ function readEvents(source, { tz, from, to, max = 2000 }) {
         if (b.date < from || a.date > to) continue;
         item = { date: a.date, time: a.time, endDate: b.date > a.date ? b.date : null, endTime: minutes > 0 ? b.time : null };
       }
-      out.push({ uid: `${e.uid || e.title}|${d}`, title: e.title, ...item, location: e.location || '', description: e.description || '' });
+      // (a meeting moved onto another day keeps the id of the day it was moved from, so two can share a day)
+      out.push({ uid: `${e.uid || e.title}|${e.changed ? dateIn(e.changed, s.tz) : d}`, title: e.title, ...item, location: e.location || '', description: e.description || '' });
     }
   }
   return out.sort((a, b) => `${a.date} ${a.time || ''}`.localeCompare(`${b.date} ${b.time || ''}`) || a.title.localeCompare(b.title));
