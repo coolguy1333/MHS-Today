@@ -561,7 +561,7 @@
       const head = h('div', { class: 'pd-head' }, h('strong', null, d === t ? `Today · ${fmtShortDay(d)}` : fmtShortDay(d)),
         h('span', { class: 'small muted pd-kind' }, di.schoolDay ? [di.dayLetter ? `Day ${di.dayLetter}` : 'Day ?', kind ? [' ', h('span', { class: 'day-kind' }, kind)] : null] : di.label || 'No school'));
       let body;
-      if (!di.schoolDay) body = h('p', { class: 'small muted' }, di.label ? `No school: ${di.label}.` : 'No school.');
+      if (!di.schoolDay) body = h('p', { class: 'small muted' }, di.mineOff ? `Your day off${di.label ? `: ${di.label}` : ''}. Only you see this.` : di.label ? `No school: ${di.label}.` : 'No school.');
       else if (!di.dayLetter) body = h('p', { class: 'small muted' }, "The day letter isn't set yet, so there's no telling which classes meet. Plans can be added once an admin sets it.");
       else {
         const { list, skipped } = meetingOn(di);
@@ -676,14 +676,14 @@
       const at = meetsOn(d, b.key);
       if (!at) return h('td', { class: 'pp-off' }, '–');
       const plan = S.plans[key(d, b.key)];
-      return h('td', null, h('div', { class: 'small' }, hourOf(at), plan && plan.lesson ? h('strong', null, ` · Lesson ${plan.lesson}`) : null), plan ? planParts(plan, true) : h('span', { class: 'muted' }, ''));
+      return h('td', null, h('div', { class: 'small' }, hourOf(at), plan && plan.lesson ? h('strong', null, ` · Lesson ${plan.lesson}`) : null, plan && plan.private ? h('em', { class: 'pp-note' }, ' · hidden from students') : null), plan ? planParts(plan, true) : h('span', { class: 'muted' }, ''));
     };
     fill($('print-area'),
       h('h1', null, only ? `Lesson plans: ${fmtLongDay(days[0])}` : `Lesson plans: week of ${short(days[0])}`),
       h('p', { class: 'small' }, `${me.name || 'Teacher'} · printed ${fmtShortDay(today())} · MHS Today`),
       h('table', { class: 'print-grid' },
-        h('thead', null, h('tr', null, h('th', null, 'Class'), days.map((d) => { const di = dayInfo(S.info.calendar, d); return h('th', null, fmtShortDay(d), h('div', { class: 'small' }, di.schoolDay ? (di.dayLetter ? `Day ${di.dayLetter}` : '') : (di.label || 'No school'))); }))),
-        h('tbody', null, mine.map((b) => h('tr', null, h('th', null, S.classes[b.key].name, h('div', { class: 'small' }, b.label)), days.map((d) => cell(d, b)))))));
+        h('thead', null, h('tr', null, h('th', null, 'Class'), days.map((d) => { const di = dayInfo(S.info.calendar, d); return h('th', null, fmtShortDay(d), h('div', { class: 'small' }, di.schoolDay ? [di.dayLetter ? `Day ${di.dayLetter}` : '', dayKind(di)].filter(Boolean).join(' · ') : (di.label || 'No school'))); }))),
+        h('tbody', null, mine.map((b) => h('tr', null, h('th', null, S.classes[b.key].name, b.label && b.label !== S.classes[b.key].name ? h('div', { class: 'small' }, b.label) : null), days.map((d) => cell(d, b)))))));
     document.body.classList.add('print-plans');
     try { window.print(); } finally { document.body.classList.remove('print-plans'); }
   }
@@ -761,7 +761,7 @@
     await load();
     toast(r.count > 1 ? `${r.count} steps undone` : `Undone: ${r.undone}`);
   }
-  const ago = (at) => { const m = Math.max(0, Math.round((Date.now() - at) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
+  const ago = (at) => { const m = Math.max(0, Math.round((Date.now() + (S.info.offset || 0) - at) / 60000)); return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; };
   function undoHistory() {
     const dlg = openPanel('Undo history',
       h('p', { class: 'small muted' }, 'Your last changes to lesson plans, newest first. They are kept for two weeks, also when you close the page.'),
@@ -931,7 +931,7 @@
     plan.homework ? h('div', { class: 'pb-hw' }, h('strong', null, 'HW: '), plan.homework) : null,
     !D.dense && plan.links.length ? h('div', { class: 'pb-links small' }, plan.links.map((l) => h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer' }, `${l.label || hostOf(l.url)} ↗`))) : null,
     opts.stranded ? h('div', { class: 'pb-warn small' }, 'Students won\'t see this: the class doesn\'t meet this day. ',
-      h('button', { class: 'linklike small', type: 'button', onclick: (e) => { e.stopPropagation(); busy(e.currentTarget, async () => { const r = await bump(d, b); await acted(r, 'Bumped to the next class day'); }); } }, 'Bump it forward')) : null,
+      S.preview ? null : h('button', { class: 'linklike small', type: 'button', onclick: (e) => { e.stopPropagation(); busy(e.currentTarget, async () => { const r = await bump(d, b); await acted(r, 'Bumped to the next class day'); }); } }, 'Bump it forward')) : null,
     S.preview ? null : h('div', { class: 'pb-tools' },
       h('button', { class: 'pb-edit', type: 'button', 'aria-label': `Edit ${c.name}, ${fmtShortDay(d)}`, onclick: (e) => { e.stopPropagation(); openSheet(d, b); } }, 'Edit'),
       h('button', { class: 'pb-more', type: 'button', 'data-menu': '1', 'aria-label': `More for ${c.name}, ${fmtShortDay(d)}`, 'aria-haspopup': 'menu', onclick: (e) => { e.stopPropagation(); boxMenu(e.currentTarget, d, b); } }, '⋯')));
@@ -1004,7 +1004,7 @@
         onclick: () => { S.phoneDay = d; showPhoneDay(); } }, h('span', null, fmtShortDay(d).slice(0, 3)), h('strong', null, String(Number(d.slice(8)))), h('span', { class: 'small' }, di.schoolDay ? (di.dayLetter || '') : 'off'));
     }));
     const wrap = h('div', { class: 'pg pb' }, tabs, grid);
-    const fix = stranded.length ? h('p', { class: 'notice pb-stranded' }, h('strong', null, `${plural(stranded.length, 'plan is', 'plans are')} on a day the class doesn't meet`), ' (a day off or a special schedule), so students won\'t see ' + (stranded.length === 1 ? 'it' : 'them') + '. ',
+    const fix = stranded.length && !S.preview ? h('p', { class: 'notice pb-stranded' }, h('strong', null, `${plural(stranded.length, 'plan is', 'plans are')} on a day the class doesn't meet`), ' (a day off or a special schedule), so students won\'t see ' + (stranded.length === 1 ? 'it' : 'them') + '. ',
       h('button', { class: 'btn small', type: 'button', id: 'fix-stranded', onclick: (e) => busy(e.currentTarget, async () => {
         // per class, from its first stranded day: that plan and the ones after it move to days the class meets
         const first = new Map();
@@ -1129,10 +1129,21 @@
       h('div', { class: 'sheet-body' }, ed.main, menu, preview),
       h('div', { class: 'sheet-foot' },
         h('button', { class: 'btn secondary danger', type: 'button', id: 'ed-delete', onclick: () => { if (ed.empty()) { dlg.close(); return; } ed.set(blank()).then(() => { toast('Deleted. It is in Recently deleted for three days.'); dlg.close(); }); } }, 'Delete'),
-        ed.state, h('button', { class: 'btn', type: 'button', onclick: () => dlg.close() }, 'Done')));
+        ed.state, h('button', { class: 'btn', type: 'button', onclick: (e) => busy(e.currentTarget, done) }, 'Done')));
     dlg.querySelector('.pb-chip').style.setProperty('--pb-color', bi.color || 'var(--primary)');
+    // Done and Escape save first; a plan the server refused (a bad link, say) keeps the pop-up open so
+    // what was typed isn't thrown away without a word
+    async function done() {
+      try { await ed.flush(); } catch { /* shown in the box */ }
+      if (S.failed.has(key(d, b)) && !confirm('This plan could not be saved (see the note at the bottom). Close anyway and lose the changes?')) return;
+      dlg.close();
+    }
+    dlg.addEventListener('cancel', (e) => { e.preventDefault(); done(); });
     dlg.addEventListener('close', async () => {
       try { await ed.flush(); } catch { /* shown in the box */ }
+      // (a second Escape closes it whatever happens: at least say that the plan was not saved)
+      if (S.failed.has(key(d, b))) toast(`The plan for ${fmtShortDay(d)} was not saved. Open it again to redo the change.`, 'error');
+      S.failed.delete(key(d, b));
       S.srvUndo = null; S.boxes.clear(); dlg.remove();
       await load();
     });
@@ -1393,7 +1404,7 @@
                 undone = r.removed ? { course: c.id, n: l.n, parts: r.removed } : null;
                 await paint(); await load();
               }) }, 'Delete')))))
-            : h('p', { class: 'small muted' }, 'No lessons yet: open a class day and choose "Make this Lesson 1".'))),
+            : h('p', { class: 'small muted' }, 'No lessons yet: open a class day and choose "Make it Lesson 1".'))),
         boxes.length >= 2 ? h('div', { class: 'plan-course-new' }, h('strong', null, 'Link hours of one course'),
           boxes.map((x) => h('label', { class: 'plan-check' }, x.input, ` ${S.classes[x.b.key].name} · ${x.b.label}`)), nm,
           h('label', { class: 'small' }, 'Lesson 1 is on or after', startIn),
@@ -1430,7 +1441,12 @@
       $(id).classList.toggle('on', S.view === v);
     }
     const q = new URLSearchParams({ view: S.view, ...(S.view === 'class' && S.block ? { class: S.block } : {}) });
-    history.replaceState(null, '', `plans.html?${q}${S.day === today() ? '' : `&day=${S.day}`}`); // (the day is in the address, not in what is remembered for next time)
+    // (the day is in the address, not in what is remembered for next time). A change of tab is a step
+    // Back returns from; moving along the weeks is not
+    const url = `plans.html?${q}${S.day === today() ? '' : `&day=${S.day}`}`;
+    if (S.pushNext && `${location.pathname.replace(/^.*\//, '')}${location.search}` !== url) history.pushState(null, '', url);
+    else history.replaceState(null, '', url);
+    S.pushNext = false;
     try { localStorage.setItem(VIEW_KEY, q.toString()); } catch { /* storage blocked */ }
 
     const days = shownDays();
@@ -1535,7 +1551,7 @@
   $('range-next').addEventListener('click', () => step(1));
   $('range-today').addEventListener('click', () => go(today(), true));
   for (const [id, v] of [['tab-grid', 'grid'], ['tab-week', 'week'], ['tab-class', 'class'], ['tab-month', 'month']]) {
-    $(id).addEventListener('click', () => { if (S.view !== v) { const from = S.view; S.view = v; go(from === 'month' || from === 'grid' ? (shownHasToday() ? today() : S.day) : S.day); } });
+    $(id).addEventListener('click', () => { if (S.view !== v) { const from = S.view; S.view = v; S.pushNext = true; go(from === 'month' || from === 'grid' ? (shownHasToday() ? today() : S.day) : S.day); } });
   }
   $('preview-btn').addEventListener('click', () => {
     if (!S.preview && S.pending.size) { toast('Wait a moment: a plan is still saving'); return; }
@@ -1553,7 +1569,7 @@
   inMenu('menu-student-link', () => {
     const url = `${location.origin}/teacher.html?t=${me.id}`;
     const box = h('input', { type: 'text', readonly: true, value: url, id: 'student-link-url', 'aria-label': 'Link for students', onfocus: (e) => e.target.select() });
-    const dlg = h('dialog', { class: 'share-dialog', 'aria-labelledby': 'student-link-title' },
+    const dlg = h('dialog', { class: 'dialog share-dialog', 'aria-labelledby': 'student-link-title' },
       h('div', { class: 'dialog-head' }, h('h2', { id: 'student-link-title' }, 'Link for students'),
         h('button', { class: 'linklike', type: 'button', 'aria-label': 'Close', onclick: () => dlg.close() }, '×')),
       h('p', null, 'Post this link in Google Classroom. Students sign in with their school account and see your plans for the class they have with you.'),
@@ -1579,6 +1595,14 @@
       api('GET', '/api/plans/courses').catch(() => []), api('GET', '/api/plans/templates').catch(() => []), api('GET', '/api/integrations').catch(() => null)]);
   } catch (e) { fill($('plans'), h('p', { class: 'notice error' }, e.message)); return; }
   // ?day= opens that day (?date=, from Today, its week); otherwise the view used last time, at today
+  addEventListener('popstate', () => {
+    const p = new URLSearchParams(location.search);
+    const v = p.get('view');
+    S.view = ['grid', 'week', 'month', 'class'].includes(v) ? v : 'grid';
+    if (p.get('class')) S.block = p.get('class');
+    const day = p.get('day');
+    go(day && MHSCalendar.parseDate(day) !== null ? day : today(), true);
+  });
   let params = new URLSearchParams(location.search);
   const asked = [params.get('day'), params.get('date')].find((x) => x && MHSCalendar.parseDate(x) !== null) || null;
   if (!asked && !params.has('view')) { try { params = new URLSearchParams(localStorage.getItem(VIEW_KEY) || ''); } catch { /* storage blocked */ } }

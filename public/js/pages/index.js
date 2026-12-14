@@ -20,9 +20,14 @@
   function listNames(names) {
     return names.length <= 3 ? names.join(', ') : `${names.slice(0, 3).join(', ')} and ${names.length - 3} more`;
   }
-  function go(date) {
+  // `from`: the button that was pressed ('prev' | 'next' | 'back'): the card is drawn again, so the
+  // keyboard goes back to the same button (or the nearest one left)
+  function go(date, from) {
     S.viewDate = date && date !== schoolClock(S.info).date ? date : null;
     renderAll();
+    const nav = $('day-head').querySelector('.day-nav');
+    const again = nav && from && (nav.querySelector(`[data-nav="${from}"]`) || nav.querySelector('button'));
+    if (again) again.focus();
   }
 
   function renderHead(m) {
@@ -74,9 +79,10 @@
       h('p', { class: 'day-sub muted' }, badge),
       notes,
       h('div', { class: 'day-nav' },
-        prev ? h('button', { class: 'btn secondary small', type: 'button', 'aria-label': 'Previous school day', onclick: () => go(prev) }, '← Previous') : null,
-        S.viewDate ? h('button', { class: 'btn small', type: 'button', onclick: () => go(null) }, 'Back to today') : null,
-        next ? h('button', { class: 'btn secondary small', type: 'button', 'aria-label': 'Next school day', onclick: () => go(next) }, 'Next →') : null,
+        // (Previous and Next never move: "Back to today" comes after them)
+        prev ? h('button', { class: 'btn secondary small', type: 'button', 'data-nav': 'prev', 'aria-label': 'Previous school day', onclick: () => go(prev, 'prev') }, '← Previous') : null,
+        next ? h('button', { class: 'btn secondary small', type: 'button', 'data-nav': 'next', 'aria-label': 'Next school day', onclick: () => go(next, 'next') }, 'Next →') : null,
+        S.viewDate ? h('button', { class: 'btn small', type: 'button', 'data-nav': 'back', onclick: () => go(null, 'back') }, 'Back to today') : null,
         h('a', { class: 'small simple-open-btn', href: '/simple', title: 'A big clock and the time left. Bookmark it, put it on a screen, or embed it.' }, 'Simple mode'))
     );
   }
@@ -464,6 +470,8 @@
       const box = clear($('load-error'));
       box.hidden = false;
       add(box, e.message + ' ', h('button', { class: 'linklike', type: 'button', style: { color: 'inherit' }, onclick: load }, 'Try again'));
+      // nothing was ever drawn: the cards stop saying "Loading…"
+      if (!S.info) for (const p of document.querySelectorAll('#main p.muted')) if (/^Loading…$/.test(p.textContent.trim())) p.textContent = 'Not loaded.';
     }
   }
 

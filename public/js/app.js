@@ -73,6 +73,13 @@ function toast(message, kind) {
     box = h('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' });
     add(document.body, box);
   }
+  // an open pop-up sits above the whole page (and dims it): the messages go in the browser's top layer
+  // too, re-shown so they are above a pop-up opened since (browsers without popover keep the old place)
+  if (box.showPopover) {
+    try { box.popover = 'manual'; if (box.matches(':popover-open')) box.hidePopover(); box.showPopover(); } catch { /* stays in the page */ }
+  }
+  // the same message twice in a row is shown once
+  if ([...box.children].some((x) => x.textContent === message)) return;
   const t = h('div', { class: 'toast' + (kind === 'error' ? ' error' : '') }, message);
   add(box, t);
   setTimeout(() => t.remove(), kind === 'error' ? 6000 : 2800);
@@ -514,7 +521,7 @@ function fmtEventWhen(e, today) {
   if (e.repeat) {
     const days = e.repeat.days.map((d) => WEEKDAY_SHORT[d]);
     const list = days.length > 1 ? `${days.slice(0, -1).join(', ')} & ${days[days.length - 1]}` : days[0];
-    return `Every ${list}${e.time ? ` · ${t(e.time)}${e.endTime ? ` – ${t(e.endTime)}` : ''}` : ''}${e.next ? ` · next ${day(e.next)}` : ' · no more meetings'}`;
+    return `Every ${list}${e.time ? ` · ${t(e.time)}${e.endTime ? ` – ${t(e.endTime)}` : ''}` : ''}${e.next ? ` · next ${day(e.next).replace(/^(Today|Tomorrow)$/, (w) => w.toLowerCase())}` : ' · no more meetings'}`;
   }
   if (!e.endDate) return day(e.date) + (e.time ? ` · ${t(e.time)}${e.endTime ? ` – ${t(e.endTime)}` : ''}` : '');
   if (!e.time) return `${day(e.date)} – ${day(e.endDate)}`;
