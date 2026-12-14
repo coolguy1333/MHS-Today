@@ -5,6 +5,8 @@
   await requireLogin();
   const { blockInfo, BLOCKS } = MHSBell;
   let info = null, sessions = [], data = null, todos = [], classes = {};
+  // the date new things are due by default: the next school day
+  const nextDue = () => MHSCalendar.nextSchoolDay(info.calendar, schoolClock(info).date) || '';
 
   // ---- messages after coming back from Google
   const MESSAGES = {
@@ -145,7 +147,7 @@
     e.preventDefault();
     busy(e.submitter, async () => {
       await api('POST', '/api/todos', { title: $('td-title').value, due: $('td-due').value || null, block: $('td-block').value || null });
-      $('td-title').value = '';
+      $('td-title').value = ''; $('td-due').value = nextDue(); // back to the usual date, so the next one isn't put on the last one's day by accident
       await loadTodos();
       $('td-title').focus(); // ready for the next one
     });
@@ -233,7 +235,7 @@
     e.preventDefault();
     busy(e.submitter, async () => {
       await api('POST', '/api/classwork', { block: $('ce-block').value, kind: $('ce-kind').value, title: $('ce-title').value, due: $('ce-due').value, notes: $('ce-notes').value });
-      $('ce-title').value = ''; $('ce-notes').value = '';
+      $('ce-title').value = ''; $('ce-notes').value = ''; $('ce-due').value = nextDue();
       $('class-add').open = false;
       toast('Added. Your classmates can see it now.');
       await loadClassItems();
@@ -276,11 +278,11 @@
   $('st-date').min = today;
   $('st-date').value = today;
   $('tk-due').value = MHSCalendar.nextSchoolDay(info.calendar, today) || '';
-  $('td-due').value = MHSCalendar.nextSchoolDay(info.calendar, today) || ''; // the usual: due next class day (clear it for no date)
+  $('td-due').value = nextDue(); // the usual: due next class day (clear it for no date)
   add($('td-block'), classOptions().map(([v, label]) => h('option', { value: v }, label)));
   $('td-block').hidden = !mine.length;
   $('ce-due').min = today;
-  $('ce-due').value = MHSCalendar.nextSchoolDay(info.calendar, today) || '';
+  $('ce-due').value = nextDue();
   await loadTodos(); // first: the class list marks what's already on it
   await Promise.all([loadTasks(), mine.length ? loadSessions() : null, mine.length ? loadClassItems() : null]);
 })();

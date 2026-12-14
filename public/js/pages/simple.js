@@ -90,7 +90,9 @@
     else out.title = "School's out";
     if (cur.status === 'in-class') out.current = cur.period;
     const next = cur.next || null;
-    if (next) out.next = `Next: ${periodName(day, next)} at ${fmtTime(next.start)}`;
+    // at lunch in the middle of the block (A or B lunch): back to the same class first, as Today says
+    if (eating && eating.minutesLeft < cur.minutesLeft) out.next = `Then: back to ${periodName(day, cur.period)} until ${fmtTime(cur.period.end)}`;
+    else if (next) out.next = `Next: ${periodName(day, next)} at ${fmtTime(next.start)}`;
     else if (cur.status === 'in-class') out.next = 'Last block of the day';
     return out;
   }
