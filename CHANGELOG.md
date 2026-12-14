@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.12.3](https://github.com/coolguy1333/MHS-Today/compare/v2.12.2...v2.12.3) (2026-12-14)
+
+
+### Bug Fixes
+
+* replace personal email with routing address ([e18559c](https://github.com/coolguy1333/MHS-Today/commit/e18559c217b749d9ae93fa0a7ee04d86d44b7c59))
+* replace personal email with routing address ([6f96e43](https://github.com/coolguy1333/MHS-Today/commit/6f96e4311484a6681c5ad05a3f890c1a31bc56d4))
+
 ## [2.12.2](https://github.com/coolguy1333/MHS-Today/compare/v2.12.1...v2.12.2) (2026-12-14)
 
 
