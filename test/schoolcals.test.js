@@ -182,3 +182,42 @@ test('school calendars: SCHOOL_CALENDARS=off asks Google for nothing', async () 
   assert.deepEqual([st.status, st.data.enabled, asked], [200, false, 0]);
   assert.deepEqual((await boss.get('/api/me/calendar/items')).data.items.filter((i) => i.kind === 'cal'), []);
 });
+
+test('school calendars: on a day off, only titles that say "no school" are dropped, not things to go to', async () => {
+  const now = cal.schoolNow(TZ).date;
+  let mon = cal.addDays(now, 7); while (new Date(cal.parseDate(mon)).getUTCDay() !== 1) mon = cal.addDays(mon, 1);
+  const tue = cal.addDays(mon, 1);
+  const { boss, kim } = await withCalendars({
+    [MHS]: ics(
+      ['UID:1', `DTSTART;VALUE=DATE:${ymd(mon)}`, 'SUMMARY:Winter Break'],
+      ['UID:2', `DTSTART;VALUE=DATE:${ymd(mon)}`, 'SUMMARY:No School - Winter Break'],
+      ['UID:3', `DTSTART;VALUE=DATE:${ymd(mon)}`, 'SUMMARY:Holiday Hoops Tournament'],
+      ['UID:4', `DTSTART;TZID=America/Chicago:${ymd(tue)}T180000`, 'SUMMARY:Winter Break Alumni Game'],
+      ['UID:5', `DTSTART;VALUE=DATE:${ymd(tue)}`, 'SUMMARY:Teacher In-Service'])
+  });
+  await boss.put('/api/admin/calendar', { anchorDate: cal.addDays(mon, -7), anchorLetter: 'A', noSchool: { [mon]: 'Winter break', [tue]: 'Winter break' } });
+  await boss.post('/api/admin/school-calendars/refresh', {});
+  const titles = (await kim.get('/api/me/calendar/items')).data.items.filter((i) => i.kind === 'cal').map((i) => i.title);
+  assert.deepEqual(titles.sort(), ['Holiday Hoops Tournament', 'Winter Break Alumni Game']);
+});
+
+test('school calendars: a calendar added while the others are being read is read right after', async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  const asked = [];
+  const fetchFn = async (url, opts) => {
+    const u = String(url);
+    if (!u.startsWith('https://calendar.google.com/')) return fetch(url, opts);
+    asked.push(decodeURIComponent(/\/ical\/([^/]+)\//.exec(u)[1]));
+    if (asked.length === 1) await gate; // the first read is slow
+    return new Response(ics(['UID:1', 'DTSTART;VALUE=DATE:20991231', 'SUMMARY:x']), { status: 200, headers: { 'content-type': 'text/calendar' } });
+  };
+  const ctx = await startApp({ mock, fetchFn, env: { SCHOOL_CALENDARS: 'on' } });
+  const boss = ctx.client(); await boss.signIn(mock, user(99, { email: 'admin@school.test' }));
+  await boss.put('/api/admin/school-calendars', { calendars: [{ id: 'a', label: 'A', name: 'A', calendarId: 'a@group.calendar.google.com' }] });
+  while (!asked.length) await new Promise((r) => setTimeout(r, 5));
+  await boss.put('/api/admin/school-calendars', { calendars: [{ id: 'a', label: 'A', name: 'A', calendarId: 'a@group.calendar.google.com' }, { id: 'b', label: 'B', name: 'B', calendarId: 'new@group.calendar.google.com' }] });
+  release();
+  const st = await boss.post('/api/admin/school-calendars/refresh', {});
+  assert.ok(asked.includes('new@group.calendar.google.com'));
+  assert.equal(st.data.calendars.find((c) => c.id === 'b').ok, true);
+});

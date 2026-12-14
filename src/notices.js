@@ -39,24 +39,26 @@ module.exports = function notices(app) {
     announcements: state.announcements, countdowns: state.countdowns, blockedWords: state.blockedWords
   }));
   route('PUT', '/api/admin/notices', { auth: 'admin' }, ({ user, body }) => {
+    const next = {};
     if (body.announcements !== undefined) {
       if (!Array.isArray(body.announcements) || body.announcements.length > MAX_ANNOUNCEMENTS) throw bad(`Up to ${MAX_ANNOUNCEMENTS} announcements`);
       const list = body.announcements.map(cleanAnnouncement);
       const at = list.findIndex((a) => !a);
       if (at >= 0) throw bad(`Announcement ${at + 1} needs text, a start date and an end date on or after it`);
-      state.announcements = list;
+      next.announcements = list;
     }
     if (body.countdowns !== undefined) {
       if (!Array.isArray(body.countdowns) || body.countdowns.length > MAX_COUNTDOWNS) throw bad(`Up to ${MAX_COUNTDOWNS} countdowns`);
       const list = body.countdowns.map(cleanCountdown);
       const at = list.findIndex((c) => !c);
       if (at >= 0) throw bad(`Countdown ${at + 1} needs a title and a date`);
-      state.countdowns = list;
+      next.countdowns = list;
     }
     if (body.blockedWords !== undefined) {
       if (!Array.isArray(body.blockedWords) || body.blockedWords.length > MAX_WORDS) throw bad(`Up to ${MAX_WORDS} words`);
-      state.blockedWords = cleanWords(body.blockedWords);
+      next.blockedWords = cleanWords(body.blockedWords);
     }
+    Object.assign(state, next); // all three checked first: a refused request changes nothing
     log(`Notices updated by admin ${user.id}`);
     db.save();
     return { announcements: state.announcements, countdowns: state.countdowns, blockedWords: state.blockedWords };

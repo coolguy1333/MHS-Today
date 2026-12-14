@@ -296,6 +296,19 @@
     for (const k of ['1', '2', '3', '4', '5']) {
       if (hasOwn(wt, k) && okType(wt[k]) && wt[k] !== 'daily') out.weekdayTypes[k] = wt[k];
     }
+    // Letters count on from a fix by skipping days off, so dropping year-old days off after an older fix
+    // would shift every letter since. Pin the first school day that is kept to the letter it has now,
+    // and let go of the fixes before it.
+    const dropped = Object.keys(ns).some((d) => okDate(d) && d < minDate);
+    if (dropped && out.letterFixes.length && out.letterFixes[0].date < minDate) {
+      const full = cleanCalendar(input);
+      const first = dayInfo(full, minDate).schoolDay ? minDate : nextSchoolDay(full, minDate, 1);
+      const letter = first ? dayInfo(full, first).dayLetter : null;
+      if (first && LETTERS.includes(letter)) {
+        out.letterFixes = [{ date: first, letter }, ...out.letterFixes.filter((x) => x.date > first)].slice(-MAX_FIXES);
+        out.anchorDate = first; out.anchorLetter = letter;
+      }
+    }
     return out;
   }
 

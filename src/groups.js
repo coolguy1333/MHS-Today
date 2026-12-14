@@ -235,8 +235,10 @@ module.exports = function groups(app) {
     if (hasOwn(g.members, t.id)) throw bad(`${t.name} is already in the group`);
     if (!g.advisorInvites.includes(t.id)) {
       if (g.advisorInvites.length >= 20) throw bad('Too many invitations are waiting');
+      // (inviting, taking back and inviting again must not become a way to ring a teacher's phone all day)
+      if (!isAdmin(user) && !limiter.hit(`advisor-invite:${user.id}`, 10, 3600e3)) throw new HttpError(429, 'That is a lot of invitations. Try again in an hour.');
       g.advisorInvites.push(t.id);
-      notify([t.id], 'groups', { title: `${g.name} invited you`, body: 'Be the group\'s advisor on MHS Today.', url: '/groups.html' });
+      if (g.approved) notify([t.id], 'groups', { title: `${g.name} invited you`, body: 'Be the group\'s advisor on MHS Today.', url: '/groups.html' });
       db.save();
     }
     return groupDetail(g, user);
@@ -556,15 +558,19 @@ module.exports = function groups(app) {
     const e = state.events.find((x) => x.id === params.id);
     if (!e || !canSee(e, user)) throw new HttpError(404, 'Event not found');
     if (!canEdit(e, user)) throw new HttpError(403, 'Only the organizers (or an admin) can change this event');
-    const fields = cleanEventFields(body, 7, e.category);
+    // an event that began a while ago (a weekly meeting, a trip under way) keeps its first day
+    const began = Math.round((cal.parseDate(today()) - cal.parseDate(e.date)) / 86400e3);
+    const fields = cleanEventFields(body, Math.max(7, Number.isFinite(began) ? began : 7), e.category);
     checkWords(fields.title, fields.description, fields.location);
-    Object.assign(e, fields, { edited: Date.now() });
-    if (body.signup === null || body.signup === false) e.signup = null;
+    // everything is checked before anything is changed
+    let signup = e.signup;
+    if (body.signup === null || body.signup === false) signup = null;
     else if (body.signup !== undefined) {
       const s = cleanSignup(body.signup);
       if (e.signup && s.limit && e.signup.people.length > s.limit) throw bad(`${e.signup.people.length} people already signed up, so the limit can't be lower than that`);
-      e.signup = { limit: s.limit, people: e.signup ? e.signup.people : [] };
+      signup = { limit: s.limit, people: e.signup ? e.signup.people : [] };
     }
+    Object.assign(e, fields, { edited: Date.now(), signup });
     db.save();
     return eventView(e, user);
   });
