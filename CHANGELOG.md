@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.12.1](https://github.com/coolguy1333/MHS-Today/compare/v2.12.0...v2.12.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* class names like Constructor no longer answer 500, and lesson numbers restart each school year ([670e2a3](https://github.com/coolguy1333/MHS-Today/commit/670e2a30b5fd104d6b1bf53035152f6a4c775b94))
+* deeply nested requests are refused, graduation runs once a year, restore keeps push devices ([9aea36b](https://github.com/coolguy1333/MHS-Today/commit/9aea36b9152ab0cfccb6861fb99ea1290fcd7c8c))
+* even spacing on every page and width, plus the bugs from the visual check ([770775e](https://github.com/coolguy1333/MHS-Today/commit/770775e5c0384f0b9dd4469f5709cfaffbbefdf0))
+* one spacing scale for every gap, margin and padding, with even card rhythm ([e803fe0](https://github.com/coolguy1333/MHS-Today/commit/e803fe02ddb841569ee9f5f4a4b59df6ebc1a345))
+* pages keep your place, and stop losing or hiding things ([2d6b56f](https://github.com/coolguy1333/MHS-Today/commit/2d6b56f8d6783ff392e679dd554175772959294d))
+* refused event and notice edits change nothing, and events that began weeks ago can be edited ([862a743](https://github.com/coolguy1333/MHS-Today/commit/862a743b25219c08f29512671a8f31a38dee556d))
+* saving the calendar never shifts day letters when year-old days off are dropped ([4930c1b](https://github.com/coolguy1333/MHS-Today/commit/4930c1bc0f00ce09bc7f77b87e9b947c6856d89f))
+* school calendar reader can't be stalled by a repeat rule and reads long-running rules right ([c71a1fb](https://github.com/coolguy1333/MHS-Today/commit/c71a1fb7dc122c638e041fe18ac8b952b1024f67))
+* server audit findings (audit log bypass, 500s, graduation, day letters, calendar reader) ([a64536a](https://github.com/coolguy1333/MHS-Today/commit/a64536a571affef6a6fd13ee7afad223679db5d7))
+* tables that scroll sideways on a phone can be reached with the keyboard ([169d956](https://github.com/coolguy1333/MHS-Today/commit/169d95610c64128b6d543ec7b56f1e24912b504f))
+
 ## [2.12.0](https://github.com/coolguy1333/MHS-Today/compare/v2.11.0...v2.12.0) (2026-12-13)
 
 
