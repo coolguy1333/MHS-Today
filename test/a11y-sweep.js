@@ -1,6 +1,6 @@
 'use strict';
 // Part of test/e2e.js: every page as every kind of person, on a phone (390 px) and a desktop (1280 px),
-// in light and dark. Fails on serious or critical axe violations, pages wider than the screen, tap targets
+// in light and dark, and on two tablet widths (768 and 1024 px, light only: the layout is the same in dark). Fails on serious or critical axe violations, pages wider than the screen, tap targets
 // smaller than 24 x 24 px (WCAG 2.5.8, with its inline-link and spacing exceptions), console errors, and
 // headings that skip a level or a page without exactly one h1 and one <main>.
 // The people and data come from test/seed.js (the same made-up school as `npm run demo`).
@@ -15,6 +15,8 @@ const PAGES = ['/', '/simple.html', '/simple.html?schedule=1', '/schedule.html',
   '/about.html', '/terms.html', '/share.html', '/admin.html', '/login.html', '/offline.html', '/no-such-page'];
 const ROLES = ['signedout', 'newstudent', 'student', 'verified', 'leader', 'pending', 'teacher', 'teacher2', 'admin', 'owner', 'senior'];
 const SIZES = [{ name: 'phone', width: 390, height: 844, isMobile: true, hasTouch: true }, { name: 'desktop', width: 1280, height: 900 }];
+// tablets: between the phone layout and the full one, where columns get squeezed (768 has the tab bar, 1024 the nav)
+const TABLETS = [{ name: 'tablet', width: 768, height: 1024, isMobile: true, hasTouch: true }, { name: 'small laptop', width: 1024, height: 768 }];
 const SCHEMES = ['light', 'dark'];
 // Layouts change with the clock (finished periods, a weekend week, an advisory day), so a smaller set of
 // people and pages is checked again at other moments of the seeded week (test/seed.js: Monday is Day A,
@@ -125,6 +127,7 @@ async function sweep({ browser, mock, step }) {
     };
     const combos = [];
     for (const role of ROLES) for (const size of SIZES) for (const scheme of SCHEMES) combos.push({ role, size, scheme });
+    for (const role of ROLES) for (const size of TABLETS) combos.push({ role, size, scheme: 'light' });
     let checked = 0;
     async function runCombo({ role, size, scheme, pages = PAGES, phase = '' }) {
       const context = await browser.newContext({ viewport: { width: size.width, height: size.height }, isMobile: !!size.isMobile, hasTouch: !!size.hasTouch, colorScheme: scheme });
@@ -182,7 +185,7 @@ async function sweep({ browser, mock, step }) {
         phaseViews += checked - before;
       }
     } finally { Date.now = pinned; }
-    step(`accessibility sweep: ${checked - phaseViews} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark), plus ${phaseViews} at ${PHASES.map((p) => p.name).join(' and ')}, with axe, overflow, tap targets, headings and console`);
+    step(`accessibility sweep: ${checked - phaseViews} page views (${ROLES.length} roles x ${PAGES.length} pages x 390/1280 x light/dark and 768/1024 light), plus ${phaseViews} at ${PHASES.map((p) => p.name).join(' and ')}, with axe, overflow, tap targets, headings and console`);
   } finally {
     await app.close();
     fs.rmSync(dataDir, { recursive: true, force: true });

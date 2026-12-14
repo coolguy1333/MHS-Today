@@ -186,7 +186,7 @@
           <summary>Public links</summary>
           <p class="small muted">People can make read-only pages of their own plans, calendar, schedule or group that anyone with the link can open without signing in. Choose who may, and turn off any link.</p>
           <label><span>Who can make public links</span>
-            <select id="shares-mode"><option value="on">Everyone</option><option value="teachers">Teachers only</option><option value="off">Nobody (all links stop working)</option></select></label>
+            <select id="shares-mode" class="fit"><option value="on">Everyone</option><option value="teachers">Teachers only</option><option value="off">Nobody (all links stop working)</option></select></label>
           <p class="small muted" id="shares-count" role="status"></p>
           <div id="shares-list"></div>
         </details>
@@ -262,7 +262,7 @@
             <label><span>To</span><input type="date" id="audit-to" /></label>
             <div class="row"><button class="btn" type="submit">Show</button><button class="linklike" type="button" id="audit-clear">Clear filters</button></div>
           </form>
-          <div class="table-wrap"><table class="audit-table"><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Details</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
+          <div class="table-wrap" tabindex="0" role="region" aria-label="Audit log table"><table class="audit-table"><thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Details</th></tr></thead><tbody id="audit-rows"></tbody></table></div>
           <p><button class="btn small secondary" type="button" id="audit-more" hidden>Older</button></p>
         </div>
       </section>

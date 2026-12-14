@@ -5,7 +5,8 @@
   const { formatTime } = MHSBell;
   const token = (location.hash.match(/t=([0-9a-f]{48})/) || [])[1];
   const body = $('share-body');
-  const gone = (msg) => { $('share-title').textContent = 'This link doesn\'t work'; $('share-sub').textContent = msg || 'It may have been turned off or run out. Ask the person who sent it for a new one.'; fill(body); };
+  addEventListener('hashchange', () => location.reload()); // another share link pasted into the same tab
+  const gone = (msg) => { $('share-title').textContent = 'This link doesn\'t work'; $('share-sub').textContent = msg || 'It may have been turned off or run out. Ask the person who sent it for a new one.'; fill(body, h('p', null, h('a', { class: 'btn secondary', href: '/' }, 'Open MHS Today'))); };
   if (!token) return gone('The link is not complete. Copy all of it and try again.');
   let data, info;
   try {

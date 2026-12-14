@@ -70,7 +70,12 @@
 
   const repeat = repeatPicker($('date'));
   $('repeat-slot').replaceWith(repeat.el);
-  $('cat-filter').addEventListener('change', render);
+  // the kind picked lives in the address (events.html?kind=sports)
+  { const k = new URLSearchParams(location.search).get('kind'); if (k && [...$('cat-filter').options].some((o) => o.value === k)) $('cat-filter').value = k; }
+  $('cat-filter').addEventListener('change', () => {
+    history.replaceState(null, '', location.pathname + ($('cat-filter').value ? `?kind=${encodeURIComponent($('cat-filter').value)}` : '') + location.hash);
+    render();
+  });
   $('date').addEventListener('change', () => { $('end-date').min = $('date').value; });
   $('event-form').addEventListener('submit', (e) => {
     e.preventDefault();

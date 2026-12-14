@@ -337,7 +337,7 @@
       class: 'btn small' + (current === value ? '' : ' secondary'), type: 'button', 'aria-pressed': String(current === value),
       onclick: (e) => { if (current !== value) busy(e.currentTarget, run || (() => setType(value))); }
     }, label);
-    const offName = h('input', { type: 'text', maxlength: '60', placeholder: 'Name, like Thanksgiving break (optional)', 'aria-label': 'Name of the day off', value: di.label || '' });
+    const offName = h('input', { type: 'text', maxlength: '60', placeholder: 'Name (optional)', 'aria-label': 'Name of the day off', value: di.label || '' });
     fill(panel,
       h('div', { class: 'row between' }, h('strong', null, fmtLongDay(d)), h('span', { class: 'small muted' }, di.schoolDay ? `Day ${di.dayLetter || '?'}` : 'No school')),
       h('div', { class: 'row' }, allTypes().map((t) => choice(t, typeName(t))), choice('off', 'Day off', dayOff)),
@@ -666,7 +666,8 @@
     // names, notes and lunch times typed by hand: checked as they change
     // (a period's own times are handled when the change is complete, above: reading them here first would hide how far they moved)
     form.oninput = (ev) => { if (!['day-end', 'start', 'end', 'lunch-in', 'hour'].includes(ev.target.name)) { readEditor(); showProblems(); } };
-    showProblems();
+    // a brand-new, empty schedule has nothing to fix yet: the list appears once something is typed
+    if (editing.key || editing.label || editing.periods.length) showProblems();
   }
   $('custom-new').addEventListener('click', () => openEditor(null));
   $('custom-editor').addEventListener('submit', (ev) => {
@@ -700,9 +701,9 @@
       closeEditor();
     });
   });
-  $('month-prev').addEventListener('click', () => { month = shiftMonth(month, -1); renderMonth(); });
-  $('month-next').addEventListener('click', () => { month = shiftMonth(month, 1); renderMonth(); });
-  $('month-today').addEventListener('click', () => { month = monthOf(today()); renderMonth(); });
+  $('month-prev').addEventListener('click', () => { month = shiftMonth(month, -1); picked = null; renderMonth(); renderDayPanel(); });
+  $('month-next').addEventListener('click', () => { month = shiftMonth(month, 1); picked = null; renderMonth(); renderDayPanel(); });
+  $('month-today').addEventListener('click', () => { month = monthOf(today()); picked = null; renderMonth(); renderDayPanel(); });
   $('anchor-form').addEventListener('submit', (e) => {
     e.preventDefault();
     busy(e.submitter, () => saveLetter($('anchor-date').value, $('anchor-letter').value));
@@ -768,7 +769,8 @@
       u.interests && u.interests.length ? h('p', { class: 'small muted' }, `Interests: ${u.interests.join(', ')}`) : null,
       u.archived ? h('p', { class: 'notice small' }, `Archived at graduation; deleted ${fmtShortDay(new Date(u.archived.deleteAfter).toISOString().slice(0, 10))} unless you restore it. `,
         h('button', { class: 'btn small', type: 'button', onclick: change({ archived: false }, `${u.name} restored`) }, 'Restore account')) : null,
-      h('div', { class: 'action-list' },
+      // (the server refuses any change to an owner from an admin who isn't one)
+      u.owner && !me.owner ? h('p', { class: 'small muted' }, 'This person is a site owner. Only another owner can change their account.') : h('div', { class: 'action-list' },
         u.teacherPending ? h('button', { class: 'btn small', type: 'button', onclick: change({ teacherApproved: true }, `${u.name} approved as a teacher`) }, 'Approve as a teacher') : null,
         u.admin ? h('p', { class: 'small muted' }, 'Admins can always post events.') : h('button', {
           class: 'btn small' + (u.verified ? ' secondary' : ''), type: 'button', 'aria-label': `${u.verified ? 'Unverify' : 'Verify'} ${u.name}`,
@@ -795,7 +797,7 @@
         u.owner || u.id === me.id ? null : h('button', {
           class: 'btn small secondary', type: 'button', 'aria-label': `${u.admin ? 'Remove admin from' : 'Make admin:'} ${u.name}`,
           onclick: (e) => {
-            if (!confirm(u.admin ? `Remove ${u.name}'s admin access?` : `Make ${u.name} an admin? They will be able to manage people, events, links, the calendar and backups.`)) return;
+            if (!confirm(u.admin ? `Remove ${u.name}'s admin access?` : `Make ${u.name} an admin? They will be able to manage people, events, links and the calendar.`)) return;
             change({ admin: !u.admin }, u.admin ? `${u.name} is no longer an admin` : `${u.name} is now an admin`)(e);
           }
         }, u.admin ? 'Remove admin' : 'Make admin'),
@@ -993,12 +995,14 @@
   // ======================================================================= Feedback
   const FB_TYPES = { bug: "🐞 Something's broken", idea: '💡 Idea', question: '❓ Question', other: '💬 Other' };
   let inbox = [];
+  const drafts = new Map(); // replies being typed, kept while the list is drawn again (Mark seen, Done, a new message)
   function renderFeedback() {
     const f = $('fb-filter').value;
     const shown = inbox.filter((x) => (f === 'open' ? x.status !== 'done' : !f || x.status === f));
     $('fb-count').textContent = `${shown.length} shown`;
     fill($('fb-list'), shown.length ? shown.map((x) => {
-      const reply = h('textarea', { rows: '2', maxlength: '2000', placeholder: 'Write a reply. They see it on their Feedback page.', 'aria-label': `Reply to ${x.from ? x.from.name : 'this'}` });
+      const reply = h('textarea', { rows: '2', maxlength: '2000', placeholder: 'Write a reply. They see it on their Feedback page.', 'aria-label': `Reply to ${x.from ? x.from.name : 'this'}`, oninput: () => drafts.set(x.id, reply.value) });
+      reply.value = drafts.get(x.id) || '';
       const setStatus = (s) => (e) => busy(e.currentTarget, async () => { await api('PUT', `/api/admin/feedback/${x.id}`, { status: s }); await loadFeedback(); });
       return h('div', { class: 'card feedback-item' + (x.status === 'new' ? ' unread' : '') },
         h('div', { class: 'row between' }, h('strong', null, FB_TYPES[x.type]), h('span', { class: `badge status-${x.status}` }, x.status)),
@@ -1009,7 +1013,7 @@
           class: 'stack reply-form',
           onsubmit: (e) => {
             e.preventDefault();
-            busy(e.submitter, async () => { await api('POST', `/api/admin/feedback/${x.id}/reply`, { text: reply.value }); toast('Reply sent'); await loadFeedback(); });
+            busy(e.submitter, async () => { await api('POST', `/api/admin/feedback/${x.id}/reply`, { text: reply.value }); drafts.delete(x.id); toast('Reply sent'); await loadFeedback(); });
           }
         }, reply, h('div', { class: 'row' }, h('button', { class: 'btn small', type: 'submit' }, 'Send reply'),
           x.status !== 'seen' ? h('button', { class: 'btn small secondary', type: 'button', onclick: setStatus('seen') }, x.status === 'done' ? 'Reopen' : 'Mark seen') : null,
