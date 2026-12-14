@@ -158,7 +158,7 @@ a { color: var(--link); }
 .card > :last-child { margin-bottom: 0; }
 /* (a card often ends in a wrapper a script fills: its last paragraph adds nothing under it either) */
 .card > :last-child > :last-child { margin-bottom: 0; }
-h1 { font-size: 1.6rem; margin: 0 0 var(--sp-3); }
+h1 { font-size: 1.6rem; margin: 0 0 var(--sp-3); text-wrap: balance; }
 h2 { font-size: 1.15rem; margin: 0 0 var(--sp-2h); }
 h3 { font-size: 1rem; margin: var(--sp-4) 0 var(--sp-1h); }
 p { margin: 0 0 var(--sp-3); }
@@ -206,6 +206,7 @@ input[type="file"] { padding: var(--sp-2); }
 .form-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--sp-3); }
 input[type="date"], input[type="time"] { min-width: 0; }
 .form-grid .wide { grid-column: 1 / -1; }
+.form-grid > label.check { align-self: end; padding-bottom: var(--sp-2h); }
 @media (max-width: 560px) { .form-grid { grid-template-columns: minmax(0, 1fr); } }
 .inline-field { display: flex; gap: var(--sp-2); align-items: stretch; }
 .inline-field input { flex: 1; min-width: 0; }
@@ -213,7 +214,7 @@ input[type="date"], input[type="time"] { min-width: 0; }
 .check input { margin-top: var(--sp-1); }
 /* every tick box and radio next to a line of text is one size */
 .check input[type=checkbox], .check input[type=radio] { width: 18px; height: 18px; flex: none; margin-top: 3px; }
-.check.small { font-size: 0.9rem; }
+.check.small { font-size: 0.875rem; }
 
 .btn {
   display: inline-block; background: var(--primary); color: var(--on-primary); border: 1px solid transparent; padding: var(--sp-2) var(--sp-4);
@@ -238,7 +239,11 @@ input[type="date"], input[type="time"] { min-width: 0; }
 #toasts { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); display: flex; flex-direction: column; gap: var(--sp-2); z-index: 50; width: min(92vw, 420px); }
 @media (max-width: 860px) { #toasts { bottom: calc(80px + env(safe-area-inset-bottom)); z-index: 52; } }
 #toasts[popover] { inset: auto auto 20px 50%; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
-@media (max-width: 860px) { #toasts[popover] { bottom: calc(80px + env(safe-area-inset-bottom)); } }
+@media (max-width: 860px) {
+  #toasts[popover] { bottom: calc(80px + env(safe-area-inset-bottom)); }
+  /* the More sheet sits where toasts go: they move to the top while it is open */
+  body:has(.more-sheet:not([hidden])) #toasts[popover] { top: calc(var(--sp-4) + env(safe-area-inset-top)); bottom: auto; }
+}
 .toast { background: #1f2937; color: #fff; padding: var(--sp-2h) var(--sp-4); border-radius: 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.3); }
 .toast.error { background: var(--danger); }
 
@@ -247,7 +252,7 @@ input[type="date"], input[type="time"] { min-width: 0; }
 .badge.muted { background: var(--border); color: var(--muted); }
 
 /* ---- dashboard ---- */
-.day-title { margin: 0; }
+.day-title { margin: 0; text-wrap: balance; }
 .day-sub { margin: var(--sp-1) 0 0; }
 .day-title + .notice, .day-sub + .notice, .day-sub + div > .notice:first-child { margin-top: var(--sp-3); }
 .day-nav { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin-top: var(--sp-3); }
@@ -380,7 +385,7 @@ fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .post:last-child { border-bottom: none; }
 .post > p { margin: var(--sp-1h) 0; overflow-wrap: anywhere; }
 .post.announcement { border-left: 4px solid var(--gold-edge); padding-left: var(--sp-2h); }
-.reply { margin: var(--sp-1h) 0 0 38px; padding-left: var(--sp-2h); border-left: 2px solid var(--border); overflow-wrap: anywhere; }
+.post .reply { margin: var(--sp-1h) 0 0 38px; padding-left: var(--sp-2h); border-left: 2px solid var(--border); overflow-wrap: anywhere; }
 .reply-form { margin: var(--sp-1h) 0 var(--sp-1) 38px; }
 .reply-form input { padding: var(--sp-1h) var(--sp-2h); }
 .poll { padding: var(--sp-2) 0 var(--sp-3); border-bottom: 1px solid var(--border); }
@@ -483,6 +488,11 @@ button.wk-day:hover { border-color: var(--link); }
 .jump a { padding: var(--sp-1h) var(--sp-3); border: 1px solid var(--border); border-radius: 999px; background: var(--card); text-decoration: none; font-size: 0.9rem; }
 .jump a:hover { border-color: var(--link); }
 html { scroll-padding-top: var(--sp-3); }
+/* the tab bar (and a sticky save bar) cover the bottom of a phone: what's scrolled to stays above them */
+@media (max-width: 860px) {
+  html:has(body.has-tabbar) { scroll-padding-bottom: calc(80px + env(safe-area-inset-bottom)); }
+  html:has(.save-bar.dirty) { scroll-padding-bottom: calc(150px + env(safe-area-inset-bottom)); }
+}
 
 /* ---- Assignments: add in one line ---- */
 .quick-add { margin-bottom: var(--sp-3); }
@@ -559,7 +569,8 @@ html { scroll-padding-top: var(--sp-3); }
 .card.feedback-item, .card.feedback-item:last-child { padding: var(--sp-4) var(--sp-5); border-bottom: 1px solid var(--border); }
 .feedback-item .reply-form { margin-left: 0; }
 .feedback-item p { margin: var(--sp-1h) 0; }
-.reply { margin: var(--sp-2) 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--primary); background: var(--bg); border-radius: 0 8px 8px 0; }
+/* (feedback replies; the group board's replies are the indented .post .reply above) */
+.feedback-item .reply { margin: var(--sp-2) 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border-left: 3px solid var(--primary); background: var(--bg); border-radius: 0 8px 8px 0; }
 .pre { white-space: pre-wrap; }
 .badge.status-new { background: var(--border); color: var(--text); }
 .badge.status-seen { background: #dbe4ff; color: #183890; }
@@ -640,6 +651,8 @@ a.stat:hover { border-color: var(--primary); }
 }
 .dialog::backdrop { background: rgba(10, 16, 32, 0.55); }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2h); margin-bottom: var(--sp-3); }
+/* a long dialog scrolls under its title: the × stays in reach */
+.dialog > .dialog-head:first-child { position: sticky; top: calc(-1 * var(--sp-5)); z-index: 1; margin-top: calc(-1 * var(--sp-5)); padding-top: var(--sp-5); padding-bottom: var(--sp-2); background: var(--card); }
 .dialog-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 .dialog-head .linklike { font-size: 1.6rem; line-height: 1; text-decoration: none; color: var(--muted); flex: none; }
 .dialog { overflow-x: hidden; }
@@ -866,7 +879,12 @@ body.teacher .student-only { display: none !important; }
 @media (max-width: 720px) { .names-only .slot { grid-template-columns: 1fr auto; } }
 body:not(.teacher) .teacher-only { display: none !important; }
 /* ---- placing a profile photo ---- */
-.crop-dialog { width: min(92vw, 380px); }
+.crop-dialog { width: min(calc(100vw - 24px), 380px); }
+@media (max-width: 400px) { .crop-dialog { padding: var(--sp-4); } }
+.crop-actions { flex-wrap: nowrap; gap: var(--sp-1h); }
+.crop-actions > * { flex: none; white-space: nowrap; }
+.crop-actions .linklike { margin-left: auto; }
+@media (max-width: 340px) { .crop-actions { flex-wrap: wrap; } }
 .crop-stage { position: relative; width: min(300px, 76vw); aspect-ratio: 1; margin: var(--sp-1h) auto var(--sp-1); overflow: hidden; border-radius: 12px; touch-action: none; cursor: grab; background: #000; }
 .crop-stage.dragging { cursor: grabbing; }
 .crop-stage canvas { display: block; width: 100%; height: 100%; }
@@ -899,12 +917,14 @@ body:not(.teacher) .teacher-only { display: none !important; }
 .cal-time { font-weight: 700; margin-right: var(--sp-1); }
 .cal-more { font-size: 0.7rem; color: var(--muted); }
 .cal-agenda:not(:empty) { margin-top: var(--sp-3); }
+.cal-earlier { margin-bottom: var(--sp-2h); }
+.lunch-share { margin: 0 0 var(--sp-5); }
 .cal-day-list { padding: var(--sp-2h) 0; border-top: 1px solid var(--border); }
 .cal-day-list h3 { margin: 0 0 var(--sp-1h); }
 .cal-day-list.today h3::after { content: "Today"; margin-left: var(--sp-2); font-size: 0.7rem; padding: 1px var(--sp-2); border-radius: 999px; background: var(--gold-edge); color: #1f1f1f; vertical-align: 2px; }
 .cal-item { padding: var(--sp-1h) var(--sp-2h); margin-bottom: var(--sp-1h); border-left: 4px solid var(--k); border-radius: 6px; background: color-mix(in srgb, var(--k) 9%, transparent); }
 .cal-phone-list { display: none; }
-@media (max-width: 720px) {
+@media (max-width: 860px) {
   .cal-grid, .cal-picked { display: none; }
   .cal-phone-list { display: block; }
 }
@@ -914,6 +934,8 @@ body.agreeing .tabbar, body.agreeing .nav-wide { display: none !important; } bod
 .cal-links { display: grid; gap: var(--sp-2); margin: var(--sp-2) 0 var(--sp-3); }
 .cal-link-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3); padding: var(--sp-2h) var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius); }
 .cal-link-row.all { border-color: var(--primary); }
+.cal-links > p { margin: 0; }
+.cal-links > .cal-link-row + p { margin-top: var(--sp-2); }
 /* ---- lesson plans (teachers) ---- */
 .plan-week { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--sp-2h); }
 .plan-day { display: grid; align-content: start; gap: var(--sp-2h); padding: var(--sp-2h); border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); min-width: 0; }
@@ -1088,6 +1110,8 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 .plan-google { display: grid; gap: var(--sp-1); padding-top: var(--sp-1h); border-top: 1px dashed var(--border); }
 /* the toolbar menu */
 .plan-menu { position: relative; }
+/* on a wide screen More stays at the right, even on a row of its own, so its menu (opening leftwards) fits */
+@media (min-width: 761px) { .plan-menu { margin-left: auto; } }
 .plan-menu summary { cursor: pointer; list-style: none; min-height: 36px; display: inline-flex; align-items: center; }
 .plan-menu summary::-webkit-details-marker { display: none; }
 .plan-menu-items { position: absolute; right: 0; z-index: 5; display: grid; gap: var(--sp-0); min-width: 15rem; padding: var(--sp-1h); border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.2); }
@@ -1133,7 +1157,11 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 .pb-grid.flip { grid-template-columns: minmax(6rem, 0.5fr) repeat(var(--pb-cols, 5), minmax(8.5rem, 1fr)); overflow-x: auto; }
 .pb-grid > * { border-right: 1px solid var(--border); border-bottom: 1px solid var(--border); min-width: 0; }
 .pb-corner { background: var(--bg); }
-.pb-dayhead { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-0) var(--sp-1h); padding: var(--sp-1h) var(--sp-2); background: var(--bg); }
+/* the day's name and its kind on the left, the cog in the top right: every column's header starts at the same line */
+.pb-dayhead { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; align-items: start; column-gap: var(--sp-1h); padding: var(--sp-1h) var(--sp-2); background: var(--bg); }
+.pb-dayhead > .pb-dayname { grid-column: 1; grid-row: 1; justify-self: start; text-align: left; }
+.pb-dayhead > .small { grid-column: 1; grid-row: 2; }
+.pb-dayhead > .pb-cog { grid-column: 2; grid-row: 1 / span 2; }
 .pb-dayhead.today { box-shadow: inset 0 3px 0 var(--gold-edge); }
 .pb-dayname { font: inherit; font-weight: 700; padding: var(--sp-0) 0; border: 0; background: none; color: var(--text); cursor: pointer; text-align: left; }
 .pb-dayname:hover { text-decoration: underline; }
@@ -1252,7 +1280,7 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 @media print { .pb-menu, .pb-tools, .pb-cog, .pb-add, .pb-daytabs, .pb-search, .pb-undo { display: none !important; } }
 .plan-more .plan-extras label.check { display: flex; align-items: flex-start; gap: var(--sp-2); font-weight: 400; }
 .plan-extras .check input { flex: none; width: 18px; height: 18px; margin-top: var(--sp-0); }
-.pb-classhead .reach-badge { white-space: normal; justify-self: start; text-align: left; }
+.pb-classhead .reach-badge { white-space: normal; justify-self: start; text-align: left; border-radius: 10px; }
 @media (max-width: 760px) {
   .pb-search { min-width: 0; flex-basis: 100%; }
   .pb-search input { min-width: 0; }
@@ -1300,7 +1328,7 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 }
 
 /* people who can't make public links (students, unless an admin allows it) get no Share buttons */
-.no-share #share-cal, .no-share #share-schedule, .no-share #share-page, .no-share #menu-share, .no-share .share-btn, .no-share #share-card { display: none; }
+.no-share #share-cal, .no-share #share-schedule, .no-share #share-page, .no-share #lunch-share, .no-share #menu-share, .no-share .share-btn, .no-share #share-card { display: none; }
 
 .dot.dot-none { background: var(--primary); }
 
@@ -1315,6 +1343,7 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 /* "Semester 2 has started" on Today */
 .semester-note p { margin: 0 0 var(--sp-2); }
 .semester-note .row { gap: var(--sp-2); margin: 0; }
+.notice .btn.secondary { color: inherit; border-color: currentColor; }
 .student-link-see { margin: var(--sp-3) 0 0; }
 /* Export and Import plans (the planner's More menu) */
 .plan-io, .plan-io fieldset, .plan-io-classes { display: grid; gap: var(--sp-2); }
@@ -1342,7 +1371,7 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 .plan-tabs button { white-space: nowrap; }
 @media (min-width: 761px) {
   /* the editor: both columns can shrink, and the add links sit at the start like everything else */
-  .pb-editor .plan-box { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); }
+  .pb-editor .plan-box { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); }
 }
 .pb-editor .plan-more .linklike { justify-self: start; }
 @media (max-width: 760px) {
@@ -1360,3 +1389,38 @@ button.pg-cell:focus-visible { outline: 3px solid var(--gold-edge); outline-offs
 /* the tab bar's longest labels ("Assignments", "Lesson plans") fit a 360 px phone */
 @media (max-width: 400px) { .tab { font-size: 0.62rem; letter-spacing: -0.02em; } }
 #import-preview td:nth-child(-n+2) { white-space: nowrap; }
+
+/* the More menu: three short groups instead of one long list */
+.plan-menu-head { font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding: var(--sp-2) var(--sp-2) var(--sp-0); }
+.plan-menu-head:first-child { padding-top: var(--sp-1); }
+.plan-main .plan-agenda { margin-top: var(--sp-2h); }
+/* a plan box's badges wrap onto two lines in a narrow column: a rounded box, not a lozenge */
+.pb-box .badge { border-radius: 6px; }
+/* the dashed outline of a plan students won't see sits around the box, so its label lines up with the next column's */
+.pb-box.stranded { margin: calc(-1 * (var(--sp-1h) + 1px)); }
+/* the custom schedule editor on a phone: arrows and × on the first line, the note box full width, no empty dot */
+@media (max-width: 720px) {
+  .period-edit .move-cell { grid-row: 1; grid-column: 1; }
+  .period-edit > button { grid-row: 1; grid-column: 2; }
+  .period-edit > input[name=info] { grid-column: 1 / -1; }
+  .what-dot:not(.on) { display: none; }
+}
+/* sign-up: the note under the Student / Teacher tiles */
+.choice-row + .small { margin-top: var(--sp-2); }
+
+/* calendar links: the name on the left, its three buttons on the right, the same in every row */
+@media (min-width: 561px) { .cal-link-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; } }
+.cal-links + details, .cal-links + details.small { margin-bottom: var(--sp-3); }
+/* "Group not found" and the like: a heading with a notice under it */
+.day-title + .notice { margin-top: var(--sp-3); }
+/* Friends: the result of a friend code sits apart from the Find row */
+#confirm-box { margin-top: var(--sp-3); }
+/* the Report link is as big as the links beside it (it stays muted) */
+.report-btn { font-size: inherit; }
+.small .report-btn { font-size: inherit; }
+/* avatar colours: eight swatches fit one row on a phone */
+@media (max-width: 400px) { .picker .swatch, .picker .emoji { width: 32px; height: 32px; } }
+/* shared bell tables: no line under the last row */
+.share-bells tr:last-child td, .share-bells tr:last-child th { border-bottom: 0; }
+.share-bells td, .share-bells th { border-bottom: 0; }
+.share-links .btn { text-align: start; }

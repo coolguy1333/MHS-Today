@@ -20,7 +20,7 @@
   if (!r.listed) {
     sub.textContent = '';
     fill(body, h('div', { class: 'card' },
-      isTeacher(me) ? h('p', null, 'These plans are for this teacher\'s students.')
+      isTeacher(me) ? [h('p', null, 'These plans are for this teacher\'s students. Your own plans, and the link for your students, are on Lesson plans.'), h('p', null, h('a', { class: 'btn small secondary', href: 'plans.html' }, 'Open Lesson plans'))]
         : [h('p', null, h('strong', null, 'One step first. '), `To see these plans, put "${r.teacher.lastName}" as the teacher of the class you have with them on My classes (in the right color block).`),
           h('p', { class: 'small muted' }, 'After that, the plans also show next to the class on Today and on your calendar.'),
           h('p', null, h('a', { class: 'btn', href: 'schedule.html' }, 'Open My classes'))]));
