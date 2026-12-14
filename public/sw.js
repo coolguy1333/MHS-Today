@@ -38,6 +38,7 @@ self.addEventListener('fetch', (e) => {
     } catch (err) {
       const hit = await caches.match(req, { ignoreSearch: !isApi });
       if (hit) return hit;
+      if (req.mode === 'navigate' && url.pathname === '/') { const home = await caches.match('/index.html'); if (home) return home; } // "/" is Today
       if (req.mode === 'navigate') return (await caches.match('/offline.html')) || Response.error();
       throw err;
     }

@@ -5,7 +5,7 @@
   const params = new URLSearchParams(location.search);
   let me = null;
   try { me = (await getMe()).user; } catch { /* the page still reads fine */ }
-  $('export-link').hidden = !me;
+  $('export-item').hidden = !me; // (the whole line: a bullet without its link reads as broken)
   if (!me || !me.mustAgree) return;
   $('agree-card').hidden = false;
   document.body.classList.add('agreeing'); // nothing else to go to until they agree
