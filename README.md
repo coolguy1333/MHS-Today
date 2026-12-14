@@ -149,7 +149,7 @@ It refuses to start with `NODE_ENV=production` or with `GOOGLE_CLIENT_ID`/`GOOGL
 
 ## Tests
 
-`npm test` runs the unit and integration tests (no dependencies, no network, Google is mocked). `npm run test:e2e` drives the real pages in Chromium (needs Playwright: `npm i --no-save playwright && npx playwright install chromium`). Both run on every push and pull request. More detail on how the app works is in [`DOCS.md`](./DOCS.md).
+`npm test` runs the unit and integration tests (no dependencies, no network, Google is mocked). `npm run test:e2e` drives the real pages in Chromium (needs Playwright: `npm i --no-save playwright && npx playwright install chromium`). The browser run also checks every page as every kind of person for accessibility problems, pages wider than the screen and too-small tap targets on a phone (390 px), tablets (768 and 1024 px) and a desktop (1280 px). Both run on every push and pull request. To look at the pages yourself, `node test/ui-shots.js` saves a full-page screenshot of every page, person, width and theme from the local demo (`npm run demo`) into `ui-shots/`. More detail on how the app works is in [`DOCS.md`](./DOCS.md).
 
 ## Releases
 
