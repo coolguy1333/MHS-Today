@@ -1,5 +1,16 @@
 # Changelog
 
+## [2.12.2](https://github.com/coolguy1333/MHS-Today/compare/v2.12.1...v2.12.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* **calendar:** no repeated text, even rows, month limits and earlier days on phones ([71eeddd](https://github.com/coolguy1333/MHS-Today/commit/71eeddd3edb9a3104c1cadb91bac6e5d9a7e1ca0))
+* everything left from the bug hunt (plans, calendar, spacing, addresses) ([4ee1a9f](https://github.com/coolguy1333/MHS-Today/commit/4ee1a9f41e3bac7743fbe6364d8a91526230d9be))
+* keep the day, admin tab and page section in the address ([4af0ec0](https://github.com/coolguy1333/MHS-Today/commit/4af0ec04b576cb02d81faeb27b374ec1dfece044))
+* **plans:** editor layout, grouped More menu, month status and locked bumps ([36155a7](https://github.com/coolguy1333/MHS-Today/commit/36155a784715540ed8e6d91f414d5378d3b9441f))
+* **ui:** spacing, wrapping and wording on the remaining pages ([7ae0865](https://github.com/coolguy1333/MHS-Today/commit/7ae0865a2d8bedbd384a234f0d6c9bd2cf8e5a0e))
+
 ## [2.12.1](https://github.com/coolguy1333/MHS-Today/compare/v2.12.0...v2.12.1) (2026-12-14)
 
 
