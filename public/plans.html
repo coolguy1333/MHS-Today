@@ -21,7 +21,7 @@
   <main class="container" id="main">
     <noscript><p class="notice">MHS Today needs JavaScript turned on to work.</p></noscript>
     <h1>Lesson plans</h1>
-    <p class="muted">Your week, class by class. Double-click a box to type in it; Edit opens the whole plan. Students see each plan next to the class on their Today page and calendar.</p>
+    <p class="muted" id="plan-lead">Your week, class by class. Double-click a box to type in it; Edit opens the whole plan. Students see each plan next to the class on their Today page and calendar.</p>
     <div class="card plan-intro" id="plan-intro" hidden></div>
     <div class="plan-tabs" role="tablist" aria-label="How to plan">
       <button class="plan-tab" type="button" role="tab" id="tab-grid" aria-controls="plan-panel">Week</button>
@@ -50,18 +50,21 @@
         <details class="plan-menu" id="plan-menu" hidden>
           <summary class="btn small secondary">More</summary>
           <div class="plan-menu-items">
+            <span class="plan-menu-head" aria-hidden="true">This week</span>
             <button class="linklike" type="button" id="menu-copy" title="Last week's plans, class by class, into this week's empty days">Copy last week</button>
             <button class="linklike" type="button" id="menu-usetpl">Use or manage templates</button>
-            <button class="linklike" type="button" id="menu-savetpl">Save this week as a template</button>
+            <button class="linklike" type="button" id="menu-savetpl">Save as a template</button>
             <button class="linklike" type="button" id="menu-lessons">Lessons for several hours</button>
             <button class="linklike" type="button" id="menu-print">Print the week</button>
+            <span class="plan-menu-head" aria-hidden="true">How it looks</span>
             <button class="linklike" type="button" id="menu-flip">Days down the side</button>
             <button class="linklike" type="button" id="menu-dense">Titles only</button>
             <button class="linklike" type="button" id="menu-student" aria-pressed="false">Student view</button>
+            <span class="plan-menu-head" aria-hidden="true">Files and sharing</span>
             <button class="linklike" type="button" id="menu-export">Export plans…</button>
             <button class="linklike" type="button" id="menu-import">Import plans…</button>
             <button class="linklike" type="button" id="menu-trash">Recently deleted</button>
-            <button class="linklike" type="button" id="menu-student-link">Link for students (Google Classroom)…</button>
+            <button class="linklike" type="button" id="menu-student-link">Link for students…</button>
             <button class="linklike" type="button" id="menu-share">Share a public link…</button>
             <button class="linklike" type="button" id="menu-google" hidden>Send plans to Google Calendar</button>
           </div>
@@ -75,7 +78,7 @@
       <p class="notice small" id="preview-note" hidden>Student view: exactly what your students see. On their Today page each plan shows under the class (by the name they typed for it); on their calendar it's an entry for that day.</p>
       <div id="plans"><p class="muted">Loading…</p></div>
     </div>
-    <details class="card plan-help">
+    <details class="card plan-help" id="plan-howto">
       <summary>How students see your plans</summary>
       <p class="small">A student sees your plan when their <a href="schedule.html">My classes</a> has your last name as the teacher of the same color block (or of their advisory, for your advisory). The class name only has to match when another teacher has your last name. Each class shows how many students that is. When another teacher shares it, the page shows what students call the class, and you can switch to their name with one click.</p>
       <p class="small">Prep or duty periods (a class named "Prep", "Planning" or "Duty") don't get a plan box.</p>
