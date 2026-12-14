@@ -3,7 +3,7 @@
   renderNav('login');
   const params = new URLSearchParams(location.search);
   const wanted = params.get('next') || '';
-  const next = /^[a-z]+\.html(\?[A-Za-z0-9_=&.-]{0,100})?$/.test(wanted) ? wanted : 'index.html';
+  const next = /^[a-z]+\.html(\?[A-Za-z0-9_=&.-]{0,100})?(#[a-z-]{1,20})?$/.test(wanted) ? wanted : 'index.html';
   const MESSAGES = {
     denied: 'Sign-in was cancelled.',
     state: 'That sign-in attempt expired. Please try again.',

@@ -20,7 +20,7 @@
   $('agree-btn').addEventListener('click', (e) => busy(e.currentTarget, async () => {
     await api('POST', '/api/me/agree', { version: me.termsVersion, ...(pickRole ? { role: role() } : {}) });
     const next = params.get('next');
-    location.href = next && /^[a-z]+\.html(\?[A-Za-z0-9_=&.%-]{0,200})?$/.test(next) && !next.startsWith('terms.html') ? next : 'index.html';
+    location.href = next && /^[a-z]+\.html(\?[A-Za-z0-9_=&.%-]{0,200})?(#[a-z-]{1,20})?$/.test(next) && !next.startsWith('terms.html') ? next : 'index.html';
   }));
   $('decline-btn').addEventListener('click', () => signOut());
 })();
