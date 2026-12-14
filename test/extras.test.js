@@ -23,6 +23,8 @@ async function as(ctx, n, extra) {
 const owner = (ctx) => as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
 const today = () => cal.schoolNow('America/Chicago').date;
 const day = (n) => cal.addDays(today(), n);
+// the first weekday from `n` days ahead (a day off on a Saturday isn't a day off at all)
+const weekday = (n) => { let d = day(n); while ([0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay())) d = cal.addDays(d, 1); return d; };
 
 // ---------------------------------------------------------------- notices
 
@@ -82,7 +84,7 @@ test('calendar: a private feed link with my events, study sessions and no-school
   const carWash = (await ann.get('/api/events')).data.find((e) => e.title === 'Car wash');
   await ann.post(`/api/events/${carWash.id}/signup`, { on: true });
   await ann.post('/api/study', { block: 'yellow', title: 'Quiz prep; ch. 1, 2', date: day(1), time: '15:00', place: 'Library' });
-  await boss.put('/api/admin/calendar', { noSchool: { [day(5)]: 'Fall break' } });
+  await boss.put('/api/admin/calendar', { noSchool: { [weekday(5)]: 'Fall break' } });
 
   assert.deepEqual((await ann.get('/api/me/calendar')).data, { url: null, parts: null });
   const { url, parts } = (await ann.post('/api/me/calendar')).data;
@@ -95,7 +97,7 @@ test('calendar: a private feed link with my events, study sessions and no-school
   assert.match(ics, /^BEGIN:VCALENDAR\r\n/);
   assert.match(ics, /SUMMARY:Car wash/);
   assert.match(ics, /SUMMARY:Study: Quiz prep\\; ch\. 1\\, 2 \(Algebra II\)/, 'text is escaped');
-  assert.match(ics, new RegExp(`DTSTART;VALUE=DATE:${day(5).replace(/-/g, '')}`), 'no-school days are all-day events');
+  assert.match(ics, new RegExp(`DTSTART;VALUE=DATE:${weekday(5).replace(/-/g, '')}`), 'no-school days are all-day events');
   assert.match(ics, /SUMMARY:No school: Fall break/);
   assert.doesNotMatch(ics, /Public game/, 'only events that are yours');
   assert.ok(ics.split('\r\n').every((l) => Buffer.byteLength(l) <= 75), 'lines are folded');
