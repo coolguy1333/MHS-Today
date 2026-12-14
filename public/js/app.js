@@ -31,7 +31,7 @@ async function api(method, url, body) {
 // This page (and its query), to come back to after signing in or agreeing to the terms.
 function hereForNext() {
   const page = location.pathname.split('/').pop() || 'index.html';
-  return /^[a-z]+\.html$/.test(page) ? page + (/^\?[A-Za-z0-9_=&.-]{0,100}$/.test(location.search) ? location.search : '') : 'index.html';
+  return /^[a-z]+\.html$/.test(page) ? page + (/^\?[A-Za-z0-9_=&.-]{0,100}$/.test(location.search) ? location.search : '') + (/^#[a-z-]{1,20}$/.test(location.hash) ? location.hash : '') : 'index.html';
 }
 function goToLogin() { location.href = 'login.html?next=' + encodeURIComponent(hereForNext()); }
 function goToTerms() {
@@ -463,7 +463,7 @@ function calendarLinksEl(feeds) {
       h('div', { class: 'row nowrap' },
         h('a', { class: 'btn small', href: googleCalUrl(f.url), target: '_blank', rel: 'noopener noreferrer', 'aria-label': `Google: add ${name}` }, 'Google'),
         h('a', { class: 'btn small secondary', href: f.url.replace(/^https?:/, 'webcal:'), 'aria-label': `iPhone / Mac: add ${name}` }, 'iPhone / Mac'),
-        h('button', { class: 'btn small secondary', type: 'button', 'aria-label': `Copy the ${name} link`, onclick: () => copyText(f.url) }, 'Copy link')));
+        h('button', { class: 'btn small secondary', type: 'button', 'aria-label': `Copy the ${name} link`, onclick: () => copyText(f.url) }, 'Copy')));
   };
   return h('div', { class: 'cal-links' },
     feeds.bothInUse ? h('p', { class: 'small cal-warn', role: 'status' }, h('strong', null, 'Your calendar app is fetching both option 1 and option 2, so things show up twice. '),

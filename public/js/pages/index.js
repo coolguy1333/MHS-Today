@@ -24,6 +24,7 @@
   // keyboard goes back to the same button (or the nearest one left)
   function go(date, from) {
     S.viewDate = date && date !== schoolClock(S.info).date ? date : null;
+    history.replaceState(null, '', location.pathname + (S.viewDate ? `?date=${S.viewDate}` : '') + location.hash); // (a reload or a shared link opens the same day)
     renderAll();
     const nav = $('day-head').querySelector('.day-nav');
     const again = nav && from && (nav.querySelector(`[data-nav="${from}"]`) || nav.querySelector('button'));
@@ -475,6 +476,8 @@
     }
   }
 
+  { const asked = new URLSearchParams(location.search).get('date') || '';
+    if (/^\d{4}-\d\d-\d\d$/.test(asked) && !isNaN(utcDate(asked))) S.viewDate = asked; }
   load();
   // Nothing runs while the tab is hidden (Chromebooks keep many tabs open); coming back catches up.
   setInterval(() => { if (!document.hidden) tick(); }, 15000);

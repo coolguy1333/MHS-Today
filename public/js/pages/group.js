@@ -67,7 +67,8 @@
           p.role === 'leader' ? 'Remove leader' : 'Make leader'),
         me.admin ? h('button', { class: 'linklike', type: 'button', onclick: (e) => setRole(e, p, p.role === 'advisor' ? 'member' : 'advisor', p.role === 'advisor' ? `${p.name} is no longer the advisor` : `${p.name} is now an advisor`) },
           p.role === 'advisor' ? 'Remove advisor' : 'Make advisor') : null,
-        h('button', { class: 'linklike danger', type: 'button', onclick: (e) => { if (confirm(`Remove ${p.name} from the group?`)) setRole(e, p, null, `${p.name} removed`); } }, 'Remove'))
+        // (an advisor is changed or removed by an admin only: the server refuses anyone else)
+        p.role === 'advisor' && !me.admin ? null : h('button', { class: 'linklike danger', type: 'button', onclick: (e) => { if (confirm(`Remove ${p.name} from the group?`)) setRole(e, p, null, `${p.name} removed`); } }, 'Remove'))
         : null)));
   }
   // ---- advisors: leaders find a teacher and invite them; invitations waiting can be taken back
@@ -96,7 +97,7 @@
 
   // ---- board: posts, replies, polls (members and admins)
   const ago = (ms) => {
-    const m = Math.floor((Date.now() - ms) / 60000);
+    const m = Math.floor((Date.now() + (info ? info.offset || 0 : 0) - ms) / 60000); // (the server's clock, as everywhere else)
     return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : new Date(ms).toLocaleDateString();
   };
   const multiline = (text) => text.split('\n').flatMap((line, i) => (i ? [h('br'), line] : [line]));

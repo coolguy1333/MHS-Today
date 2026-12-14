@@ -2,7 +2,7 @@
 (async function () {
   renderNav('lunch');
   await requireLogin();
-  $('share-page').hidden = false;
+  $('lunch-share').hidden = false;
   $('share-page').addEventListener('click', () => openShare('lunch'));
   const { dayInfo, nextSchoolDay } = MHSCalendar;
   const { formatTime, lunchFor, lunchTimes } = MHSBell;
