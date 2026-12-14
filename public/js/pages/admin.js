@@ -66,7 +66,8 @@
   // ---- tabs (the open tab is in the address, so reloading stays on it)
   const tabs = [...$('tabs').querySelectorAll('[role=tab]')];
   const loaders = {}; // tab -> function that (re)loads it when opened
-  function openTab(name, focus) {
+  // `step`: a click or the drop-down: Back returns to the tab before (arrow keys just move along)
+  function openTab(name, focus, step) {
     const tab = tabs.find((t) => t.dataset.tab === name && !t.hidden) || tabs[0];
     for (const t of tabs) {
       const on = t === tab;
@@ -76,7 +77,8 @@
     }
     if (focus) tab.focus();
     syncPicker(tab.dataset.tab);
-    history.replaceState(null, '', `#${tab.dataset.tab}`);
+    if (step && location.hash !== `#${tab.dataset.tab}`) history.pushState(null, '', `#${tab.dataset.tab}`);
+    else history.replaceState(null, '', `#${tab.dataset.tab}`);
     if (loaders[tab.dataset.tab]) loaders[tab.dataset.tab]().catch((e) => toast(e.message, 'error'));
   }
   // on a phone the tabs are a drop-down instead (ten tabs would wrap onto four rows)
@@ -84,11 +86,11 @@
     const name = (t) => t.firstChild.textContent.trim() + (t.querySelector('.count:not([hidden])') ? ` (${t.querySelector('.count').textContent})` : '');
     fill($('tab-select'), tabs.filter((t) => !t.hidden).map((t) => h('option', { value: t.dataset.tab, selected: t.dataset.tab === current }, name(t))));
   }
-  $('tab-select').addEventListener('change', (e) => openTab(e.currentTarget.value));
+  $('tab-select').addEventListener('change', (e) => openTab(e.currentTarget.value, false, true));
   window.addEventListener('hashchange', () => openTab(location.hash.slice(1))); // the Overview's #people / #feedback links
   for (const t of tabs) {
     t.setAttribute('aria-controls', `tab-${t.dataset.tab}`);
-    t.addEventListener('click', () => openTab(t.dataset.tab));
+    t.addEventListener('click', () => openTab(t.dataset.tab, false, true));
     t.addEventListener('keydown', (e) => { // arrow keys move between tabs
       const shown = tabs.filter((x) => !x.hidden);
       const i = shown.indexOf(t);

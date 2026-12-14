@@ -51,7 +51,9 @@ test('post-sign-in destination is limited to our own pages', async () => {
   const ctx = await startApp({ mock });
   const ok = await ctx.client().signIn(mock, user(1), 'friends.html?code=ABCDEFGHJK');
   assert.equal(ok.headers.get('location'), '/friends.html?code=ABCDEFGHJK');
-  for (const evil of ['//evil.test', 'https://evil.test/x', 'javascript:alert(1)', '/\\evil.test', 'x.html/../../y', 'index.html?<script>', '../index.html']) {
+  // a section of the page comes back too (Profile → Account, say)
+  assert.equal((await ctx.client().signIn(mock, user(1), 'account.html#account')).headers.get('location'), '/account.html#account');
+  for (const evil of ['//evil.test', 'index.html#x"><b>', 'index.html#//evil.test', 'https://evil.test/x', 'javascript:alert(1)', '/\\evil.test', 'x.html/../../y', 'index.html?<script>', '../index.html']) {
     const r = await ctx.client().signIn(mock, user(1), evil);
     assert.equal(r.headers.get('location'), '/index.html', evil);
   }

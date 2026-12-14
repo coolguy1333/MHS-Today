@@ -27,7 +27,7 @@
       <h2 id="h-profile">Profile</h2>
       <p class="notice" id="locked-note" hidden>An admin has locked your profile, so it can't be changed right now.</p>
       <form id="profile-form" class="form-grid">
-        <label class="wide"><span>Display name (shown to your friends, in name search and on events you add)</span>
+        <label class="wide"><span id="name-label">Display name (shown to your friends, in name search and on events you add)</span>
           <input type="text" id="name" maxlength="40" required /></label>
         <div class="wide">
           <span class="field-label">Avatar</span>
@@ -136,7 +136,7 @@
     </div>
     <div class="card" id="delete-card">
       <h2>Delete my account</h2>
-      <p class="small muted">Removes your classes, your events, and your friend connections for good. You can always sign in again to start over.</p>
+      <p class="small muted" id="delete-note">Removes your classes, your events, and your friend connections for good. You can always sign in again to start over.</p>
       <form id="delete-form" class="stack">
         <label><span>Type <strong>DELETE</strong> to confirm</span><input type="text" id="confirm-delete" autocomplete="off" /></label>
         <button class="btn danger" type="submit" id="delete-btn" disabled>Delete my account</button>

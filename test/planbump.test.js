@@ -311,3 +311,19 @@ test('a teacher\'s own day off: plans bump past it, students get nothing for it,
   assert.equal((await t.post('/api/plans/days-off/remove', { date: day(2) })).status, 404);
   assert.equal((await kim.put('/api/plans/days-off', { date: day(1) })).status, 403);
 });
+
+test('bump from a day whose own plan is locked: nothing moves (no empty day is left behind)', async () => {
+  const { t, day, put, where } = await school();
+  await put('red', 0, 'Assembly', { locked: true }); await put('red', 1, 'L2'); await put('red', 3, 'L3');
+  await put('blue', 0, 'B0'); await put('blue', 1, 'B1');
+  const before = await where();
+  const one = await t.post('/api/plans/bump', { date: day(0), block: 'red' });
+  assert.equal(one.status, 400);
+  assert.match(one.data.error, /locked to that day, so there is nothing to bump/);
+  assert.deepEqual(await where(), before);
+  // the whole day: the locked class stays as it is, the others are bumped
+  const all = await t.post('/api/plans/bump', { date: day(0) });
+  assert.equal(all.status, 200, JSON.stringify(all.data));
+  assert.deepEqual(await where(), before, 'English 11 (red) is untouched');
+  assert.notDeepEqual(await where('blue'), ['0:B0', '1:B1'], 'the other class moved');
+});

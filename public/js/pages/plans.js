@@ -14,7 +14,7 @@
   const me = await requireLogin();
   if (!isTeacher(me)) { location.replace('index.html'); return; }
   if (me.teacherPending) { // a new teacher account, not approved by an admin yet
-    for (const el of [document.querySelector('.plan-tabs'), $('plan-head'), $('plan-tools'), $('plan-intro')]) if (el) el.hidden = true;
+    for (const el of [document.querySelector('.plan-tabs'), $('plan-head'), $('plan-tools'), $('plan-intro'), $('plan-lead'), $('plan-howto') || document.querySelector('#main details')]) if (el) el.hidden = true;
     fill($('plans'),
       h('p', { class: 'notice' }, 'Your teacher account is waiting for an MHS Today admin (the people who run the site) to check that it is really staff and approve it. You can write lesson plans once it is; your Today page will say so.'),
       h('p', null, 'Meanwhile, add the classes you teach on ', h('a', { href: 'schedule.html' }, 'My classes'), ', so they are ready to plan the moment you are approved.'));
@@ -188,10 +188,12 @@
     if (!el) return;
     // Days and One class show one day, and say how the whole week stands
     const weekKeys = (only) => S.days.flatMap((d) => meetingOn(dayInfo(S.info.calendar, d)).list.filter((x) => !free(S.classes[x.block].name) && (!only || x.block === only)).map((x) => key(d, x.block)));
-    const shown = S.view === 'grid' ? S.cells : S.view === 'class' ? weekKeys(S.block) : S.view === 'week' ? weekKeys() : [...S.boxes.keys()];
+    const month = S.day.slice(0, 7);
+    const shown = S.view === 'grid' ? S.cells : S.view === 'class' ? weekKeys(S.block) : S.view === 'week' ? weekKeys()
+      : S.view === 'month' ? weekKeys().filter((k) => k.startsWith(month)) : [...S.boxes.keys()];
     if (!shown.length) { el.textContent = ''; return; }
     const planned = shown.filter((k) => S.plans[k]).length;
-    const what = S.view === 'class' ? `${S.classes[S.block].name} classes planned this week` : S.view === 'grid' ? 'class days planned this week' : 'classes planned this week';
+    const what = S.view === 'class' ? `${S.classes[S.block].name} classes planned this week` : S.view === 'grid' ? 'class days planned this week' : S.view === 'month' ? 'class days planned this month' : 'classes planned this week';
     const save = S.failed.size ? h('span', { class: 'bad' }, `${plural(S.failed.size, 'plan', 'plans')} not saved`)
       : S.pending.size ? 'Saving…' : 'All changes saved';
     const lost = S.days.reduce((n, d) => n + unseenBlocks(d, dayInfo(S.info.calendar, d)).filter((b) => S.view !== 'class' || b === S.block).length, 0);
@@ -261,7 +263,7 @@
     let shown = 1;
     const addLink = h('button', { class: 'linklike small', type: 'button', onclick: () => { shown = Math.min(3, shown + 1); layout(); rows[shown - 1].url.focus(); } }, '+ Another link');
     const more = h('div', { class: 'plan-more' },
-      h('label', { class: 'small' }, 'Goal', goal), stepsWrap, h('label', { class: 'small' }, 'Homework', hw), h('label', { class: 'small' }, 'Quiz or test', assess),
+      h('label', { class: 'small' }, 'Goal', goal), opts.full ? null : stepsWrap, h('label', { class: 'small' }, 'Homework', hw), h('label', { class: 'small' }, 'Quiz or test', assess),
       h('div', { class: 'plan-links' }, h('span', { class: 'small' }, 'Links (https only; students tap them)'),
         rows.map((r) => h('div', { class: 'plan-link-row' }, r.url, r.name)), addLink),
       h('p', { class: 'small muted' }, 'Links only, no file uploads. Students will see them. No student names or grades.'), extras);
@@ -429,7 +431,8 @@
       skipBtn.hidden = !(course ? L.lesson || empty : L.lesson && !empty);
     }
     const onInput = () => { state.textContent = ''; S.pending.add(k); layout(); actions(); status(); clearTimeout(timer); timer = setTimeout(save, 800); };
-    const wrap = h('div', { class: 'plan-box' }, lessonBar, h('div', { class: 'plan-main' }, titleBox, box), h('div', { class: 'plan-more-bar' }, toggle, chips), more);
+    // (the full editor: the steps go under the text, where there is room)
+    const wrap = h('div', { class: 'plan-box' }, lessonBar, h('div', { class: 'plan-main' }, titleBox, box, opts.full ? stepsWrap : null), h('div', { class: 'plan-more-bar' }, toggle, chips), more);
     wrap.addEventListener('input', onInput);
     wrap.addEventListener('change', onInput);
     wrap.addEventListener('focusout', (e) => { if (!wrap.contains(e.relatedTarget)) save(); });
@@ -626,7 +629,7 @@
     const di = dayInfo(S.info.calendar, d);
     const at = di.schoolDay && di.dayLetter ? meetingOn(di).list.find((x) => x.block === block) : null;
     if (!di.schoolDay || (di.dayLetter && !at)) return [reachPanel(block), h('p', { class: 'muted' }, `${c.name} has no class days around ${fmtShortDay(d)}.`)];
-    const kind = dayKind(di);
+    const kind = block === ADVISORY && di.scheduleType === 'advisory' ? '' : dayKind(di); // (Advisory on an advisory day says it once)
     const when = at ? [`${di.dayLetter ? `Day ${di.dayLetter} · ` : ''}${hourOf(at)}`, h('br'), times(at.period), kind ? [' · ', h('span', { class: 'day-kind' }, kind)] : null] : 'Day letter not set yet';
     const next = classDay(block, d, 1), prev = classDay(block, d, -1);
     const row = h('div', { class: 'plan-row' + (d === t ? ' today' : '') + (d < t ? ' past' : '') },
@@ -881,7 +884,7 @@
     popMenu(anchor, `${S.classes[b].name}, ${fmtLongDay(d)}: plan actions`, [
       ['Quick edit', () => quickEdit(d, b)],
       ['Move or copy…', () => moveDialog(d, b)],
-      ['Bump this class forward', () => busy(null, async () => { const r = await bump(d, b); await acted(r, `${plural(r.moved, 'plan', 'plans')} bumped forward`); })],
+      plan.locked ? null : ['Bump this class forward', () => busy(null, async () => { const r = await bump(d, b); await acted(r, `${plural(r.moved, 'plan', 'plans')} bumped forward`); })], // (a locked plan has nothing to bump)
       flag('locked', 'Lock to this day', 'Unlock'),
       flag('private', 'Hide from students', 'Show to students'),
       ['Delete', () => busy(null, async () => { await savePlan(d, b, blank()); S.srvUndo = null; render(); toast('Deleted. It is in Recently deleted for three days.'); }), { danger: true }]
@@ -1243,13 +1246,13 @@
       location.href = `/api/plans/export?from=${from.value}&to=${to.value}&classes=${blocks.join(',')}&format=${format}`; // (a download: the page stays)
     };
     const dlg = openPanel('Export plans',
-      h('p', null, 'Download your plans as a file. The MHS Today file can be imported again, by you or a colleague, on other days or classes. The spreadsheet is for reading or printing.'),
+      h('p', null, 'Download your plans as a file. The MHS Today file can be imported again, by you or a colleague, on other days or classes. The CSV is a spreadsheet, for reading or printing.'),
       h('div', { class: 'row' }, h('label', null, h('span', null, 'From'), from), h('label', null, h('span', null, 'To'), to)),
       h('p', { class: 'small' }, quick('Semester 1', lo, sem.semester1End), ' ', quick('Semester 2', sem.semester2, sem.semester2End || hi), ' ', quick('Everything', lo, hi)),
       h('fieldset', { class: 'plan-io-classes' }, h('legend', null, 'Classes'), boxes.map((c) => h('label', { class: 'check' }, c.box, h('span', null, colorDot(c.x.color), classLabel(c.x))))),
       h('p', { class: 'small muted' }, 'Plans are kept from two months back to a year ahead. "No new lesson" notes are left out.'));
     fill(dlg.querySelector('.sheet-foot'), h('button', { class: 'btn secondary', type: 'button', onclick: () => dlg.close() }, 'Close'),
-      h('button', { class: 'btn secondary', type: 'button', id: 'export-csv', onclick: () => link('csv') }, 'Spreadsheet (CSV)'),
+      h('button', { class: 'btn secondary', type: 'button', id: 'export-csv', onclick: () => link('csv') }, 'CSV'),
       h('button', { class: 'btn', type: 'button', id: 'export-json', onclick: () => link('json') }, 'MHS Today file'));
   }
   // The file's plans, put onto this teacher's classes and days: [{ block, date, ...parts }], and how many
@@ -1551,7 +1554,7 @@
   $('range-next').addEventListener('click', () => step(1));
   $('range-today').addEventListener('click', () => go(today(), true));
   for (const [id, v] of [['tab-grid', 'grid'], ['tab-week', 'week'], ['tab-class', 'class'], ['tab-month', 'month']]) {
-    $(id).addEventListener('click', () => { if (S.view !== v) { const from = S.view; S.view = v; S.pushNext = true; go(from === 'month' || from === 'grid' ? (shownHasToday() ? today() : S.day) : S.day); } });
+    $(id).addEventListener('click', () => { if (S.view !== v) { const from = S.view; S.view = v; S.pushNext = true; go((from === 'month' || (from === 'grid' && S.day === S.start)) && shownHasToday() ? today() : S.day); } }); // (a day picked on Days stays picked through the Week grid)
   }
   $('preview-btn').addEventListener('click', () => {
     if (!S.preview && S.pending.size) { toast('Wait a moment: a plan is still saving'); return; }

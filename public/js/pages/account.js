@@ -14,7 +14,7 @@
   const picked = (group) => (document.querySelector(`input[name="${group}"]:checked`) || {}).value;
   const currentAvatar = () => ({ color: picked('avatar-color') || 'blue', emoji: picked('avatar-emoji') || '' });
   const preview = () => fill($('avatar-preview'), avatarEl({ name: $('name').value, avatar: currentAvatar() }, 48),
-    h('span', { class: 'muted small' }, 'This is how friends see you.'));
+    h('span', { class: 'muted small' }, isTeacher(user) ? 'This is how students and other teachers see you.' : 'This is how friends see you.'));
   for (const id of ['color-picker', 'emoji-picker', 'name']) $(id).addEventListener('input', preview);
   const interestsOf = (text) => text.split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -82,7 +82,7 @@
         h('p', { class: 'small muted' }, 'Drag to move it, and zoom so your face fills the circle.'),
         stage,
         h('label', { class: 'crop-zoom' }, h('span', { 'aria-hidden': 'true' }, '−'), slider, h('span', { 'aria-hidden': 'true' }, '+')),
-        h('div', { class: 'row' },
+        h('div', { class: 'row crop-actions' },
           h('button', {
             class: 'btn', type: 'button',
             onclick: () => {
@@ -146,6 +146,10 @@
   }
   const countBio = () => { $('bio-count').textContent = `${Array.from($('bio').value).length}/160`; };
   $('bio').addEventListener('input', countBio);
+  if (isTeacher(user)) { // (teachers have no friends: say who does see these)
+    $('name-label').textContent = 'Display name (shown to students in your classes and groups, and on events you add)';
+    $('delete-note').textContent = 'Removes your classes, your lesson plans and your events for good. You can always sign in again to start over.';
+  }
   showProfile(user);
   // one section at a time: #profile (the default), #privacy, #alerts, #account
   const SECTIONS = isTeacher(user) ? ['profile', 'alerts', 'account'] : ['profile', 'privacy', 'alerts', 'account']; // teachers have no friends settings

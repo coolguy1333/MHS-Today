@@ -120,7 +120,7 @@ If `db.json` is ever damaged the app refuses to start (rather than overwrite it)
 | Wrong day letter | Admin → Calendar → Set up → Day letter: pick a date and its letter. Days before it keep their letters. Add any missed holidays under *No school*. |
 | School calendar events are missing | Admin → Calendar → School calendars shows whether each calendar loaded and when; *Check now* reads them again. The server must be able to reach `calendar.google.com`, and the calendar must be public. |
 | Friends can't see my classes | They must have accepted your request, and **Profile → Privacy → Let friends see my schedule** must be on. |
-| A teacher can't write lesson plans | The account is waiting for approval: Admin → Overview → Approve. |
+| A teacher can't write lesson plans | The account is waiting for approval: Admin → Overview → Approve. Until then Lesson plans and Calendar show no plan tools. |
 | Students don't see a teacher's lesson plans | On My classes they need the teacher's last name as the teacher of that color block (Lesson plans shows how many students see each class). When two teachers share a last name the class names must match too. |
 | Everything shows twice in someone's calendar | They added the all-in-one link and the separate links: remove one or the other in the calendar app. |
 | A calendar link was shared by mistake | Profile → Notifications & calendar → **Make new links** (the old ones stop working) or **Turn off**. |

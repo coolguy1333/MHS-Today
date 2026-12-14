@@ -748,6 +748,9 @@ module.exports = function plans(app) {
   function bumpForward(user, block, date) {
     const course = courseOf(user.id, block);
     const cur = findPlan(user.id, block, date);
+    // a plan locked to this very day stays, so there is no room to make: the later plans stay too
+    // (moving them would only leave an empty class day behind the locked one)
+    if (cur && cur.locked) return 0;
     if (course && cur && cur.lesson) return skipLesson(user, course, block, date).length + 1;
     const days = openDays(user, block, date);
     const moving = mine(user, block).filter((p) => p.date >= date && !p.locked).sort((a, b) => a.date.localeCompare(b.date));
@@ -800,6 +803,7 @@ module.exports = function plans(app) {
         const here = findPlan(user.id, b, date);
         // a whole day: the classes that lost it (they meet then, or have a plan stranded on it)
         if (!only && !here && !meetsOn(user, b, date)) continue;
+        if (dir === 'forward' && only && here && here.locked) throw bad(`${user.classes[b].name}'s plan on ${niceDay(date)} is locked to that day, so there is nothing to bump. Unlock it first.`);
         if (dir === 'forward') moved += bumpForward(user, b, date);
         else if (only || !here || isSkipNote(here)) moved += bumpBack(user, b, date); // (one class with a plan still there: says why it can't)
       }
