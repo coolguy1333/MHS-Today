@@ -175,7 +175,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   }
   // Only same-site page names (optionally with a short query) may be used as a post-sign-in destination.
   function safeNext(next) {
-    return typeof next === 'string' && /^[a-z]+\.html(\?[A-Za-z0-9_=&.-]{0,100})?$/.test(next) ? `/${next}` : '/index.html';
+    return typeof next === 'string' && /^[a-z]+\.html(\?[A-Za-z0-9_=&.-]{0,100})?(#[a-z-]{1,20})?$/.test(next) ? `/${next}` : '/index.html'; // (a section like #account comes back too)
   }
 
   // ---------- users, sessions ----------
