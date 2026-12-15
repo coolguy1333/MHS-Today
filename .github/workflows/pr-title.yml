@@ -14,7 +14,7 @@ permissions:
   pull-requests: read
 jobs:
   title:
-    # Homelab runner (CT 220 on HELP) for our own branches; PRs from forks run on GitHub's runner so
+    # Self-hosted homelab runner for our own branches; PRs from forks run on GitHub's runner so
     # outside code never runs in the homelab.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
     timeout-minutes: 5
@@ -37,7 +37,7 @@ jobs:
     # Dependabot writes its own commit messages ("Bump ...", long release-note lines), so they
     # can't follow our rules; its PR title is still checked by the title job.
     if: github.event.pull_request.user.login != 'dependabot[bot]'
-    # Homelab runner (CT 220 on HELP) for our own branches; PRs from forks run on GitHub's runner so
+    # Self-hosted homelab runner for our own branches; PRs from forks run on GitHub's runner so
     # outside code never runs in the homelab.
     runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || fromJSON('["self-hosted","homelab"]') }}
     timeout-minutes: 5
