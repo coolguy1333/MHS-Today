@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.12.4](https://github.com/coolguy1333/MHS-Today/compare/v2.12.3...v2.12.4) (2026-12-15)
+
+
+### Bug Fixes
+
+* remove owner-specific setup details ([7d1cb76](https://github.com/coolguy1333/MHS-Today/commit/7d1cb7628e1b596f840f007a0176b73faaee98b5))
+* remove owner-specific setup details ([0a591fc](https://github.com/coolguy1333/MHS-Today/commit/0a591fc8151b74a9cebdd4c35515d0205b464f52))
+
 ## [2.12.3](https://github.com/coolguy1333/MHS-Today/compare/v2.12.2...v2.12.3) (2026-12-14)
 
 
