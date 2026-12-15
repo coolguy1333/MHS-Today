@@ -66,7 +66,7 @@ test('plans: a plan with only a goal (no text) is a plan; emptying every part re
 test('plans: links must be plain https addresses to a real host', async () => {
   const ctx = await startApp({ mock });
   const { t, day } = await setup(ctx);
-  for (const url of ['http://example.com/a', 'javascript:alert(1)', 'https://user:pw@example.com/', 'https://localhost/x', 'https://192.168.0.1/x', 'https://example.com:8443/x', 'data:text/html,hi', 'example.com', 'https://intranet/x', 'https://pc.local/x']) {
+  for (const url of ['http://example.com/a', 'javascript:alert(1)', 'https://user:pw@example.com/', 'https://localhost/x', 'https://192.168.1.1/x', 'https://example.com:8443/x', 'data:text/html,hi', 'example.com', 'https://intranet/x', 'https://pc.local/x']) {
     const r = await t.put('/api/plans', { block: 'red', date: day, text: 'x', links: [{ url, label: 'bad' }] });
     assert.equal(r.status, 400, url);
   }
