@@ -371,6 +371,97 @@ test('calendar (student): both ways; own things change from Google, other people
   assert.equal(st.classEvents.find((x) => x.id === mineTest.id).title, 'Unit 3 final');
 });
 
+// A student with a to-do, a quiz and a private event, all three on their Google calendar.
+async function annSetup() {
+  const { ctx, fake } = await setup();
+  const ann = await as(ctx, 1, { given_name: 'Ann' });
+  await ann.put('/api/classes', { yellow: { name: 'Algebra II', teacher: 'Mr. Smith' } });
+  const day = planDay();
+  await ann.post('/api/todos', { title: 'Permission slip', due: day });
+  await ann.post('/api/classwork', { block: 'yellow', kind: 'quiz', title: 'Unit 3 quiz', due: day });
+  const ev = (await ann.post('/api/events', { title: 'Study group', date: day, time: '15:30', endTime: '16:30', description: 'old words', visibility: 'private', invitees: [] })).data;
+  await turnOn(ann, fake, ['calendar']);
+  assert.equal((await ann.post('/api/integrations/google/calendar/sync')).data.created, 3);
+  const st = ctx.app.state;
+  return { ctx, fake, ann, day, ev, st, counts: () => [st.todos.length, st.classEvents.length, st.events.length] };
+}
+const listGet = (url, opts = {}) => /\/events(\?|$)/.test(String(url)) && (!opts.method || opts.method === 'GET');
+
+test('calendar: a list from Google that is empty, cut short or not a list never deletes anything in MHS Today', async () => {
+  const { ctx, fake, ann, counts } = await annSetup();
+  const orig = fake.fetch;
+  // an answer with no list at all
+  fake.fetch = async (url, opts) => (listGet(url, opts) ? json({}) : orig(url, opts));
+  await ctx.app.syncCalendars();
+  assert.deepEqual(counts(), [1, 1, 1], 'no list: the sync stops');
+  assert.equal((await ann.post('/api/integrations/google/calendar/sync')).status, 502);
+  // pages without end
+  let gets = 0;
+  fake.fetch = async (url, opts) => { if (listGet(url, opts)) { gets++; return json({ items: [], nextPageToken: 'more' }); } return orig(url, opts); };
+  await ctx.app.syncCalendars();
+  assert.deepEqual(counts(), [1, 1, 1], 'too many pages: the sync stops');
+  assert.ok(gets <= 10, 'and it stops asking');
+  // an answer that is not JSON
+  fake.fetch = async (url, opts) => (listGet(url, opts) ? { ok: true, status: 200, json: async () => { throw new Error('not json'); } } : orig(url, opts));
+  await ctx.app.syncCalendars();
+  assert.deepEqual(counts(), [1, 1, 1], 'not JSON: the sync stops, and the calendar is not made again');
+  assert.equal(fake.calendars.size, 1);
+  // a whole list that simply lacks our events: they are made again, nothing is deleted here
+  fake.fetch = async (url, opts) => (listGet(url, opts) ? json({ items: [] }) : orig(url, opts));
+  const before = fake.events.size;
+  await ctx.app.syncCalendars();
+  assert.deepEqual(counts(), [1, 1, 1], 'missing is not deleted');
+  assert.equal(fake.events.size, before + 3, 'made again in Google');
+});
+
+test('calendar: someone who has not agreed to the current terms is not synced by the timer', async () => {
+  const { ctx, fake, ann, day, st } = await annSetup();
+  const me = st.users[(await ann.me()).id];
+  me.agreed = { version: '2020-01-01', at: 1 };
+  st.todos.push({ id: 'a'.repeat(16), by: me.id, title: 'New thing', due: day, block: null, notes: '', done: 0, created: Date.now() });
+  const before = fake.calls.length;
+  await ctx.app.syncCalendars();
+  assert.equal(fake.calls.length, before, 'nothing sent');
+});
+
+test('calendar: changed on both sides, MHS Today wins; junk tags, repeating events and bad dates are left alone', async () => {
+  const { fake, ann, day, ev, st } = await annSetup();
+  await ann.put(`/api/events/${ev.id}`, { title: 'Study group', date: day, time: '15:30', endTime: '16:30', description: 'new words' });
+  const [evId] = fake.find(/^Study group/);
+  fake.edit(evId, { location: 'Library' }); // Google still has the old description
+  let r = (await ann.post('/api/integrations/google/calendar/sync')).data;
+  assert.equal(st.events.find((x) => x.id === ev.id).description, 'new words');
+  assert.equal(fake.events.get(evId).description, 'new words', 'and Google gets it');
+  assert.equal(r.fromGoogle, 0);
+
+  const calId = [...fake.calendars.keys()][0];
+  for (let i = 0; i < 20; i++) fake.add(calId, { summary: 'x', start: { date: day }, end: { date: cal.addDays(day, 1) }, extendedProperties: { private: { mhsUid: `${i}-${'z'.repeat(500)}` } } });
+  fake.add(calId, { summary: 'Every week', start: { date: day }, end: { date: cal.addDays(day, 1) }, recurrence: ['RRULE:FREQ=WEEKLY'] });
+  fake.add(calId, { summary: 'Odd', start: { date: 'garbage' }, end: { date: 'garbage' } });
+  const events = st.events.length;
+  const res = await ann.post('/api/integrations/google/calendar/sync');
+  assert.equal(res.status, 200);
+  r = res.data;
+  assert.equal(r.imported, 0);
+  assert.equal(st.events.length, events, 'none became an MHS Today event');
+  const c = st.users[(await ann.me()).id].integrations.google.calendar;
+  assert.equal(Object.keys(c.events).length, 3, 'only real ids are kept as ours');
+  assert.ok(JSON.stringify(c).length < 4000, 'and nothing long is stored');
+  assert.equal((await ann.post('/api/integrations/google/calendar/sync')).status, 200);
+});
+
+test('a connection with a permission this version no longer asks for is dropped by maintenance', async () => {
+  const { ctx, fake, ann, st } = await annSetup();
+  const me = st.users[(await ann.me()).id];
+  me.integrations.google.scopes.push('https://www.googleapis.com/auth/classroom.courses.readonly');
+  const before = fake.calls.length;
+  await ctx.app.syncCalendars();
+  assert.equal(fake.calls.length, before, 'not used');
+  ctx.app.runMaintenance();
+  assert.equal(me.integrations, undefined);
+  assert.equal(fake.revoked.length, 1, 'and revoked at Google');
+});
+
 test('refresh: an expired access token is refreshed once and the call retried; a revoked grant means "connect again"', async () => {
   const { ctx, fake } = await setup();
   const t = await teacher(ctx);
