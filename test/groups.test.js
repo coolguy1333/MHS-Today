@@ -298,3 +298,29 @@ test('editing an event: organizers change it without losing sign-ups; others can
   // admins can fix anyone's event
   assert.equal((await boss.put(`/api/events/${id}`, { ...base, title: 'Car wash!' })).data.title, 'Car wash!');
 });
+
+test('Download my data has my events, sign-ups, groups, posts, replies, polls and votes', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const ann = await as(ctx, 1, { given_name: 'Ann' });
+  await ann.post('/api/events', { title: 'Movie night', date: soon(), time: '19:00', visibility: 'private', invitees: [] });
+  await boss.post('/api/events', { title: 'Car wash', date: soon(4), signup: true });
+  const wash = (await ann.get('/api/events')).data.find((e) => e.title === 'Car wash');
+  await ann.post(`/api/events/${wash.id}/signup`, { on: true });
+  const g = (await ann.post('/api/groups', { name: 'Chess Club', kind: 'club', description: 'We play chess', joinPolicy: 'open' })).data;
+  await boss.put(`/api/admin/groups/${g.id}`, { approved: true });
+  const board = (await ann.post(`/api/groups/${g.id}/posts`, { text: 'First meeting Tuesday' })).data;
+  await ann.post(`/api/groups/${g.id}/posts/${board.posts[0].id}/replies`, { text: 'Bring a board' });
+  const polls = (await ann.post(`/api/groups/${g.id}/polls`, { question: 'Which day?', options: ['Tue', 'Thu'] })).data;
+  await ann.post(`/api/groups/${g.id}/polls/${polls.polls[0].id}/vote`, { choice: 1 });
+  const d = (await ann.get('/api/me/export')).data;
+  assert.deepEqual(d.eventsMade.map((e) => [e.title, e.visibility]), [['Movie night', 'private']]);
+  assert.deepEqual(d.eventSignUps.map((e) => e.title), ['Car wash']);
+  assert.deepEqual(d.groups, [{ name: 'Chess Club', role: 'leader' }]);
+  assert.deepEqual(d.groupPosts.map((p) => p.text), ['First meeting Tuesday']);
+  assert.deepEqual(d.groupReplies.map((p) => p.text), ['Bring a board']);
+  assert.deepEqual(d.pollsMade.map((p) => p.question), ['Which day?']);
+  assert.deepEqual(d.pollVotes.map((p) => p.choice), ['Thu']);
+  assert.equal(d.account.nameFromGoogle.split(' ')[0], 'Ann');
+  assert.equal(JSON.stringify(d).includes('token'), false, 'no keys of any kind');
+});

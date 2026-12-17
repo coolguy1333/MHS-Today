@@ -184,3 +184,27 @@ test('tasks: off when Google sign-in is not set up', async () => {
   assert.equal((await ctx.client().get('/api/tasks')).status, 401);
   assert.equal(where(await ctx.client().raw('GET', '/auth/google?connect=tasks')), '/login.html?error=config');
 });
+
+test('tasks: Assignments is for students: a teacher cannot connect, and a student who becomes one (or is archived) is disconnected', async () => {
+  const ctx = await startApp({ mock, env: ON });
+  const boss = await owner(ctx);
+  const ann = await as(ctx, 1);
+  await ann.connectTasks(mock);
+  const id = (await ann.me()).id;
+  const before = mock.revoked.length;
+  assert.equal((await boss.put(`/api/admin/users/${id}`, { role: 'teacher' })).status, 200);
+  ctx.app.runMaintenance();
+  await new Promise((r) => setTimeout(r, 150)); // the revoke is sent without waiting
+  assert.equal(ctx.app.state.users[id].googleTasks, undefined);
+  assert.equal(mock.revoked.length, before + 1, 'revoked at Google');
+  assert.equal(where(await ann.raw('GET', '/auth/google?connect=tasks')), '/classwork.html', 'no Google round trip for a teacher');
+
+  const ben = await as(ctx, 2);
+  await ben.connectTasks(mock);
+  const bid = (await ben.me()).id;
+  ctx.app.state.users[bid].archived = { at: Date.now(), deleteAfter: Date.now() + 90 * 86400e3 };
+  ctx.app.runMaintenance();
+  await new Promise((r) => setTimeout(r, 150)); // the revoke is sent without waiting
+  assert.equal(ctx.app.state.users[bid].googleTasks, undefined);
+  assert.equal(mock.revoked.length, before + 2);
+});

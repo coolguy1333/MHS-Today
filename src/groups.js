@@ -670,6 +670,21 @@ module.exports = function groups(app) {
     publicEvents: (groupId) => inDateOrder(state.events.filter((e) => (groupId ? e.groupId === groupId : true) && e.visibility === 'public' && (e.repeat ? e.repeat.until : e.endDate || e.date) >= cal.addDays(today(), -1) && reports.visible('event', e.id, e.by, null)))
       .slice(0, 300).map(({ e, next }) => ({ id: e.id, title: e.title, date: e.date, time: e.time, endDate: e.endDate, endTime: e.endTime, location: e.location, description: e.description, category: e.category, repeat: e.repeat, next, group: e.groupId && findGroup(e.groupId) ? findGroup(e.groupId).name : null })),
     status: () => ({ groups: state.groups.length, pendingGroups: state.groups.filter((g) => !g.approved).length }),
+    // Download my data: my events, sign-ups and invitations, my groups and what I wrote or voted there
+    userData: (user) => {
+      const evt = (e) => ({ title: e.title, date: e.date, time: e.time || null });
+      const mine = state.groups.filter((g) => hasOwn(g.members, user.id));
+      return {
+        eventsMade: state.events.filter((e) => e.by === user.id).map((e) => ({ ...evt(e), endDate: e.endDate || null, location: e.location || '', description: e.description || '', visibility: e.visibility })),
+        eventSignUps: state.events.filter((e) => e.signup && e.signup.people.includes(user.id)).map(evt),
+        eventInvitations: state.events.filter((e) => e.invitees.includes(user.id)).map(evt),
+        groups: mine.map((g) => ({ name: g.name, role: g.members[user.id] })),
+        groupPosts: state.groups.flatMap((g) => g.posts.filter((p) => p.by === user.id).map((p) => ({ group: g.name, text: p.text, created: p.created }))),
+        groupReplies: state.groups.flatMap((g) => g.posts.flatMap((p) => p.replies.filter((r) => r.by === user.id).map((r) => ({ group: g.name, text: r.text, created: r.created })))),
+        pollsMade: state.groups.flatMap((g) => g.polls.filter((p) => p.by === user.id).map((p) => ({ group: g.name, question: p.question, options: p.options }))),
+        pollVotes: state.groups.flatMap((g) => g.polls.filter((p) => hasOwn(p.votes, user.id)).map((p) => ({ group: g.name, question: p.question, choice: p.options[p.votes[user.id]] !== undefined ? p.options[p.votes[user.id]] : p.votes[user.id] })))
+      };
+    },
     exportData: () => ({ groups: state.groups }),
     importData(data, users) {
       const out = [];
