@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.13.2](https://github.com/coolguy1333/MHS-Today/compare/v2.13.1...v2.13.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* keep one Google calendar on reconnect, keep guests, allow disconnect while off ([f97166b](https://github.com/coolguy1333/MHS-Today/commit/f97166b2cf3438cf55dda040aff92693b2f30f33))
+* keep one Google calendar on reconnect, keep guests, allow disconnect while off ([cc16199](https://github.com/coolguy1333/MHS-Today/commit/cc1619976a7c4b05b21b4be5a5880e4f555a60b7))
+
 ## [2.13.1](https://github.com/coolguy1333/MHS-Today/compare/v2.13.0...v2.13.1) (2026-12-17)
 
 
