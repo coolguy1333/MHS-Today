@@ -1,5 +1,14 @@
 # Changelog
 
+## [2.13.1](https://github.com/coolguy1333/MHS-Today/compare/v2.13.0...v2.13.1) (2026-12-17)
+
+
+### Bug Fixes
+
+* calendar sync data loss, Google Tasks role checks, and the district approval documents ([b34882d](https://github.com/coolguy1333/MHS-Today/commit/b34882d98bef7dc67f6926c9d1726d58a577ab0e))
+* **calendar:** a half answer from Google never deletes things in MHS Today ([7993d26](https://github.com/coolguy1333/MHS-Today/commit/7993d265b5fd6a9b241c4c5725b39a250eebb19f))
+* students-only Google Tasks connect, and a fuller Download my data ([923c726](https://github.com/coolguy1333/MHS-Today/commit/923c726c33d3fda591c58ded0af1095844cee6a8))
+
 ## [2.13.0](https://github.com/coolguy1333/MHS-Today/compare/v2.12.5...v2.13.0) (2026-12-17)
 
 
