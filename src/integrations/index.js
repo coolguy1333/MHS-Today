@@ -4,10 +4,11 @@
 // for approved teachers.
 //
 //   INTEGRATIONS_GOOGLE=on  turns it on (and Google sign-in must be set up). Off (the default):
-//   - no route here answers (except GET /api/integrations, which says { enabled: false }),
+//   - no route here answers (except GET /api/integrations, which says { enabled: false }, and DELETE
+//     /api/integrations/google for someone who connected while it was on: disconnecting always works),
 //   - no scope is ever requested and no request ever goes to Google (src/integrations/googleapi.js is the
 //     only code that uses the network, and it refuses while off),
-//   - the pages show nothing.
+//   - the pages show nothing (someone still connected sees only a Disconnect button).
 //
 // Sign-in is not touched: this has its own consent round trip (POST .../connect -> Google ->
 // GET .../callback) that asks only for the scopes of the feature being turned on (src/integrations/scopes.js).
@@ -92,13 +93,15 @@ module.exports = function integrations(app) {
     return conn(user);
   }
 
-  // One Google call for `user`, retried once with a fresh token. opts.allowGone: 404 -> null.
+  // One Google call for `user`, retried once with a fresh token. opts.allowGone: 404 -> null;
+  // opts.allowDenied: 403 -> null too (asking after a calendar from an earlier connection).
   async function call(user, method, url, body, opts = {}) {
     if (!limiter.hit(`integ-api:${user.id}`, 300, 3600e3)) throw new HttpError(429, 'Slow down a little');
     for (let attempt = 0; ; attempt++) {
       const token = await accessToken(user, attempt > 0);
       let r;
       try { r = await api.call(token, method, url, body); } catch (e) {
+        if (opts.allowDenied && e instanceof ApiError && e.status === 403) return null;
         log(`Google integrations: ${method} ${new URL(url).host} failed: ${e.message}`);
         throw unreachable();
       }
@@ -143,7 +146,9 @@ module.exports = function integrations(app) {
   };
 
   route('GET', '/api/integrations', { auth: 'user' }, ({ user }) => {
-    if (!enabled() || !eligible(user)) return { enabled: false };
+    // (switched off while someone was connected: they can still disconnect, and are told so)
+    if (!enabled()) return conn(user) ? { enabled: false, connected: true } : { enabled: false };
+    if (!eligible(user)) return { enabled: false };
     return view(user);
   });
 
@@ -198,7 +203,8 @@ module.exports = function integrations(app) {
   });
 
   route('DELETE', '/api/integrations/google', { auth: 'user' }, ({ user, req }) => {
-    if (!enabled()) throw new HttpError(404, 'Not found');
+    // works while switched off too, for someone still connected: it only takes access away
+    if (!enabled() && !conn(user)) throw new HttpError(404, 'Not found');
     disconnect(user, isTeacher(user) ? 'by teacher' : 'by student', req);
     return { ok: true };
   });

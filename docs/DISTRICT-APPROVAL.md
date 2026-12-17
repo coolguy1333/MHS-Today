@@ -234,11 +234,18 @@ can be reported to `contact@mhstoday.com` or through the site's Feedback page.
 ## What the district controls
 
 * In the Google Admin console (*Security > Access and data control > API controls > Manage third-party
-  app access*) the district adds MHS Today's OAuth client ID and marks it trusted, limited or blocked,
-  for the organizational units it chooses (for example students and staff, or staff only). Google's
-  settings there change from time to time; Google's own help page is the reference. As we understand
-  Google's rules, accounts of users under 18 cannot sign in to an outside app at all until an
-  administrator has allowed it there.
+  app access*) the district adds MHS Today's OAuth client ID and gives it an access setting for the
+  organizational units it chooses (for example students and staff, or staff only). Google's help
+  describes the settings as: **Trusted** (sign-in allowed, the app may ask for any Google data),
+  **Limited** (sign-in allowed, the app may ask only for unrestricted Google data), **Specific Google
+  data** (only the permissions the administrator lists) and **Blocked**.
+* In Google Workspace for Education, users the district has designated as under 18 are blocked from
+  any outside app that has no access setting yet; they see a prompt to request access, and an
+  administrator reviews the request. Google's help also says the organization is responsible for
+  getting parental consent, where the law requires it, before letting those users use an outside app.
+  (Source: Google Workspace Admin Help, "Manage access to unconfigured third-party apps for users
+  designated as under 18", https://support.google.com/a/answer/13288950, read December 2026. Google
+  changes these settings from time to time; its help page is the reference.)
 * The district can remove that access at any time, which stops sign-in immediately.
 * The district can ask the owners for the relevant records when it needs to look into something, and
   can ask for any post or account to be removed.
@@ -332,6 +339,12 @@ wrote for their classes). It syncs every 15 minutes and when they press *Sync no
 * **New events.** A new event a student makes on the "MHS Today" calendar becomes a private MHS Today
   event that only they (and friends they invite) can see. A teacher's new event stays in Google only, and
   so does an event MHS Today refuses (for example because of the word filter).
+* **What the person set in Google stays.** When MHS Today updates an event that is already on the
+  calendar, it sends only its own fields (title, notes, place, time), so guests, reminders and the
+  colour the person chose in Google are kept.
+* **Connecting again.** Disconnecting leaves the "MHS Today" calendar in the person's Google account.
+  MHS Today keeps only that calendar's ID (no events and no key), so connecting again continues with
+  the same calendar instead of making a second one. The ID is deleted with the account.
 
 ### What data is touched
 
@@ -357,8 +370,10 @@ to cancel the token.
   Tasks APIs in the Google Cloud project, and adds the redirect address
   `<site address>/api/integrations/google/callback` to the Google client. Until then, nothing runs.
 * **Turn it off again:** remove the variable (or set anything other than `on`). No data is sent to
-  Google from then on. Stored connections stay, encrypted and unused, until the person's account is
-  archived or deleted, or the person removes access at `myaccount.google.com/permissions`.
+  Google from then on. Stored connections stay, encrypted and unused, until the person disconnects
+  (the Profile page still shows a Disconnect button to anyone who is connected, and pressing it asks
+  Google to cancel the token), their account is archived or deleted, or they remove access at
+  `myaccount.google.com/permissions`.
 * **Revoke access:** the district can remove MHS Today's access in the Admin console at any time, and
   each person can disconnect on their Profile page (this also asks Google to cancel the token) or at
   `myaccount.google.com/permissions`. Because parts 2 and 3 share one Google client, cancelling one

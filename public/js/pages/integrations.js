@@ -1,15 +1,25 @@
 // The "Connected apps" card on the Profile page (Notifications tab): Google Calendar (students and
 // teachers, kept in step both ways) and Google Tasks (teachers). The card stays hidden unless the server
 // says it is on (INTEGRATIONS_GOOGLE) for this account, so while it is off nothing shows and nothing is
-// requested from Google.
+// requested from Google (someone who connected before it was turned off sees only Disconnect).
 (async function () {
   const card = document.getElementById('apps-card');
   if (!card) return;
   let info;
   try { info = await api('GET', '/api/integrations'); } catch (e) { return; }
-  if (!info || !info.enabled) return;
+  if (!info || (!info.enabled && !info.connected)) return;
   const body = $('apps-body');
   card.hidden = false;
+  // switched off by the school or the site while this account was connected: only a way out
+  if (!info.enabled) {
+    fill(body,
+      h('p', { class: 'small muted' }, 'Connected apps are turned off right now, so MHS Today is not using your Google account. You can still disconnect, which also tells Google to cancel the permission.'),
+      h('p', null, h('button', {
+        class: 'btn small danger', type: 'button',
+        onclick: (e) => busy(e.currentTarget, async () => { await api('DELETE', '/api/integrations/google'); toast('Disconnected'); card.hidden = true; })
+      }, 'Disconnect')));
+    return;
+  }
 
   const MESSAGES = {
     connected: 'Connected.', partial: 'Google did not allow everything you asked for, so some features stay off.',

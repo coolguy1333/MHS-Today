@@ -717,7 +717,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       // what each friend may see, by name; devices that get notifications (how many); Google connections (yes or no)
       friendSharing: Object.entries(user.shareLevels || {}).map(([id, level]) => ({ friend: (getUser(id) || {}).name || null, level })).filter((x) => x.friend),
       notificationDevices: Array.isArray(user.pushSubs) ? user.pushSubs.length : 0, notifications: user.notify || null,
-      googleConnections: { tasks: !!(user.googleTasks && user.googleTasks.token), connectedApps: !!(user.integrations && user.integrations.google) }
+      googleConnections: { tasks: !!(user.googleTasks && user.googleTasks.token), connectedApps: !!(user.integrations && user.integrations.google), keptCalendarId: (user.integrations && user.integrations.googleCalendar) || null }
     }, ...features.map((f) => (f.userData ? f.userData(user) : {})));
     const body = JSON.stringify(data, null, 2);
     res.writeHead(200, {
