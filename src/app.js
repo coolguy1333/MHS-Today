@@ -227,7 +227,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   const resetFields = (u) => ({ name: nameFrom(u.givenName, u.familyName), grade: null, bio: '', pronouns: '', interests: [], avatar: avatars.clean(null) });
   // Everyone agrees to the Privacy & Terms page before using the site; a new version asks again.
   // Change TERMS_VERSION (and the date on public/terms.html) whenever that page changes.
-  const TERMS_VERSION = '2026-12-10';
+  const TERMS_VERSION = '2026-12-17';
   let feedbackFeature = null, photosFeature = null; // set up with the other features below
   // Semester 2: from its first day, everyone with classes is asked once (on Today) whether they are
   // still right, for SEMESTER_ASK_DAYS. The day is the one an admin set (state.school.semester2), or
