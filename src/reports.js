@@ -89,6 +89,7 @@ module.exports = function reports(app) {
 
   return Object.assign(api, {
     status: () => ({ reportsOpen: api.openCount() }),
+    userData: (user) => ({ reportsSent: state.reports.flatMap((r) => r.reports.filter((x) => x.by === user.id).map((x) => ({ about: r.kind, reason: x.reason, note: x.note || '', at: x.at }))) }),
     exportData: () => ({}), // reports are short-lived; a restore starts with an empty queue
     importData() { state.reports = []; return {}; },
     maintain() {

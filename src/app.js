@@ -607,7 +607,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     route, state, db, log, config, HttpError, bad, isAdmin, isOwner, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter, clientIp, isTeacher: (u) => !!u && u.role === 'teacher',
     // a teacher whose account an admin has approved (new teacher sign-ups wait for that)
     approvedTeacher: (u) => !!u && u.role === 'teacher' && u.teacherApproved !== false,
-    today, cal, bell, semesters, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit, invoke,
+    today, cal, bell, semesters, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit, invoke, agreedNow,
     // notify(userIds, kind, { title, body, url }): push notifications (set up by src/push.js below)
     notify: (...a) => (push ? push.notify(...a) : undefined)
   };
@@ -709,8 +709,15 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     const friends = confirmedFriends(user).map(getUser).filter(Boolean).map((f) => f.name);
     const data = Object.assign({
       exported: new Date().toISOString(),
-      account: { ...profile(user), email: user.email, created: user.created, lastLogin: user.lastLogin, lastSeen: user.lastSeen || user.lastLogin, agreed: user.agreed || null },
-      classes: user.classes, friends, calendarLink: !!user.calendarToken
+      account: {
+        ...profile(user), email: user.email, nameFromGoogle: [user.givenName, user.familyName].filter(Boolean).join(' ') || null,
+        created: user.created, lastLogin: user.lastLogin, lastSeen: user.lastSeen || user.lastLogin, agreed: user.agreed || null
+      },
+      classes: user.classes, friends, calendarLink: !!user.calendarToken,
+      // what each friend may see, by name; devices that get notifications (how many); Google connections (yes or no)
+      friendSharing: Object.entries(user.shareLevels || {}).map(([id, level]) => ({ friend: (getUser(id) || {}).name || null, level })).filter((x) => x.friend),
+      notificationDevices: Array.isArray(user.pushSubs) ? user.pushSubs.length : 0, notifications: user.notify || null,
+      googleConnections: { tasks: !!(user.googleTasks && user.googleTasks.token), connectedApps: !!(user.integrations && user.integrations.google) }
     }, ...features.map((f) => (f.userData ? f.userData(user) : {})));
     const body = JSON.stringify(data, null, 2);
     res.writeHead(200, {
@@ -1201,6 +1208,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     const me = forTasks ? currentUser(req) : null;
     if (forTasks && !tasks.enabled) return redirect(res, '/classwork.html');
     if (forTasks && !me) return redirect(res, '/login.html?next=classwork.html');
+    if (forTasks && me.role === 'teacher') return redirect(res, '/classwork.html'); // Assignments is for students
     const pkce = newPkce();
     const pending = {
       s: crypto.randomBytes(16).toString('base64url'), n: crypto.randomBytes(16).toString('base64url'),

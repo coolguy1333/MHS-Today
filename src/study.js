@@ -88,6 +88,10 @@ module.exports = function study(app) {
       uid: `study-${s.id}`, kind: 'study', date: s.date, time: s.time || null, modified: s.created, title: `Study: ${s.title} (${s.name})`, description: s.notes, location: s.place
     })),
     status: () => ({ studySessions: state.studySessions.length }),
+    userData: (user) => ({
+      studySessionsMade: state.studySessions.filter((s) => s.by === user.id).map((s) => ({ class: s.name, title: s.title, date: s.date, time: s.time || null, place: s.place || '' })),
+      studySessionsGoing: state.studySessions.filter((s) => s.by !== user.id && s.going.includes(user.id)).map((s) => ({ class: s.name, title: s.title, date: s.date }))
+    }),
     exportData: () => ({ studySessions: state.studySessions }),
     importData(data, users) {
       const sessions = [];

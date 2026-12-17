@@ -27,6 +27,10 @@ const SYNC_MINUTES = 15;
 
 module.exports = function integrations(app) {
   const { route, state, db, log, config, HttpError, bad, limiter, secrets, fetchFn, isTeacher, approvedTeacher, cleanText, checkWords, cal, today, bell, hasOwn, getUser, features, invoke } = app;
+  const agreed = (u) => (typeof app.agreedNow === 'function' ? app.agreedNow(u) : true);
+  // a connection made for permissions this version no longer asks for (Google Classroom, before 2.13)
+  const known = new Set(scopes.scopesFor(Object.keys(scopes.FEATURES)));
+  const stale = (c) => (c.scopes || []).some((s) => !known.has(s));
   const enabled = () => !!config.integrationsGoogle && !!config.google.clientId && !!config.google.clientSecret;
   const audit = (action, req, user, detail) => (app.audit ? app.audit(action, req, user, { detail: detail || null }) : undefined);
   const redirectUri = config.publicUrl + CB_PATH;
@@ -221,7 +225,8 @@ module.exports = function integrations(app) {
     running = (async () => {
       for (const u of Object.values(state.users)) {
         const c = conn(u);
-        if (!c || !eligible(u) || !scopes.grantedFeatures(c.scopes || []).includes('calendar') || syncing.has(u.id)) continue;
+        // (someone who hasn't agreed to the current Privacy & Terms is left alone until they have)
+        if (!c || !eligible(u) || !agreed(u) || stale(c) || !scopes.grantedFeatures(c.scopes || []).includes('calendar') || syncing.has(u.id)) continue;
         try { await syncCalendar(u, c, null); } catch (e) { if (!e.mustAgree && !(e instanceof HttpError)) log(`Google Calendar sync failed for user ${u.id}: ${e.message}`); }
       }
     })().finally(() => { running = null; });
@@ -251,7 +256,12 @@ module.exports = function integrations(app) {
     // the admin sets a teacher back to "waiting" (src/app.js calls this): the connection goes at once
     onTeacherApproval(user) { if (conn(user) && !eligible(user)) disconnect(user, 'teacher un-approved'); },
     maintain() {
-      for (const u of Object.values(state.users)) if (conn(u) && !eligible(u)) disconnect(u, u.archived ? 'account archived' : 'teacher not approved');
+      for (const u of Object.values(state.users)) {
+        if (conn(u) && !eligible(u)) disconnect(u, u.archived ? 'account archived' : 'teacher not approved');
+        else if (conn(u) && stale(conn(u))) disconnect(u, 'permissions changed'); // they connect again, and Google asks afresh
+        // (a teacher who became a student still holds the teachers' Tasks permission)
+        else if (conn(u) && scopes.grantedFeatures(conn(u).scopes || []).some((f) => !allowed(u).includes(f))) disconnect(u, 'role changed');
+      }
       for (const [k, v] of pending) if (v.exp < Date.now()) pending.delete(k);
     },
     forgetUser(id, gone) {

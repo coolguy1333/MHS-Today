@@ -10,3 +10,5 @@ CLAUDE.md
 CLAUDE.local.md
 AGENTS.md
 .claude/settings.local.json
+__pycache__/
+*.pyc

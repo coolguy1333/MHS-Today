@@ -71,6 +71,7 @@ module.exports = function tools(app) {
 
   return {
     status: () => ({ toolSuggestions: state.toolSuggestions.length }),
+    userData: (user) => ({ toolSuggestions: state.toolSuggestions.filter((s) => s.by === user.id).map(({ id: _id, by: _by, ...s }) => s) }),
     exportData: () => ({ tools: state.tools, toolSuggestions: state.toolSuggestions }),
     importData(data, users) {
       if (Array.isArray(data.tools)) state.tools = data.tools.map(cleanTool).filter(Boolean).slice(0, MAX_TOOLS);

@@ -37,11 +37,11 @@
     },
     {
       "name": "GOOGLE_TASKS",
-      "description": "Optional. 'on' turns on Assignments from each student's Google Tasks (the Google Cloud project needs the Google Tasks API enabled). Off by default: the Assignments page says 'Coming soon'."
+      "description": "Optional. 'on' turns on Assignments from each student's Google Tasks (the Google Cloud project needs the Google Tasks API enabled). Off by default: Assignments then shows only the built-in to-do list."
     },
     {
       "name": "INTEGRATIONS_GOOGLE",
-      "description": "Optional. 'on' turns on Connected apps: two-way Google Calendar for students and teachers, and Google Tasks for teachers. Off by default and until the district approves: nothing is requested from or sent to Google. See docs/DISTRICT-APPROVAL.md."
+      "description": "Optional. 'on' turns on Connected apps: two-way Google Calendar for students and teachers, and Google Tasks for teachers. Off by default and until the district approves: this feature then requests nothing from Google and sends it nothing. See docs/DISTRICT-APPROVAL.md."
     },
     {
       "name": "SCHOOL_CALENDARS",

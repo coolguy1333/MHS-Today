@@ -153,7 +153,16 @@ module.exports = function tasks(app) {
     // anywhere else, people connect again.
     exportData: () => ({}),
     importData() { cache.clear(); },
-    maintain() {},
+    // Assignments is for students: an archived account, or one that became a teacher, loses the connection
+    maintain() {
+      for (const u of Object.values(state.users)) {
+        if (!connected(u) || (!u.archived && u.role !== 'teacher')) continue;
+        const token = secrets.open(u.googleTasks.token);
+        forget(u);
+        if (token && google) google.revoke(token);
+        log(`Google Tasks disconnected (${u.archived ? 'account archived' : 'now a teacher'}): user ${u.id}`);
+      }
+    },
     forgetUser(id, user) {
       cache.delete(id);
       const token = user && connected(user) ? secrets.open(user.googleTasks.token) : null;

@@ -10,7 +10,8 @@
 //    event, a to-do, a test or assignment they added) is made here too, through the same routes the
 //    pages use (same checks, same word filter, in the audit log as "from Google Calendar");
 //  - a change to anything else (a classmate's test, a lesson plan, a school calendar event, a repeating
-//    event), or one MHS Today refuses, is put back;
+//    event), or one MHS Today refuses, is put back (the routes decide: an admin's change to someone
+//    else's event goes through, as it would on the site);
 //  - a new event a student makes on that calendar becomes a private MHS Today event of theirs. One that
 //    can't be (a teacher's, or one MHS Today refuses) stays in Google only and is left alone.
 // Then it sends what changed in MHS Today. conn.calendar.events: uid -> { id, h, s }: the Google event
@@ -23,6 +24,9 @@ const MAX_EVENTS = 400;     // events kept on the calendar per person
 const MAX_PER_SYNC = 120;   // Google writes in one sync; the rest goes next time
 const AHEAD_DAYS = 180;
 const BACK_DAYS = 14;
+const MAX_PAGES = 10;       // of 2500 events each, when reading the calendar back
+const MAX_KEPT = 1500;      // ids remembered per person (ours plus the ones left alone)
+const UID = /^[\w.:@-]{1,120}$/;
 const LABEL = { test: 'Test', quiz: 'Quiz', assignment: 'Assignment', project: 'Project' };
 
 module.exports = function calendarProvider({ state, db, cal, today, api, config, features, invoke, isTeacher, HttpError }) {
@@ -47,9 +51,12 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
   // a Google start/end -> { date, time | null } in the school's time zone
   function toLocal(x) {
     if (!x || typeof x !== 'object') return null;
-    if (typeof x.date === 'string') return { date: x.date, time: null };
+    if (typeof x.date === 'string') return cal.parseDate(x.date) === null ? null : { date: x.date, time: null };
     if (typeof x.dateTime !== 'string') return null;
-    if (!/(Z|[+-]\d\d:?\d\d)$/i.test(x.dateTime)) return { date: x.dateTime.slice(0, 10), time: x.dateTime.slice(11, 16) };
+    if (!/(Z|[+-]\d\d:?\d\d)$/i.test(x.dateTime)) {
+      const l = { date: x.dateTime.slice(0, 10), time: x.dateTime.slice(11, 16) };
+      return cal.parseDate(l.date) === null || !/^([01]\d|2[0-3]):[0-5]\d$/.test(l.time) ? null : l;
+    }
     const ms = Date.parse(x.dateTime);
     if (!Number.isFinite(ms)) return null;
     const l = cal.schoolNow(config.tz, new Date(ms));
@@ -162,17 +169,22 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
     db.save();
     return c.id;
   }
-  // Every event on our calendar, deleted ones included; null when the calendar itself is gone.
+  // Every event on our calendar from the sync window on, deleted ones included; null when the calendar
+  // itself is gone (Google said 404). The list must be whole: an answer without a list, or more pages
+  // than we read, stops the sync, because acting on half a list would look like things were deleted.
   async function readBack(ctx, user, calId) {
     const out = new Map();
     let pageToken = '';
-    for (let page = 0; page < 5; page++) {
-      const q = new URLSearchParams({ maxResults: '2500', showDeleted: 'true', singleEvents: 'true' });
+    const timeMin = `${cal.addDays(today(), -BACK_DAYS - 2)}T00:00:00Z`;
+    for (let page = 0; ; page++) {
+      if (page >= MAX_PAGES) throw ctx.unreachable();
+      const q = new URLSearchParams({ maxResults: '2500', showDeleted: 'true', timeMin });
       if (pageToken) q.set('pageToken', pageToken);
       const r = await ctx.call(user, 'GET', `${api.CALENDAR}/calendars/${enc(calId)}/events?${q}`, undefined, { allowGone: true });
       if (r === null) return null;
-      for (const g of (r && Array.isArray(r.items) ? r.items : [])) if (g && typeof g.id === 'string') out.set(g.id, g);
-      if (!r || typeof r.nextPageToken !== 'string') break;
+      if (!r || typeof r !== 'object' || !Array.isArray(r.items)) throw ctx.unreachable();
+      for (const g of r.items) if (g && typeof g.id === 'string') out.set(g.id, g);
+      if (typeof r.nextPageToken !== 'string' || !r.nextPageToken) break;
       pageToken = r.nextPageToken;
     }
     return out;
@@ -194,12 +206,19 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
       let writes = 0;
 
       // 1. what changed in Google
+      const items = feedItems(user);
+      const now = new Map(items.map((it) => [it.uid, hash(bodyFor(it))]));
       const ours = new Set();
       for (const [uid, known] of Object.entries(c.events)) {
         ours.add(known.id);
         const g = google.get(known.id);
-        const gone = !g || g.status === 'cancelled';
+        // not in the list at all (older than the window, or Google left it out): never a delete here.
+        // Forgotten, and made again below if MHS Today still has it.
+        if (!g) { delete c.events[uid]; continue; }
+        const gone = g.status === 'cancelled';
         if (!gone && seen(g) === known.h) continue;
+        // changed on both sides since the last sync: MHS Today's version stands
+        if (!gone && known.s && now.has(uid) && now.get(uid) !== known.s) { known.s = null; out.putBack++; continue; }
         if (await takeBack(user, uid, g)) {
           out.fromGoogle++;
           if (gone) delete c.events[uid];
@@ -212,17 +231,18 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
       }
       for (const g of google.values()) {
         if (ours.has(g.id) || g.status === 'cancelled' || c.skipped[g.id]) continue;
+        if (Object.keys(c.events).length + Object.keys(c.skipped).length >= MAX_KEPT) { out.more = true; break; }
         const tag = g.extendedProperties && g.extendedProperties.private && g.extendedProperties.private.mhsUid;
-        if (tag && !c.events[tag]) { c.events[tag] = { id: g.id, h: seen(g), s: null }; continue; } // ours, forgotten here: adopt it
-        if (tag) { c.skipped[g.id] = 1; continue; }
+        if (typeof tag === 'string' && UID.test(tag) && !c.events[tag]) { c.events[tag] = { id: g.id, h: seen(g), s: null }; continue; } // ours, forgotten here: adopt it
+        if (tag || g.recurrence || g.recurringEventId) { c.skipped[g.id] = 1; continue; } // (a repeating event stays in Google only)
         const uid = await bringIn(user, g);
         if (uid) { c.events[uid] = { id: g.id, h: seen(g), s: null }; out.imported++; } else c.skipped[g.id] = 1;
       }
 
-      // 2. what changed in MHS Today
-      const items = feedItems(user);
-      const wanted = new Set(items.map((it) => it.uid));
-      for (const it of items) {
+      // 2. what changed in MHS Today (read again: step 1 may have changed it)
+      const after = feedItems(user);
+      const wanted = new Set(after.map((it) => it.uid));
+      for (const it of after) {
         const body = bodyFor(it);
         const sh = hash(body);
         const known = c.events[it.uid];

@@ -70,7 +70,11 @@ function createGoogleApi({ config, fetchFn, enabled, redirectUri }) {
     if (res.status === 401) return { unauthorized: true };
     if (res.status === 404 || res.status === 410) return { gone: true };
     if (!res.ok) throw new ApiError(`Google answered ${res.status}`, 'http', res.status);
-    return { data: res.status === 204 ? null : await res.json().catch(() => null) };
+    if (res.status === 204) return { data: null };
+    // an answer that isn't JSON is a failure, never "nothing there": a sync must not act on it
+    let data;
+    try { data = await res.json(); } catch { throw new ApiError('Google sent an answer that is not JSON', 'http', res.status); }
+    return { data };
   }
 
   return { authUrl, newPkce, exchange, refresh, revoke, call, CALENDAR, tasksApi: g.tasksApi };
