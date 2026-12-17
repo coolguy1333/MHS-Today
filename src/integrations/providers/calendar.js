@@ -14,6 +14,10 @@
 //    else's event goes through, as it would on the site);
 //  - a new event a student makes on that calendar becomes a private MHS Today event of theirs. One that
 //    can't be (a teacher's, or one MHS Today refuses) stays in Google only and is left alone.
+// Events already in Google are changed with PATCH, which sends only MHS Today's own fields, so what the
+// person set on them in Google (guests, reminders, colour) stays.
+// Disconnecting leaves the calendar in Google. Its id (nothing else) is kept, so connecting again goes
+// on with the same calendar instead of making a second one.
 // Then it sends what changed in MHS Today. conn.calendar.events: uid -> { id, h, s }: the Google event
 // id, a hash of the event as Google last showed it (h), and of what MHS Today last sent (s).
 const crypto = require('node:crypto');
@@ -161,6 +165,16 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
     }
   }
 
+  // the calendar from an earlier connection, if it is still there and still ours to use; else null
+  async function earlier(ctx, user, c) {
+    const old = user.integrations && user.integrations.googleCalendar;
+    if (typeof old !== 'string' || !old || old.length > 300) { if (user.integrations) delete user.integrations.googleCalendar; return null; }
+    const google = await readBack(ctx, user, old, true); // (a failure to reach Google throws: tried again next time)
+    delete user.integrations.googleCalendar;
+    if (google) { c.id = old; c.events = {}; c.skipped = {}; }
+    db.save();
+    return google;
+  }
   async function ensureCalendar(ctx, user, c) {
     if (c.id) return c.id;
     const made = await ctx.call(user, 'POST', `${api.CALENDAR}/calendars`, { summary: CAL_NAME, description: 'Kept in step with MHS Today. Change your own things here and they change in MHS Today too.', timeZone: config.tz });
@@ -172,7 +186,7 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
   // Every event on our calendar from the sync window on, deleted ones included; null when the calendar
   // itself is gone (Google said 404). The list must be whole: an answer without a list, or more pages
   // than we read, stops the sync, because acting on half a list would look like things were deleted.
-  async function readBack(ctx, user, calId) {
+  async function readBack(ctx, user, calId, probe) {
     const out = new Map();
     let pageToken = '';
     const timeMin = `${cal.addDays(today(), -BACK_DAYS - 2)}T00:00:00Z`;
@@ -180,7 +194,7 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
       if (page >= MAX_PAGES) throw ctx.unreachable();
       const q = new URLSearchParams({ maxResults: '2500', showDeleted: 'true', timeMin });
       if (pageToken) q.set('pageToken', pageToken);
-      const r = await ctx.call(user, 'GET', `${api.CALENDAR}/calendars/${enc(calId)}/events?${q}`, undefined, { allowGone: true });
+      const r = await ctx.call(user, 'GET', `${api.CALENDAR}/calendars/${enc(calId)}/events?${q}`, undefined, { allowGone: true, allowDenied: !!probe });
       if (r === null) return null;
       if (!r || typeof r !== 'object' || !Array.isArray(r.items)) throw ctx.unreachable();
       for (const g of r.items) if (g && typeof g.id === 'string') out.set(g.id, g);
@@ -199,8 +213,9 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
     async sync(ctx, user, conn) {
       const c = mine(conn);
       const out = { created: 0, updated: 0, removed: 0, unchanged: 0, fromGoogle: 0, putBack: 0, imported: 0, more: false };
+      let google = c.id ? null : await earlier(ctx, user, c);
       let calId = await ensureCalendar(ctx, user, c);
-      let google = await readBack(ctx, user, calId);
+      if (!google) google = await readBack(ctx, user, calId);
       if (google === null) { c.id = null; c.events = {}; c.skipped = {}; calId = await ensureCalendar(ctx, user, c); google = new Map(); }
       const base = () => `${api.CALENDAR}/calendars/${enc(calId)}/events`;
       let writes = 0;
@@ -250,7 +265,8 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
         if (writes >= MAX_PER_SYNC) { out.more = true; continue; }
         writes++;
         if (known) {
-          const r = await ctx.call(user, 'PUT', `${base()}/${enc(known.id)}`, body, { allowGone: true });
+          // (PATCH leaves out nothing it should clear: an empty place and "busy" are said outright)
+          const r = await ctx.call(user, 'PATCH', `${base()}/${enc(known.id)}`, { location: '', transparency: 'opaque', ...body }, { allowGone: true });
           if (r && typeof r.id === 'string') { c.events[it.uid] = { id: known.id, h: seen(r), s: sh }; out.updated++; continue; }
           delete c.events[it.uid];
         }
@@ -276,7 +292,12 @@ module.exports = function calendarProvider({ state, db, cal, today, api, config,
       db.save();
       return out;
     },
-    // what the grant is for goes away with the connection
-    disconnect(user, conn) { delete conn.calendar; }
+    // What the grant is for goes away with the connection. Only the calendar's id stays (the calendar
+    // itself is still in the person's Google account), for earlier() above.
+    disconnect(user, conn) {
+      const id = conn.calendar && conn.calendar.v === VERSION ? conn.calendar.id : null;
+      delete conn.calendar;
+      if (typeof id === 'string' && id) user.integrations.googleCalendar = id;
+    }
   };
 };

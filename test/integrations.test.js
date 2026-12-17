@@ -27,7 +27,7 @@ const json = (body, status = 200) => ({ ok: status < 400, status, json: async ()
 function fakeGoogle() {
   const f = {
     calls: [], codes: new Map(), granted: [], live: new Set(), n: 0, expire401: 0,
-    calendars: new Map(), events: new Map(), taskLists: [], tasks: [], revoked: [], limitScopes: null, failToken: null
+    calendars: new Map(), events: new Map(), taskLists: [], tasks: [], revoked: [], limitScopes: null, failToken: null, denied: new Set()
   };
   f.issue = (scope) => { const code = `code-${++f.n}`; f.codes.set(code, scope.split(' ')); return code; };
   f.fetch = async (url, opts = {}) => {
@@ -71,12 +71,14 @@ function fakeGoogle() {
       const id = `ev${++f.n}`; f.events.set(id, { ...body, cal: r[1] }); return json({ id, ...body });
     }
     if ((r = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(u.pathname)) && m === 'GET') {
+      if (f.denied.has(r[1])) return json({}, 403);
       if (!f.calendars.has(r[1])) return json({}, 404);
       return json({ items: [...f.events].filter(([, e]) => e.cal === r[1]).map(([id, { cal: _c, ...e }]) => ({ id, ...e })) });
     }
     if ((r = /^\/calendar\/v3\/calendars\/([^/]+)\/events\/([^/]+)$/.exec(u.pathname))) {
       if (!f.events.has(r[2]) || f.events.get(r[2]).status === 'cancelled') return json({}, 404);
-      if (m === 'PUT') { f.events.set(r[2], { ...body, cal: f.events.get(r[2]).cal }); return json({ id: r[2], ...body }); }
+      // PATCH changes only the fields sent, as Google does
+      if (m === 'PATCH') { const { cal: c, ...old } = f.events.get(r[2]); f.events.set(r[2], { ...old, ...body, cal: c }); return json({ id: r[2], ...old, ...body }); }
       if (m === 'DELETE') { f.events.set(r[2], { ...f.events.get(r[2]), status: 'cancelled' }); return { ok: true, status: 204, json: async () => null }; }
     }
     if (u.pathname === '/tasks/v1/users/@me/lists' && m === 'POST') { const id = `list${++f.n}`; f.taskLists.push(id); return json({ id, title: body.title }); }
@@ -159,7 +161,7 @@ test('the Profile page shows nothing while it is off (the card is hidden and the
   const html = fs.readFileSync(path.join(__dirname, '../public/account.html'), 'utf8');
   assert.match(html, /<div class="card" id="apps-card" hidden>/);
   const js = fs.readFileSync(path.join(__dirname, '../public/js/pages/integrations.js'), 'utf8');
-  assert.match(js, /if \(!info \|\| !info\.enabled\) return;/);
+  assert.match(js, /if \(!info \|\| \(!info\.enabled && !info\.connected\)\) return;/);
 });
 
 test('on: students get Google Calendar, approved teachers Calendar and Tasks; waiting teachers nothing', async () => {
@@ -458,7 +460,7 @@ test('a connection with a permission this version no longer asks for is dropped 
   await ctx.app.syncCalendars();
   assert.equal(fake.calls.length, before, 'not used');
   ctx.app.runMaintenance();
-  assert.equal(me.integrations, undefined);
+  assert.deepEqual(Object.keys(me.integrations), ['googleCalendar'], 'only the id of their calendar is kept');
   assert.equal(fake.revoked.length, 1, 'and revoked at Google');
 });
 
@@ -546,7 +548,7 @@ test('turning the flag off later stops every call except taking access away', as
   await turnOn(t, fake, ['tasks']);
   ctx.config.integrationsGoogle = false;
   const calls = fake.calls.length;
-  assert.deepEqual((await t.get('/api/integrations')).data, { enabled: false });
+  assert.deepEqual((await t.get('/api/integrations')).data, { enabled: false, connected: true }, 'so the page can offer Disconnect');
   assert.equal((await t.post('/api/integrations/google/tasks/push', { items: [{ title: 'x' }] })).status, 404);
   assert.equal(fake.calls.length, calls, 'no calls while off');
   assert.equal((await t.del('/api/me')).status, 200);
@@ -588,4 +590,80 @@ test('the only network code is googleapi.js, and sign-in is untouched', () => {
   for (const f of ['index.js', 'registry.js', 'scopes.js', 'providers/calendar.js', 'providers/tasks.js']) {
     assert.ok(!/\bfetch\(|https?:\/\/[a-z]/.test(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\/.*$/gm, '')), `${f} makes no requests itself`);
   }
+});
+
+test('someone still connected can disconnect while the flag is off; nobody else gets a route', async () => {
+  const { ctx, fake } = await setup();
+  const kid = await as(ctx, 1);
+  const other = await as(ctx, 2);
+  await turnOn(kid, fake, ['calendar']);
+  ctx.config.integrationsGoogle = false;
+  assert.deepEqual((await other.get('/api/integrations')).data, { enabled: false });
+  assert.equal((await other.del('/api/integrations/google')).status, 404);
+  const calls = fake.calls.length;
+  assert.equal((await kid.del('/api/integrations/google')).status, 200);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(fake.calls.slice(calls).map((c) => c.path), [new URL(ctx.config.google.revokeUrl).pathname], 'only the revoke');
+  assert.equal(fake.revoked.length, 1);
+  assert.deepEqual((await kid.get('/api/integrations')).data, { enabled: false });
+  assert.equal((await kid.del('/api/integrations/google')).status, 404, 'nothing left to disconnect');
+});
+
+test('connecting again goes on with the same "MHS Today" calendar instead of making a second one', async () => {
+  const { ctx, fake } = await setup();
+  const kid = await as(ctx, 1);
+  const me = Object.values(ctx.app.state.users).find((x) => !x.admin);
+  const day = planDay();
+  assert.equal((await kid.post('/api/todos', { title: 'Read chapter 4', due: day })).status, 200);
+  await turnOn(kid, fake, ['calendar']);
+  assert.equal((await kid.post('/api/integrations/google/calendar/sync')).data.created, 1);
+  const [calId] = [...fake.calendars.keys()];
+  const mine = fake.add(calId, { summary: 'Dentist', start: { date: day }, end: { date: cal.addDays(day, 1) }, recurrence: ['RRULE:FREQ=YEARLY'] });
+  assert.equal((await kid.del('/api/integrations/google')).status, 200);
+  assert.deepEqual(me.integrations, { googleCalendar: calId }, 'only the id of the calendar is kept');
+  await turnOn(kid, fake, ['calendar']);
+  const again = (await kid.post('/api/integrations/google/calendar/sync')).data;
+  assert.equal(fake.calendars.size, 1, 'no second calendar');
+  assert.equal(again.created, 0, 'the event already there is taken up again, not doubled');
+  assert.equal([...fake.events.values()].filter((e) => e.status !== 'cancelled' && /Read chapter 4/.test(e.summary)).length, 1);
+  assert.ok(fake.live_(mine), 'their own event is still there');
+  assert.equal(me.integrations.googleCalendar, undefined);
+
+  // the calendar was deleted in Google, or Google no longer lets the app see it: a new one, once
+  for (const how of ['deleted', 'denied']) {
+    const old = me.integrations.google.calendar.id;
+    await kid.del('/api/integrations/google');
+    if (how === 'deleted') fake.calendars.delete(old); else fake.denied.add(old);
+    const before = fake.calendars.size;
+    await turnOn(kid, fake, ['calendar']);
+    assert.equal((await kid.post('/api/integrations/google/calendar/sync')).data.created, 1, how);
+    assert.equal(fake.calendars.size, before + 1, how);
+    assert.notEqual(me.integrations.google.calendar.id, old);
+    assert.equal(me.integrations.googleCalendar, undefined);
+  }
+});
+
+test('a change sent to Google keeps what the person set on the event there (guests, reminders, colour)', async () => {
+  const { ctx, fake } = await setup();
+  const kid = await as(ctx, 1);
+  const day = planDay();
+  await turnOn(kid, fake, ['calendar']);
+  await kid.post('/api/integrations/google/calendar/sync');
+  const [calId] = [...fake.calendars.keys()];
+  const extras = { attendees: [{ email: 'friend@school.test' }], reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 30 }] }, colorId: '5' };
+  const id = fake.add(calId, { summary: 'Study group', location: 'Library', start: { dateTime: `${day}T15:00:00`, timeZone: 'America/Chicago' }, end: { dateTime: `${day}T16:00:00`, timeZone: 'America/Chicago' }, ...extras });
+  const r = (await kid.post('/api/integrations/google/calendar/sync')).data;
+  assert.equal(r.imported, 1);
+  assert.ok(!fake.calls.some((c) => c.method === 'PUT'), 'never a whole-event rewrite');
+  let g = fake.live_(id);
+  for (const k of Object.keys(extras)) assert.deepEqual(g[k], extras[k], k);
+  assert.match(g.extendedProperties.private.mhsUid, /^ev-/);
+  // changed in MHS Today (the place taken off): sent on, the extras still there, the place cleared
+  const ev = ctx.app.state.events.find((e) => e.title === 'Study group');
+  assert.equal((await kid.put(`/api/events/${ev.id}`, { title: 'Study group (moved)', date: day, time: '15:30', endTime: '16:30', category: ev.category, location: '', description: '' })).status, 200);
+  assert.equal((await kid.post('/api/integrations/google/calendar/sync')).data.updated, 1);
+  g = fake.live_(id);
+  assert.equal(g.summary, 'Study group (moved)');
+  assert.equal(g.location, '');
+  for (const k of Object.keys(extras)) assert.deepEqual(g[k], extras[k], k);
 });
