@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.13.0](https://github.com/coolguy1333/MHS-Today/compare/v2.12.5...v2.13.0) (2026-12-17)
+
+
+### Features
+
+* two-way Google Calendar for students and teachers, drop Google Classroom ([be1677e](https://github.com/coolguy1333/MHS-Today/commit/be1677e73c770142047802b6b416c535833dea1c))
+* two-way Google Calendar for students and teachers, drop Google Classroom ([1fe77fa](https://github.com/coolguy1333/MHS-Today/commit/1fe77fa33ee5d54a1a5aea3b2985fa9f4aae4a63))
+
 ## [2.12.5](https://github.com/coolguy1333/MHS-Today/compare/v2.12.4...v2.12.5) (2026-12-17)
 
 
