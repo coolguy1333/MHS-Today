@@ -51,40 +51,47 @@
     <div class="card prose">
       <h2>Privacy: what we keep and why</h2>
       <h3>When you sign in with Google</h3>
-      <p>We get your name, your school email address and an ID number from Google. We never see or store your Google password.</p>
+      <p>We get your name, your school email address and an ID number from Google. We never see or store your Google password. Other people see only your display name (your first name and last initial unless you change it); your full name and email are kept for admins and for name search.</p>
       <h3>Google connections (optional)</h3>
       <p>Signing in is the only thing MHS Today asks Google for unless you choose to connect more. Some connections are off for now and only appear once the school district allows them:</p>
       <ul>
-        <li><strong>Students: Google Tasks</strong> (Assignments): shows your own Google Tasks next to your to-do list and lets you add and check off tasks there. Google asks you to allow MHS Today to see and edit your tasks. Your tasks are read from Google each time and not stored on MHS Today's server.</li>
+        <li><strong>Students: Google Tasks</strong> (Assignments): shows your own Google Tasks next to your to-do list and lets you add and check off tasks there. Google asks you to allow MHS Today to see and edit your tasks. Your tasks are read from Google each time and not stored on MHS Today's server (your own device keeps a copy for offline use until you sign out; if you turn on evening reminders, the titles of tasks due tomorrow are sent to your device).</li>
         <li><strong>Google Calendar</strong> (Profile → Connected apps): keeps a calendar called "MHS Today", which MHS Today makes in your Google Calendar, in step with your MHS Today calendar, every 15 minutes. If you change or delete your own events, to-dos or the tests you added there, MHS Today changes them too; changes to anything else are put back. A new event a student adds there becomes a private MHS Today event. It never reads your other calendars.</li>
         <li><strong>Teachers only: Google Tasks</strong> (Profile → Connected apps): adds to-dos you send to an "MHS Today" task list. It never reads your other task lists.</li>
       </ul>
-      <p>The key that keeps you connected is stored encrypted and is never in your data download. You can disconnect at any time (on Assignments, or on Profile → Connected apps), which also cancels the permission at Google, or remove MHS Today at myaccount.google.com/permissions.</p>
+      <p>The key that keeps you connected is stored encrypted and is never in your data download. You can disconnect at any time (on Assignments, or on Profile → Connected apps), which also asks Google to cancel the permission, or remove MHS Today at myaccount.google.com/permissions. The "MHS Today" calendar or task list stays in your Google account until you delete it there.</p>
       <h3>What you add</h3>
       <ul>
-        <li>Your profile: display name, avatar, and optionally pronouns, grade, bio and interests.</li>
+        <li>Your profile: display name, avatar, and optionally pronouns, grade, bio, interests and a photo (shown only after an admin approves it).</li>
         <li>Your classes, teachers, rooms and lunch. Teachers: the names of the classes you teach, and your lesson plans.</li>
-        <li>Friends, events, sign-ups, groups, posts, polls, study sessions and feedback.</li>
+        <li>Friends, events, sign-ups, groups, posts, polls, study sessions, tests and assignments you post for a class, your to-do list, feedback, and reports you send.</li>
+        <li>If you turn on notifications: your choices and the address your browser gives for sending them.</li>
+        <li>When you signed up, last signed in and were last here.</li>
       </ul>
       <h3>Who sees it</h3>
       <ul>
-        <li>Your friends see your classes and lunch, and you choose what friends see by default and for each friend (or turn it off in Profile → Privacy).</li>
+        <li>Anyone signed in can find you by name and see your display name, grade and avatar (and your photo once approved), unless you turn that off in Profile → Privacy.</li>
+        <li>Your friends see your classes and lunch, and your pronouns, bio and interests. You choose what friends see by default and for each friend (or turn it off in Profile → Privacy).</li>
         <li>People in a group see its posts; events are seen by who you pick (everyone, a group, or friends you invite).</li>
         <li>Classmates in the same class see study sessions for that class.</li>
         <li>A teacher's lesson plans are seen by the students who list that teacher for the same class. Teachers see how many students that is, never who.</li>
         <li>Public share links: a teacher can make a link to their lesson plans, calendar, class schedule, a group they advise, or a school page. Anyone who has the link can see that page without signing in, read-only, until the teacher turns the link off or it runs out. Private plans, other people's posts and anything hidden for review are left out, and students are never named in full. Admins choose who can make links (teachers only unless they change it) and can turn any link off.</li>
-        <li>Admins (the people who run MHS Today) can see accounts and posts so they can keep the site safe.</li>
+        <li>Your to-do list is seen only by you.</li>
+        <li>Admins (the people who run MHS Today) can see every account's name, email, profile and sign-in dates, and groups, posts, events, reports and feedback, so they can keep the site safe. The site's owners can also make a backup of everything the site keeps.</li>
       </ul>
       <h3>The record of activity</h3>
-      <p>MHS Today keeps a record of sign-ins and changes made on the site (who did what and when, and the network address it came from). Only the site's owners can see it. It is kept after an account is deleted, and the parts about that account are removed a year after they happened. If Mukwonago High School or the school district needs to look into something (for example, bullying or a safety concern), the owners can let them see the relevant part of this record and of the site.</p>
+      <p>MHS Today keeps a record of sign-ins and changes made on the site (who did what, what was sent, when, and the network address it came from). Only the site's owners can see it. It is kept after an account is deleted, and the parts about that account are removed a year after they happened. If Mukwonago High School or the school district needs to look into something (for example, bullying or a safety concern), the owners can let them see the relevant part of this record and of the site.</p>
       <h3>Visitor counts</h3>
       <p>Admins see how many people open the site each day, and how many of them were signed in. These are only totals: nothing in them says who visited.</p>
       <h3>What we don't do</h3>
-      <p>No ads, no selling your information, and no tracking. Apart from letting the school look into something when needed (above), your information isn't shared with anyone. It is stored on MHS Today's own server, not the school's.</p>
+      <p>No ads, no selling your information, and no tracking. Apart from letting the school look into something when needed (above), your information isn't shared with anyone unless you ask for it: a link you choose to share, a calendar or Google connection you turn on, or notifications, which travel (encrypted) through your browser's notification service. It is stored on MHS Today's own server, not the school's.</p>
+      <h3>Cookies</h3>
+      <p>One cookie keeps you signed in (for up to 60 days). There are no advertising or tracking cookies, and the pages load nothing from other websites.</p>
       <h3>Your choices</h3>
       <ul>
-        <li id="export-item"><a href="/api/me/export" id="export-link">Download my data</a>: everything the site keeps about you, as a file.</li>
-        <li><a href="account.html#account">Delete my account</a>: removes your profile, classes, friends, events and posts. (The record of activity above stays.)</li>
+        <li id="export-item"><a href="/api/me/export" id="export-link">Download my data</a>: what the site keeps about you, as a file (the record of activity is not in it).</li>
+        <li><a href="account.html#account">Delete my account</a>: removes your profile, classes, friends, to-dos, events and posts. (The record of activity above stays, and the server's own backup copies keep a deleted account for up to 7 days.)</li>
+        <li>Parents and guardians can ask to see or delete their child's information by emailing <a href="mailto:contact@mhstoday.com">contact@mhstoday.com</a>.</li>
       </ul>
     </div>
     <div class="card prose">
