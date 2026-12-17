@@ -96,7 +96,7 @@ test('the About page has the teacher guide and says which calendar link to use',
   }
   // the buttons and views the guide names are really on the Lesson plans page
   const plansPage = read('public/plans.html') + read('public/js/pages/plans.js');
-  for (const label of ['>Week<', '>Days<', '>One class<', 'Copy to', 'Move to another day', 'Print week', 'Only this class', 'Skip this day', 'Insert before', 'Delete lesson', 'Not a lesson', 'Lesson 1 is on or after', 'Lessons for several hours', 'Use or manage templates', 'Add a step', 'Send to Google Calendar', 'Add homework to Google Tasks', 'Post to Classroom', 'Copy from last class', 'Same for Hour', 'Copy last week', 'Student view', 'Move to next class', 'Remove it', "won't see"]) {
+  for (const label of ['>Week<', '>Days<', '>One class<', 'Copy to', 'Move to another day', 'Print week', 'Only this class', 'Skip this day', 'Insert before', 'Delete lesson', 'Not a lesson', 'Lesson 1 is on or after', 'Lessons for several hours', 'Use or manage templates', 'Add a step', 'Send to Google Calendar', 'Add homework to Google Tasks', 'Copy from last class', 'Same for Hour', 'Copy last week', 'Student view', 'Move to next class', 'Remove it', "won't see"]) {
     assert.ok(plansPage.includes(label), `the plans page still has "${label}"`);
   }
   // and the Today and Calendar wording it quotes
@@ -136,7 +136,7 @@ test('CI: every job has a time limit, and Tests runs the syntax check, npm test 
 
 test('the planner help in README and DOCS names what the page really has, and says the Google buttons are off', () => {
   const page = read('public/plans.html') + read('public/js/pages/plans.js');
-  for (const label of ['Copy to', 'Move to another day', 'Print week', 'Only this class', 'Skip this day', 'Insert before', 'Lessons for several hours', 'Send to Google Calendar', 'Add homework to Google Tasks', 'Post to Classroom']) {
+  for (const label of ['Copy to', 'Move to another day', 'Print week', 'Only this class', 'Skip this day', 'Insert before', 'Lessons for several hours', 'Send to Google Calendar', 'Add homework to Google Tasks']) {
     assert.ok(page.includes(label), `the plans page has "${label}"`);
     if (label !== 'Copy to') assert.ok(README.includes(label.replace(' (as a draft)', '')), `README names "${label}"`);
   }

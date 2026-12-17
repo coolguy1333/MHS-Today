@@ -570,6 +570,24 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     // happened but not what was sent (a whole backup file, someone's private Google Tasks)
     routes.push({ method, pattern, re, names, auth: opts.auth, maxBody: opts.maxBody, audit: opts.audit !== false, auditBody: opts.auditBody !== false, handler });
   }
+  // Runs one API route as `user` without an HTTP request, with every check the route itself makes
+  // (ownership, the word filter, its limits), and records it in the audit log as coming from `via`.
+  // Used by the Google Calendar sync (src/integrations/) to bring a person's own edits back. Throws the
+  // route's HttpError when it refuses.
+  async function invoke(user, method, pathname, body = {}, via = 'Google Calendar') {
+    const found = routes.find((r) => r.method === method && r.re.test(pathname));
+    if (!found || found.auth !== 'user') throw new HttpError(404, 'Not found');
+    if (!user || getUser(user.id) !== user || user.archived) throw new HttpError(401, 'Sign in first');
+    if (!agreedNow(user)) throw Object.assign(new HttpError(403, 'Please read and agree to the Privacy & Terms first'), { mustAgree: true });
+    if (user.role === 'teacher' && STUDENT_ONLY.test(pathname)) throw new HttpError(403, 'That part of MHS Today is for students');
+    const m = found.re.exec(pathname);
+    const params = {};
+    found.names.forEach((n, i) => { params[n] = decodeURIComponent(m[i + 1]); });
+    const url = new URL(pathname, config.publicUrl);
+    const result = await found.handler({ req: null, res: { writableEnded: false }, url, params, user, body });
+    if (found.audit) audit(`${method} ${found.pattern} (from ${via})`, null, user, { target: Object.keys(params).length ? params : null, detail: found.auditBody ? auditDetail(body) : null });
+    return result;
+  }
   // The audit log: every change anyone makes, sign-ins, and refused admin attempts.
   const actorOf = (u) => (u ? { id: u.id, name: u.name, email: u.email } : null);
   function audit(action, req, user, { target = null, detail = null } = {}) {
@@ -589,7 +607,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     route, state, db, log, config, HttpError, bad, isAdmin, isOwner, getUser, canPostEvents, cleanText, cleanUrl, randomId, limiter, clientIp, isTeacher: (u) => !!u && u.role === 'teacher',
     // a teacher whose account an admin has approved (new teacher sign-ups wait for that)
     approvedTeacher: (u) => !!u && u.role === 'teacher' && u.teacherApproved !== false,
-    today, cal, bell, semesters, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit,
+    today, cal, bell, semesters, sameClass, isPlainObject, hasOwn, num, publicCard, confirmedFriends, checkWords, features, fetchFn, google, secrets, audit, invoke,
     // notify(userIds, kind, { title, body, url }): push notifications (set up by src/push.js below)
     notify: (...a) => (push ? push.notify(...a) : undefined)
   };
@@ -612,7 +630,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   photosFeature = require('./photos')(shared);
   const plansFeature = require('./plans')(shared), groupsFeature = require('./groups')(shared);
   const schoolCals = require('./schoolcals')(shared);
-  features.push(reports, require('./study')(shared), require('./classevents')(shared), plansFeature, require('./todos')(shared), tasks, groupsFeature, require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, schoolCals, calendarFeed, require('./integrations')(shared));
+  const integrations = require('./integrations')(shared);
+  features.push(reports, require('./study')(shared), require('./classevents')(shared), plansFeature, require('./todos')(shared), tasks, groupsFeature, require('./tools')(shared), require('./notices')(shared), feedbackFeature, photosFeature, schoolCals, calendarFeed, integrations);
   push = require('./push')(shared);
   features.push(push);
   features.push(require('./shares')(shared, { plans: plansFeature, groups: groupsFeature, calendarFeed }));
@@ -1453,6 +1472,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         reminderTimer = setInterval(() => { runReminders(); saveSeen(); }, 5 * 60e3);
         reminderTimer.unref();
         schoolCals.start();
+        integrations.start();
         resolve(server.address().port);
       });
     });
@@ -1462,6 +1482,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       if (timer) clearInterval(timer);
       if (reminderTimer) clearInterval(reminderTimer);
       schoolCals.stop();
+      integrations.stop();
       const force = setTimeout(() => server.closeAllConnections(), 3000);
       force.unref();
       server.close(() => { // also fires if it was never listening
@@ -1474,7 +1495,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     });
   }
 
-  return { server, listen, close, config, state, db, google: !!google, runReminders: () => push.runReminders(), runMaintenance: maintain, pruneAudit, flush: () => db.flush() };
+  return { server, listen, close, config, state, db, google: !!google, runReminders: () => push.runReminders(), runMaintenance: maintain, syncCalendars: () => integrations.syncAll(), pruneAudit, flush: () => db.flush() };
 }
 
 module.exports = { createApp, readVersion };

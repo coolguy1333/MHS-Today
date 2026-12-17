@@ -1,7 +1,8 @@
 'use strict';
-// Teachers' Connected apps (Google Calendar, Tasks, Classroom): off by default (no routes, no scopes,
-// no calls to Google), and when on, least-privilege incremental consent, encrypted tokens, revoking, and
-// the three providers, all against a fake Google served through the app's fetchFn (never the real one).
+// Connected apps (Google Calendar for students and teachers, both ways; Google Tasks for teachers): off by
+// default (no routes, no scopes, no calls to Google), and when on, least-privilege incremental consent,
+// encrypted tokens, revoking, and the providers, all against a fake Google served through the app's
+// fetchFn (never the real one).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -9,7 +10,7 @@ const path = require('node:path');
 const cal = require('../public/js/calendar.js');
 const { startApp, closeAll, user } = require('./helpers');
 const { startMockGoogle } = require('./mock-google');
-const { FEATURES, ids, scopesFor, grantedFeatures } = require('../src/integrations/scopes');
+const { FEATURES, ids, scopesFor, grantedFeatures, featuresFor } = require('../src/integrations/scopes');
 const { createRegistry } = require('../src/integrations/registry');
 
 let mock;
@@ -25,8 +26,8 @@ const json = (body, status = 200) => ({ ok: status < 400, status, json: async ()
 // is answered here, and everything answered here is recorded in `calls`.
 function fakeGoogle() {
   const f = {
-    calls: [], codes: new Map(), granted: [], live: new Set(), n: 0, expire401: 0, courses: [{ id: 'course1', name: 'English 10', section: 'Hour 2' }, { id: 'course2', name: 'Poetry', section: '' }],
-    calendars: new Map(), events: new Map(), taskLists: [], tasks: [], posts: [], revoked: [], limitScopes: null, failToken: null
+    calls: [], codes: new Map(), granted: [], live: new Set(), n: 0, expire401: 0,
+    calendars: new Map(), events: new Map(), taskLists: [], tasks: [], revoked: [], limitScopes: null, failToken: null
   };
   f.issue = (scope) => { const code = `code-${++f.n}`; f.codes.set(code, scope.split(' ')); return code; };
   f.fetch = async (url, opts = {}) => {
@@ -67,25 +68,30 @@ function fakeGoogle() {
     if ((r = /^\/calendar\/v3\/calendars$/.exec(u.pathname)) && m === 'POST') { const id = `cal${++f.n}`; f.calendars.set(id, body); return json({ id, ...body }); }
     if ((r = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(u.pathname)) && m === 'POST') {
       if (!f.calendars.has(r[1])) return json({}, 404);
-      const id = `ev${++f.n}`; f.events.set(id, body); return json({ id, ...body });
+      const id = `ev${++f.n}`; f.events.set(id, { ...body, cal: r[1] }); return json({ id, ...body });
+    }
+    if ((r = /^\/calendar\/v3\/calendars\/([^/]+)\/events$/.exec(u.pathname)) && m === 'GET') {
+      if (!f.calendars.has(r[1])) return json({}, 404);
+      return json({ items: [...f.events].filter(([, e]) => e.cal === r[1]).map(([id, { cal: _c, ...e }]) => ({ id, ...e })) });
     }
     if ((r = /^\/calendar\/v3\/calendars\/([^/]+)\/events\/([^/]+)$/.exec(u.pathname))) {
-      if (!f.events.has(r[2])) return json({}, 404);
-      if (m === 'PUT') { f.events.set(r[2], body); return json({ id: r[2], ...body }); }
-      if (m === 'DELETE') { f.events.delete(r[2]); return { ok: true, status: 204, json: async () => null }; }
+      if (!f.events.has(r[2]) || f.events.get(r[2]).status === 'cancelled') return json({}, 404);
+      if (m === 'PUT') { f.events.set(r[2], { ...body, cal: f.events.get(r[2]).cal }); return json({ id: r[2], ...body }); }
+      if (m === 'DELETE') { f.events.set(r[2], { ...f.events.get(r[2]), status: 'cancelled' }); return { ok: true, status: 204, json: async () => null }; }
     }
     if (u.pathname === '/tasks/v1/users/@me/lists' && m === 'POST') { const id = `list${++f.n}`; f.taskLists.push(id); return json({ id, title: body.title }); }
     if ((r = /^\/tasks\/v1\/lists\/([^/]+)\/tasks$/.exec(u.pathname)) && m === 'POST') {
       if (!f.taskLists.includes(r[1])) return json({}, 404);
       const id = `task${++f.n}`; f.tasks.push({ id, ...body }); return json({ id, ...body });
     }
-    if (u.pathname === '/v1/courses' && m === 'GET') return json({ courses: f.courses });
-    if ((r = /^\/v1\/courses\/([^/]+)\/(announcements|courseWork)$/.exec(u.pathname)) && m === 'POST') {
-      if (!f.courses.some((c) => c.id === r[1])) return json({}, 404);
-      f.posts.push({ course: r[1], kind: r[2], ...body }); return json({ id: `post${++f.n}`, ...body });
-    }
     return json({ error: 'not faked' }, 400);
   };
+  // what someone does in Google Calendar: change, delete or add an event on a calendar
+  f.live_ = (id) => { const e = f.events.get(id); return e && e.status !== 'cancelled' ? e : null; };
+  f.edit = (id, change) => f.events.set(id, { ...f.events.get(id), ...change });
+  f.remove = (id) => f.edit(id, { status: 'cancelled' });
+  f.add = (calId, body) => { const id = `g${++f.n}`; f.events.set(id, { ...body, cal: calId }); return id; };
+  f.find = (re) => [...f.events].find(([, e]) => e.status !== 'cancelled' && re.test(e.summary || '')) || [null, null];
   return f;
 }
 const hosts = (f) => f.calls.map((c) => c.url);
@@ -94,9 +100,9 @@ async function setup(env = ON, fake = fakeGoogle()) {
   const ctx = await startApp({ mock, env, tweak(config) {
     fake.config = config;
     config.google.tasksApi = 'https://fake.test/tasks/v1';
-    // calendar and classroom use their fixed Google addresses: point them at the fake
+    // calendar uses its fixed Google address: point it at the fake
     fake.config = config;
-  }, fetchFn: (url, opts) => fake.fetch(String(url).replace(/^https:\/\/(www\.googleapis\.com|classroom\.googleapis\.com)/, 'https://fake.test'), opts) });
+  }, fetchFn: (url, opts) => fake.fetch(String(url).replace(/^https:\/\/www\.googleapis\.com/, 'https://fake.test'), opts) });
   return { ctx, fake };
 }
 async function as(ctx, n, extra, opts) {
@@ -141,8 +147,7 @@ test('off by default: no scopes, no routes, no calls to Google', async () => {
   for (const [m, p, b] of [
     ['POST', '/api/integrations/google/connect', { features: ['calendar'] }], ['DELETE', '/api/integrations/google'],
     ['POST', '/api/integrations/google/calendar/sync'], ['POST', '/api/integrations/google/tasks/push', { items: [{ title: 'x' }] }],
-    ['GET', '/api/integrations/google/classroom/courses'], ['PUT', '/api/integrations/google/classroom/map', { block: 'red', courseId: 'c' }],
-    ['POST', '/api/integrations/google/classroom/post', { block: 'red', kind: 'announcement', text: 'hi' }]]) {
+    ]) {
     assert.equal((await t.call(m, p, b)).status, 404, `${m} ${p}`);
   }
   assert.equal((await t.raw('GET', `${CB}?code=x&state=y`)).headers.get('location'), '/account.html');
@@ -157,11 +162,15 @@ test('the Profile page shows nothing while it is off (the card is hidden and the
   assert.match(js, /if \(!info \|\| !info\.enabled\) return;/);
 });
 
-test('on: only approved teachers; students and waiting teachers are refused', async () => {
+test('on: students get Google Calendar, approved teachers Calendar and Tasks; waiting teachers nothing', async () => {
   const { ctx, fake } = await setup();
   const kid = await as(ctx, 1);
-  assert.deepEqual((await kid.get('/api/integrations')).data, { enabled: false });
-  assert.equal((await kid.post('/api/integrations/google/connect', { features: ['calendar'] })).status, 403);
+  const k = (await kid.get('/api/integrations')).data;
+  assert.equal(k.enabled, true);
+  assert.deepEqual(k.features.map((f) => [f.id, f.on]), [['calendar', false]]);
+  assert.equal((await kid.post('/api/integrations/google/connect', { features: ['tasks'] })).status, 403, 'Tasks is for teachers here');
+  assert.equal((await kid.post('/api/integrations/google/tasks/push', { items: [{ title: 'x' }] })).status, 403);
+  assert.equal((await kid.post('/api/integrations/google/connect', { features: ['calendar'] })).status, 200);
   const waiting = await teacher(ctx, 6, false);
   assert.deepEqual((await waiting.get('/api/integrations')).data, { enabled: false });
   assert.equal((await waiting.post('/api/integrations/google/connect', { features: ['calendar'] })).status, 403);
@@ -169,7 +178,7 @@ test('on: only approved teachers; students and waiting teachers are refused', as
   const list = (await t.get('/api/integrations')).data;
   assert.equal(list.enabled, true);
   assert.equal(list.connected, false);
-  assert.deepEqual(list.features.map((f) => [f.id, f.on]), [['calendar', false], ['tasks', false], ['classroom', false]]);
+  assert.deepEqual(list.features.map((f) => [f.id, f.on]), [['calendar', false], ['tasks', false]]);
   assert.deepEqual(fake.calls, [], 'looking at the list calls nobody');
 });
 
@@ -186,12 +195,12 @@ test('connect asks for just that feature\'s scopes, grows one feature at a time,
   assert.equal(first.q.redirect_uri, `${ctx.config.publicUrl}${CB}`);
   assert.equal(first.where, '/account.html?apps=connected#alerts');
   let v = (await t.get('/api/integrations')).data;
-  assert.deepEqual(v.features.map((f) => f.on), [true, false, false]);
+  assert.deepEqual(v.features.map((f) => f.on), [true, false]);
 
-  const second = await turnOn(t, fake, ['classroom']);
-  assert.equal(second.q.scope, FEATURES.classroom.scopes.join(' '), 'classroom only: calendar is not asked again');
+  const second = await turnOn(t, fake, ['tasks']);
+  assert.equal(second.q.scope, FEATURES.tasks.scopes.join(' '), 'tasks only: calendar is not asked again');
   v = (await t.get('/api/integrations')).data;
-  assert.deepEqual(v.features.map((f) => f.on), [true, false, true]);
+  assert.deepEqual(v.features.map((f) => f.on), [true, true]);
 
   // sealed at rest, never in /api/me or the data download
   ctx.app.db.flush();
@@ -226,16 +235,16 @@ test('callback: wrong state, another account, denied, a partial grant and a repl
 
   // Google grants less than asked: nothing turns on, and the token is revoked
   fake.limitScopes = [];
-  assert.equal((await turnOn(t, fake, ['classroom'])).where, '/account.html?apps=scope#alerts');
+  assert.equal((await turnOn(t, fake, ['calendar'])).where, '/account.html?apps=scope#alerts');
   assert.equal((await t.get('/api/integrations')).data.connected, false);
   assert.equal(fake.revoked.length, 1);
-  fake.limitScopes = [FEATURES.classroom.scopes[0]];
-  assert.equal((await turnOn(t, fake, ['classroom'])).where, '/account.html?apps=scope#alerts', 'one of three scopes is not enough');
+  fake.limitScopes = [FEATURES.tasks.scopes[0]];
+  assert.equal((await turnOn(t, fake, ['calendar', 'tasks'])).where, '/account.html?apps=partial#alerts', 'Tasks on, Calendar not');
   fake.limitScopes = null;
-  assert.equal((await turnOn(t, fake, ['classroom'])).where, '/account.html?apps=connected#alerts');
+  assert.equal((await turnOn(t, fake, ['calendar'])).where, '/account.html?apps=connected#alerts');
 });
 
-test('calendar: plans become events on the app\'s own calendar; edits update, deletes remove; nothing resent', async () => {
+test('calendar (teacher): plans go to an "MHS Today" calendar; edits update, deletes remove; nothing resent; a plan edited in Google is put back', async () => {
   const { ctx, fake } = await setup();
   const t = await teacher(ctx);
   await t.put('/api/classes', { red: { name: 'English 10' }, orange: { name: 'Poetry' } });
@@ -248,23 +257,36 @@ test('calendar: plans become events on the app\'s own calendar; edits update, de
   let r = (await t.post('/api/integrations/google/calendar/sync')).data;
   assert.deepEqual([r.created, r.updated, r.removed], [2, 0, 0]);
   assert.equal(fake.calendars.size, 1);
-  assert.equal([...fake.calendars.values()][0].summary, 'MHS Today lesson plans');
-  const evs = [...fake.events.values()];
-  assert.deepEqual(evs.map((e) => e.start.date), [day, day]);
-  assert.equal(evs[0].end.date, cal.addDays(day, 1));
-  assert.match(evs.find((e) => /English 10/.test(e.summary)).summary, /^English 10: Poetry unit/);
+  assert.equal([...fake.calendars.values()][0].summary, 'MHS Today');
+  const [id, ev] = fake.find(/English 10/);
+  assert.match(ev.summary, /English 10.*Poetry unit/);
+  assert.equal(ev.extendedProperties.private.mhsUid.startsWith('plan-'), true);
   assert.ok(fake.calls.every((c) => c.path !== '/calendar/v3/calendarList'), 'never reads their other calendars');
 
-  const before = fake.calls.length;
+  const before = fake.calls.filter((c) => c.method !== 'GET').length;
   r = (await t.post('/api/integrations/google/calendar/sync')).data;
   assert.deepEqual([r.created, r.updated, r.unchanged], [0, 0, 2]);
-  assert.equal(fake.calls.length, before, 'unchanged plans are not sent again (and the access token is still good)');
+  assert.equal(fake.calls.filter((c) => c.method !== 'GET').length, before, 'unchanged plans are not sent again');
+
+  // a lesson plan changed in Google is put back: plans are changed in MHS Today
+  fake.edit(id, { summary: 'Something else' });
+  r = (await t.post('/api/integrations/google/calendar/sync')).data;
+  assert.equal(r.putBack, 1);
+  assert.match(fake.events.get(id).summary, /English 10.*Poetry unit/);
 
   await t.put('/api/plans', { block: 'red', date: day, text: 'Changed plan' });
   await t.put('/api/plans', { block: 'orange', date: day, text: '' });
   r = (await t.post('/api/integrations/google/calendar/sync')).data;
   assert.deepEqual([r.created, r.updated, r.removed], [0, 1, 1]);
-  assert.deepEqual([...fake.events.values()].map((e) => e.summary), ['English 10: Changed plan']);
+  assert.deepEqual([...fake.events.values()].filter((e) => e.status !== 'cancelled').map((e) => e.summary.replace(/^.*: /, '')), ['Changed plan']);
+
+  // a teacher's new event in Google stays there only (teachers add events for their groups in MHS Today)
+  const calId = [...fake.calendars.keys()][0];
+  const theirs = fake.add(calId, { summary: 'Dentist', start: { date: day }, end: { date: cal.addDays(day, 1) } });
+  r = (await t.post('/api/integrations/google/calendar/sync')).data;
+  assert.equal(r.imported, 0);
+  assert.ok(fake.live_(theirs), 'left alone in Google');
+  assert.equal(ctx.app.state.events.length, 0);
 
   // the teacher deleted our calendar in Google: it is made again
   fake.calendars.clear(); fake.events.clear();
@@ -272,8 +294,81 @@ test('calendar: plans become events on the app\'s own calendar; edits update, de
   r = (await t.post('/api/integrations/google/calendar/sync')).data;
   assert.equal(r.created, 1);
   assert.equal(fake.calendars.size, 1);
-  // only the plans' owner's plans go out
-  assert.ok(![...fake.events.values()].some((e) => /Quiz/.test(e.summary)));
+});
+
+test('calendar (student): both ways; own things change from Google, other people\'s are put back, new events come in as private', async () => {
+  const { ctx, fake } = await setup();
+  const ann = await as(ctx, 1, { given_name: 'Ann' });
+  const ben = await as(ctx, 2, { given_name: 'Ben' });
+  for (const c of [ann, ben]) await c.put('/api/classes', { yellow: { name: 'Algebra II', teacher: 'Mr. Smith' } });
+  const day = planDay(), later = cal.addDays(day, 3);
+  const todo = (await ann.post('/api/todos', { title: 'Permission slip', due: day })).data;
+  const mineTest = (await ann.post('/api/classwork', { block: 'yellow', kind: 'quiz', title: 'Unit 3 quiz', due: day })).data;
+  const bensTest = (await ben.post('/api/classwork', { block: 'yellow', kind: 'test', title: 'Chapter 4 test', due: later })).data;
+  const ev = (await ann.post('/api/events', { title: 'Study group', date: day, time: '15:30', endTime: '16:30', visibility: 'private', invitees: [] })).data;
+  await turnOn(ann, fake, ['calendar']);
+
+  let r = (await ann.post('/api/integrations/google/calendar/sync')).data;
+  assert.equal(r.created, 4, JSON.stringify(r));
+  const [todoId, todoEv] = fake.find(/^To do: Permission slip/);
+  assert.equal(todoEv.start.date, day);
+  const [quizId] = fake.find(/^Quiz: Unit 3 quiz \(Algebra II\)/);
+  const [testId] = fake.find(/^Test: Chapter 4 test/);
+  const [evId, evEv] = fake.find(/^Study group/);
+  assert.equal(evEv.start.dateTime, `${day}T15:30:00`);
+  assert.equal(evEv.end.dateTime, `${day}T16:30:00`);
+  const calId = [...fake.calendars.keys()][0];
+
+  // Ann changes her own things in Google, and Ben's test
+  fake.edit(todoId, { summary: 'To do: Permission slip signed', start: { date: later }, end: { date: cal.addDays(later, 1) } });
+  fake.edit(quizId, { summary: 'Quiz: Unit 3 retake (Algebra II)' });
+  fake.edit(testId, { summary: 'Test: no test!', start: { date: day }, end: { date: cal.addDays(day, 1) } });
+  fake.edit(evId, { summary: 'Study group at the library', start: { dateTime: `${day}T16:00:00`, timeZone: 'America/Chicago' }, end: { dateTime: `${day}T17:00:00`, timeZone: 'America/Chicago' }, location: 'Library' });
+  const dentist = fake.add(calId, { summary: 'Dentist', description: 'Bring card', start: { dateTime: `${later}T08:00:00`, timeZone: 'America/Chicago' }, end: { dateTime: `${later}T09:00:00`, timeZone: 'America/Chicago' } });
+
+  r = (await ann.post('/api/integrations/google/calendar/sync')).data;
+  assert.deepEqual([r.fromGoogle, r.putBack, r.imported], [3, 1, 1], JSON.stringify(r));
+  const st = ctx.app.state;
+  assert.deepEqual([st.todos.find((x) => x.id === todo.id).title, st.todos.find((x) => x.id === todo.id).due], ['Permission slip signed', later]);
+  assert.equal(st.classEvents.find((x) => x.id === mineTest.id).title, 'Unit 3 retake');
+  const b = st.classEvents.find((x) => x.id === bensTest.id);
+  assert.deepEqual([b.title, b.due], ['Chapter 4 test', later], 'Ben\'s test is unchanged in MHS Today');
+  assert.match(fake.events.get(testId).summary, /^Test: Chapter 4 test/, '…and put back in Google');
+  assert.equal(fake.events.get(testId).start.date, later);
+  const e = st.events.find((x) => x.id === ev.id);
+  assert.deepEqual([e.title, e.time, e.endTime, e.location], ['Study group at the library', '16:00', '17:00', 'Library']);
+  const imported = st.events.find((x) => x.title === 'Dentist');
+  assert.deepEqual([imported.visibility, imported.by, imported.date, imported.time, imported.description], ['private', (await ann.me()).id, later, '08:00', 'Bring card']);
+  assert.equal(fake.events.get(dentist).extendedProperties.private.mhsUid, `ev-${imported.id}`, 'now tracked as that event');
+  // in the audit log as coming from Google Calendar
+  const boss = await as(ctx, 99, { email: 'admin@school.test', given_name: 'Ada' });
+  assert.ok((await boss.get('/api/admin/audit?q=Google%20Calendar')).data.entries.some((x) => /from Google Calendar/.test(x.action)));
+
+  // a quiet sync changes nothing either way
+  const writes = fake.calls.filter((c) => c.method !== 'GET').length;
+  r = (await ann.post('/api/integrations/google/calendar/sync')).data;
+  assert.deepEqual([r.fromGoogle, r.putBack, r.imported, r.created, r.updated, r.removed], [0, 0, 0, 0, 0, 0], JSON.stringify(r));
+  assert.equal(fake.calls.filter((c) => c.method !== 'GET').length, writes);
+
+  // deleting in Google: her own to-do goes; Ben's test comes back
+  fake.remove(todoId); fake.remove(testId);
+  r = (await ann.post('/api/integrations/google/calendar/sync')).data;
+  assert.deepEqual([r.fromGoogle, r.putBack], [1, 1]);
+  assert.equal(st.todos.some((x) => x.id === todo.id), false);
+  assert.ok(st.classEvents.some((x) => x.id === bensTest.id));
+  assert.ok(fake.find(/^Test: Chapter 4 test/)[0], 'made again');
+
+  // a change MHS Today refuses (the word filter) is put back too
+  const [quiz2] = fake.find(/^Quiz: Unit 3 retake/);
+  fake.edit(quiz2, { summary: 'Quiz: shit (Algebra II)' });
+  r = (await ann.post('/api/integrations/google/calendar/sync')).data;
+  assert.equal(r.putBack, 1);
+  assert.match(fake.events.get(quiz2).summary, /Unit 3 retake/);
+
+  // the 15-minute sync does the same for everyone, without a button
+  fake.edit(quiz2, { summary: 'Quiz: Unit 3 final (Algebra II)' });
+  await ctx.app.syncCalendars();
+  assert.equal(st.classEvents.find((x) => x.id === mineTest.id).title, 'Unit 3 final');
 });
 
 test('refresh: an expired access token is refreshed once and the call retried; a revoked grant means "connect again"', async () => {
@@ -307,34 +402,6 @@ test('tasks: to-dos go to a list called "MHS Today"; the same key is not added t
   for (const items of [[], [{ title: '' }], [{ title: 'ok', due: 'tomorrow' }], Array.from({ length: 21 }, () => ({ title: 'x' })), [{ title: 'fuck this' }]]) {
     assert.equal((await t.post('/api/integrations/google/tasks/push', { items })).status, 400, JSON.stringify(items).slice(0, 40));
   }
-});
-
-test('classroom: list my courses, link a class to one of them, post drafts unless told to publish', async () => {
-  const { ctx, fake } = await setup();
-  const t = await teacher(ctx);
-  await t.put('/api/classes', { red: { name: 'English 10' } });
-  await turnOn(t, fake, ['classroom']);
-  assert.deepEqual((await t.get('/api/integrations/google/classroom/courses')).data.courses.map((c) => c.id), ['course1', 'course2']);
-  assert.equal((await t.post('/api/integrations/google/classroom/post', { block: 'red', kind: 'announcement', text: 'Hi' })).status, 400, 'link it first');
-  assert.equal((await t.put('/api/integrations/google/classroom/map', { block: 'red', courseId: 'someone-elses' })).status, 400, 'only courses I teach');
-  assert.equal((await t.put('/api/integrations/google/classroom/map', { block: 'blue', courseId: 'course1' })).status, 400, 'only my classes');
-  assert.equal((await t.put('/api/integrations/google/classroom/map', { block: 'red', courseId: 'course1' })).data.courseName, 'English 10');
-  const status = (await t.get('/api/integrations')).data.features.find((f) => f.id === 'classroom');
-  assert.deepEqual(status.mapped.map((m) => [m.block, m.courseId]), [['red', 'course1']]);
-
-  const a = await t.post('/api/integrations/google/classroom/post', { block: 'red', kind: 'announcement', text: 'Quiz Friday' });
-  assert.equal(a.data.state, 'DRAFT');
-  const w = await t.post('/api/integrations/google/classroom/post', { block: 'red', kind: 'assignment', title: 'Read ch. 3', text: 'Pages 40-52', due: planDay(), publish: true });
-  assert.equal(w.data.state, 'PUBLISHED');
-  assert.deepEqual(fake.posts.map((p) => [p.course, p.kind, p.state]), [['course1', 'announcements', 'DRAFT'], ['course1', 'courseWork', 'PUBLISHED']]);
-  assert.equal(fake.posts[1].workType, 'ASSIGNMENT');
-  assert.equal(fake.posts[1].dueDate.year, Number(planDay().slice(0, 4)));
-  for (const bad of [{ kind: 'announcement', text: '' }, { kind: 'assignment', title: '' }, { kind: 'poll', text: 'x' }, { kind: 'announcement', text: 'shit' }, { kind: 'assignment', title: 'x', due: '2001-01-01' }]) {
-    assert.equal((await t.post('/api/integrations/google/classroom/post', { block: 'red', ...bad })).status, 400, JSON.stringify(bad));
-  }
-  assert.ok(fake.calls.every((c) => !/students|courseWork\/.+\/studentSubmissions|rosters/.test(c.path)), 'never reads students');
-  // unlink
-  assert.equal((await t.put('/api/integrations/google/classroom/map', { block: 'red', courseId: null })).data.courseId, null);
 });
 
 test('disconnect revokes at Google, forgets everything, and is in the audit log', async () => {
@@ -410,22 +477,24 @@ test('registry: providers register once, by a known id', () => {
 
 test('scope table: least privilege, and docs/DISTRICT-APPROVAL.md lists exactly these scopes', () => {
   const all = scopesFor(ids());
-  assert.deepEqual(all.filter((s) => !/^https:\/\/www\.googleapis\.com\/auth\/(calendar\.app\.created|tasks|classroom\.(courses\.readonly|announcements|coursework\.students))$/.test(s)), []);
+  assert.deepEqual(all.filter((s) => !/^https:\/\/www\.googleapis\.com\/auth\/(calendar\.app\.created|tasks)$/.test(s)), []);
+  assert.deepEqual(featuresFor('student'), ['calendar']);
+  assert.deepEqual(featuresFor('teacher'), ['calendar', 'tasks']);
   assert.ok(!all.some((s) => /\.readonly$/.test(s) && /gmail|drive/.test(s)));
   assert.deepEqual(grantedFeatures(FEATURES.tasks.scopes), ['tasks']);
-  assert.deepEqual(grantedFeatures(FEATURES.classroom.scopes.slice(0, 2)), [], 'a partial Classroom grant does not turn it on');
+  assert.deepEqual(grantedFeatures([]), []);
   const doc = fs.readFileSync(path.join(__dirname, '../docs/DISTRICT-APPROVAL.md'), 'utf8');
   const listed = [...doc.matchAll(/`(https:\/\/www\.googleapis\.com\/auth\/[\w.]+)`/g)].map((m) => m[1]);
   assert.deepEqual([...new Set(listed)].sort(), [...all].sort());
   assert.match(doc, /independent student project/);
   // nothing in the code asks for a scope outside the table
-  const src = ['index.js', 'googleapi.js', 'providers/calendar.js', 'providers/tasks.js', 'providers/classroom.js'].map((f) => fs.readFileSync(path.join(__dirname, '../src/integrations', f), 'utf8')).join('\n');
+  const src = ['index.js', 'googleapi.js', 'providers/calendar.js', 'providers/tasks.js'].map((f) => fs.readFileSync(path.join(__dirname, '../src/integrations', f), 'utf8')).join('\n');
   assert.ok(!/googleapis\.com\/auth\//.test(src), 'scopes are only in scopes.js');
 });
 
 test('the only network code is googleapi.js, and sign-in is untouched', () => {
   const dir = path.join(__dirname, '../src/integrations');
-  for (const f of ['index.js', 'registry.js', 'scopes.js', 'providers/calendar.js', 'providers/tasks.js', 'providers/classroom.js']) {
+  for (const f of ['index.js', 'registry.js', 'scopes.js', 'providers/calendar.js', 'providers/tasks.js']) {
     assert.ok(!/\bfetch\(|https?:\/\/[a-z]/.test(fs.readFileSync(path.join(dir, f), 'utf8').replace(/\/\/.*$/gm, '')), `${f} makes no requests itself`);
   }
 });
