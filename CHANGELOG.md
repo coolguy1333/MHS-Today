@@ -1,5 +1,13 @@
 # Changelog
 
+## [2.12.5](https://github.com/coolguy1333/MHS-Today/compare/v2.12.4...v2.12.5) (2026-12-17)
+
+
+### Bug Fixes
+
+* explain sign-in and Google connections for the district, add a contact address ([0f25e2a](https://github.com/coolguy1333/MHS-Today/commit/0f25e2ab4d64a0d4a7c684002171b8c3e8d42180))
+* explain sign-in and Google connections for the district, add a contact address ([398eb30](https://github.com/coolguy1333/MHS-Today/commit/398eb30b226bb670a42eac384e7976e9959fbd89))
+
 ## [2.12.4](https://github.com/coolguy1333/MHS-Today/compare/v2.12.3...v2.12.4) (2026-12-15)
 
 
