@@ -53,7 +53,7 @@ function loadConfig(env = process.env) {
     // Assignments from Google Tasks: off ("coming soon") until the district allows the Tasks API.
     // GOOGLE_TASKS=on turns it on.
     googleTasks: env.GOOGLE_TASKS === 'on',
-    // Teacher integrations with Google Calendar, Tasks and Classroom (src/integrations/): off until the
+    // Connected apps, two-way Google Calendar (students, teachers) and Google Tasks (teachers) (src/integrations/): off until the
     // district approves them. INTEGRATIONS_GOOGLE=on turns them on; off asks Google for nothing.
     integrationsGoogle: env.INTEGRATIONS_GOOGLE === 'on',
     // The built-in school calendars (src/schoolcals.js): the server reads the public Google Calendars an

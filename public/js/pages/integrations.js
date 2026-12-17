@@ -1,6 +1,7 @@
-// Teachers' "Connected apps" card on the Profile page (Notifications tab): Google Calendar, Tasks and
-// Classroom. The card stays hidden unless the server says it is on (INTEGRATIONS_GOOGLE) for this
-// teacher, so while it is off nothing shows and nothing is requested from Google.
+// The "Connected apps" card on the Profile page (Notifications tab): Google Calendar (students and
+// teachers, kept in step both ways) and Google Tasks (teachers). The card stays hidden unless the server
+// says it is on (INTEGRATIONS_GOOGLE) for this account, so while it is off nothing shows and nothing is
+// requested from Google.
 (async function () {
   const card = document.getElementById('apps-card');
   if (!card) return;
@@ -13,7 +14,7 @@
   const MESSAGES = {
     connected: 'Connected.', partial: 'Google did not allow everything you asked for, so some features stay off.',
     denied: 'No problem, nothing was connected.', scope: 'Google did not give MHS Today that permission, so nothing was connected.',
-    offline: 'Google did not keep the connection. Try again.', approval: 'Your teacher account is waiting for an admin to approve it.',
+    offline: 'Google did not keep the connection. Try again.', approval: 'This account can\'t connect Google apps right now.',
     state: 'That sign-in took too long or came from another browser. Try again.', busy: 'Too many tries. Wait a bit and try again.', failed: 'Something went wrong. Try again.'
   };
   const result = new URLSearchParams(location.search).get('apps');
@@ -25,23 +26,6 @@
     }, `Turn on ${f.title}`);
   }
 
-  async function classroomEl() {
-    const classes = await api('GET', '/api/classes');
-    const [{ courses }, now] = await Promise.all([api('GET', '/api/integrations/google/classroom/courses'), api('GET', '/api/integrations')]);
-    const mapped = Object.fromEntries((now.features.find((x) => x.id === 'classroom').mapped || []).map((m) => [m.block, m.courseId]));
-    const rows = Object.entries(classes).map(([block, c]) => {
-      const select = h('select', { 'aria-label': `Classroom course for ${c.name}` },
-        h('option', { value: '' }, 'Not linked'), courses.map((x) => h('option', { value: x.id }, x.section ? `${x.name} (${x.section})` : x.name)));
-      select.value = mapped[block] || '';
-      select.addEventListener('change', () => busy(select, async () => {
-        await api('PUT', '/api/integrations/google/classroom/map', { block, courseId: select.value || null });
-        toast(select.value ? 'Linked' : 'Unlinked');
-      }));
-      return h('label', null, h('span', null, c.name), select);
-    });
-    return rows.length ? h('div', { class: 'form-grid' }, rows) : h('p', { class: 'small muted' }, 'Add your classes first, then link them to courses.');
-  }
-
   async function render(data) {
     const items = [];
     for (const f of data.features) {
@@ -51,14 +35,11 @@
           class: 'btn small secondary', type: 'button',
           onclick: (e) => busy(e.currentTarget, async () => {
             const r = await api('POST', '/api/integrations/google/calendar/sync');
-            toast(`Calendar updated: ${r.created} added, ${r.updated} changed, ${r.removed} removed${r.more ? ' (press again for the rest)' : ''}`);
+            const back = r.fromGoogle + r.imported;
+            toast(`Synced: ${r.created} added, ${r.updated} changed, ${r.removed} removed in Google${back ? `; ${back} brought in from Google` : ''}${r.putBack ? `; ${r.putBack} put back` : ''}${r.more ? ' (press again for the rest)' : ''}`);
           })
-        }, 'Copy my lesson plans now'));
-      }
-      if (f.on && f.id === 'classroom') {
-        const box = h('div', null, h('p', { class: 'small muted' }, 'Loading your courses…'));
-        extra.push(box);
-        classroomEl().then((el) => fill(box, el)).catch((e) => fill(box, h('p', { class: 'notice error' }, e.message)));
+        }, 'Sync now'));
+        extra.push(h('p', { class: 'small muted' }, 'It also syncs by itself every 15 minutes. Change or delete your own events, to-dos and the tests you added in Google Calendar and MHS Today changes too. Students: a new event you make there becomes a private MHS Today event. Changes to anything else are put back.'));
       }
       items.push(h('div', { class: 'stack' },
         h('h3', null, f.title, f.on ? ' (on)' : ''),

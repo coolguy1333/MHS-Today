@@ -1,5 +1,7 @@
 'use strict';
-// Google integrations for teachers (Calendar, Tasks, Classroom), a framework that ships OFF.
+// Google integrations ("Connected apps"), a framework that ships OFF: Google Calendar for students and
+// approved teachers (kept in step both ways, src/integrations/providers/calendar.js), and Google Tasks
+// for approved teachers.
 //
 //   INTEGRATIONS_GOOGLE=on  turns it on (and Google sign-in must be set up). Off (the default):
 //   - no route here answers (except GET /api/integrations, which says { enabled: false }),
@@ -10,8 +12,10 @@
 // Sign-in is not touched: this has its own consent round trip (POST .../connect -> Google ->
 // GET .../callback) that asks only for the scopes of the feature being turned on (src/integrations/scopes.js).
 // Refresh tokens are sealed with the secretbox (src/secretbox.js) in user.integrations.google and never
-// leave the server or go in backups. Connections are revoked at Google, and forgotten here, when a teacher
-// disconnects, is set back to "waiting for approval", is archived, or deletes their account.
+// leave the server or go in backups. Connections are revoked at Google, and forgotten here, when someone
+// disconnects, is archived, or deletes their account, and when a teacher is set back to "waiting for approval".
+// While on, everyone's calendar is also synced every SYNC_MINUTES, so changes made in Google come back
+// without anyone pressing a button.
 const crypto = require('node:crypto');
 const { createGoogleApi, ApiError } = require('./googleapi');
 const { createRegistry } = require('./registry');
@@ -19,9 +23,10 @@ const scopes = require('./scopes');
 
 const CB_PATH = '/api/integrations/google/callback';
 const PENDING_MAX = 500;
+const SYNC_MINUTES = 15;
 
 module.exports = function integrations(app) {
-  const { route, state, db, log, config, HttpError, bad, limiter, secrets, fetchFn, isTeacher, approvedTeacher, cleanText, checkWords, cal, today, bell, hasOwn, getUser } = app;
+  const { route, state, db, log, config, HttpError, bad, limiter, secrets, fetchFn, isTeacher, approvedTeacher, cleanText, checkWords, cal, today, bell, hasOwn, getUser, features, invoke } = app;
   const enabled = () => !!config.integrationsGoogle && !!config.google.clientId && !!config.google.clientSecret;
   const audit = (action, req, user, detail) => (app.audit ? app.audit(action, req, user, { detail: detail || null }) : undefined);
   const redirectUri = config.publicUrl + CB_PATH;
@@ -32,7 +37,9 @@ module.exports = function integrations(app) {
   const syncing = new Set();   // user ids with a sync running
 
   const conn = (u) => (u && u.integrations && u.integrations.google && typeof u.integrations.google.token === 'string' ? u.integrations.google : null);
-  const eligible = (u) => !!u && isTeacher(u) && approvedTeacher(u) && !u.archived;
+  // students, and teachers an admin has approved; each may turn on only the features for their role
+  const eligible = (u) => !!u && !u.archived && (!isTeacher(u) || approvedTeacher(u));
+  const allowed = (u) => scopes.featuresFor(isTeacher(u) ? 'teacher' : 'student');
   const unreachable = () => new HttpError(502, "Couldn't reach Google. Try again in a minute.");
   const reconnect = () => Object.assign(new HttpError(409, 'Google was disconnected. Connect it again.'), { reconnect: true });
 
@@ -76,8 +83,8 @@ module.exports = function integrations(app) {
   // connection on the spot, whatever else happened.
   function usable(user) {
     if (!enabled()) throw new HttpError(404, 'Not found');
-    if (!isTeacher(user)) throw new HttpError(403, 'Connected apps are for teachers');
-    if (!approvedTeacher(user)) { disconnect(user, 'teacher not approved'); throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it'); }
+    if (isTeacher(user) && !approvedTeacher(user)) { disconnect(user, 'teacher not approved'); throw new HttpError(403, 'Your teacher account is waiting for an admin to approve it'); }
+    if (!eligible(user)) throw new HttpError(403, 'Not available for this account');
     return conn(user);
   }
 
@@ -106,10 +113,9 @@ module.exports = function integrations(app) {
   const ctx = { call, api, unreachable };
 
   // ---- providers ----
-  const deps = { state, db, cal, today, bell, hasOwn, api, config, cleanText, checkWords, bad, HttpError };
+  const deps = { state, db, cal, today, bell, hasOwn, api, config, cleanText, checkWords, bad, HttpError, features, invoke, isTeacher };
   const calendar = registry.register(require('./providers/calendar')(deps));
   const tasks = registry.register(require('./providers/tasks')(deps));
-  const classroom = registry.register(require('./providers/classroom')(deps));
 
   // what the pages see
   function view(user) {
@@ -118,7 +124,7 @@ module.exports = function integrations(app) {
     return {
       enabled: true,
       connected: !!c,
-      features: scopes.ids().map((id) => ({
+      features: allowed(user).map((id) => ({
         id, title: scopes.FEATURES[id].title, summary: scopes.FEATURES[id].summary, touches: scopes.FEATURES[id].touches,
         on: granted.includes(id), ...(granted.includes(id) ? registry.get(id).status(user, c) : {})
       }))
@@ -127,6 +133,7 @@ module.exports = function integrations(app) {
 
   const need = (user, feature) => {
     const c = usable(user);
+    if (!allowed(user).includes(feature)) throw new HttpError(403, `${scopes.FEATURES[feature].title} is not available for this account`);
     if (!c || !scopes.grantedFeatures(c.scopes || []).includes(feature)) throw Object.assign(new HttpError(409, `Turn on ${scopes.FEATURES[feature].title} first`), { reconnect: true });
     return c;
   };
@@ -141,6 +148,7 @@ module.exports = function integrations(app) {
     usable(user);
     const want = Array.isArray(body.features) ? [...new Set(body.features)] : [];
     if (!want.length || want.length > scopes.ids().length || want.some((f) => typeof f !== 'string' || !scopes.ids().includes(f))) throw bad('Pick what to turn on');
+    if (want.some((f) => !allowed(user).includes(f))) throw new HttpError(403, 'That is not available for this account');
     if (!limiter.hit(`integ-connect:${user.id}`, 20, 3600e3)) throw new HttpError(429, 'Too many tries. Wait a bit and try again.');
     const now = Date.now();
     for (const [k, v] of pending) if (v.exp < now) pending.delete(k);
@@ -152,7 +160,7 @@ module.exports = function integrations(app) {
     return { url: api.authUrl({ state: s, challenge: pkce.challenge, scopes: scopes.scopesFor(want), loginHint: user.email }) };
   });
 
-  // Google sends the teacher back here.
+  // Google sends the person back here.
   route('GET', CB_PATH, { auth: 'none' }, async ({ res, url, user, req }) => {
     const back = (code) => { res.writeHead(302, { Location: `/account.html?apps=${code}#alerts`, 'Cache-Control': 'no-store' }); res.end(); };
     if (!enabled()) { res.writeHead(302, { Location: '/account.html', 'Cache-Control': 'no-store' }); res.end(); return; }
@@ -187,23 +195,39 @@ module.exports = function integrations(app) {
 
   route('DELETE', '/api/integrations/google', { auth: 'user' }, ({ user, req }) => {
     if (!enabled()) throw new HttpError(404, 'Not found');
-    if (!isTeacher(user)) throw new HttpError(403, 'Connected apps are for teachers');
-    disconnect(user, 'by teacher', req);
+    disconnect(user, isTeacher(user) ? 'by teacher' : 'by student', req);
     return { ok: true };
   });
 
-  // Calendar: copy my lesson plans to my "MHS Today lesson plans" calendar
-  route('POST', '/api/integrations/google/calendar/sync', { auth: 'user', auditBody: false }, async ({ user, req }) => {
-    const c = need(user, 'calendar');
-    if (!limiter.hit(`integ-sync:${user.id}`, 20, 3600e3)) throw new HttpError(429, 'You synced a lot just now. Try again later.');
+  // Calendar: bring my changes back from my "MHS Today" calendar, and send what changed here
+  async function syncCalendar(user, c, req) {
     if (syncing.has(user.id)) throw new HttpError(409, 'A sync is already running');
     syncing.add(user.id);
     try {
       const r = await calendar.sync(ctx, user, c);
-      audit('integrations: calendar sync', req, user, r);
+      if (r.created || r.updated || r.removed || r.fromGoogle || r.putBack || r.imported) audit('integrations: calendar sync', req, user, r);
       return r;
     } finally { syncing.delete(user.id); }
+  }
+  route('POST', '/api/integrations/google/calendar/sync', { auth: 'user', auditBody: false }, async ({ user, req }) => {
+    const c = need(user, 'calendar');
+    if (!limiter.hit(`integ-sync:${user.id}`, 20, 3600e3)) throw new HttpError(429, 'You synced a lot just now. Try again later.');
+    return syncCalendar(user, c, req);
   });
+  // everyone with Google Calendar on, one after another (the timer below)
+  let running = null;
+  async function syncAll() {
+    if (!enabled() || running) return running;
+    running = (async () => {
+      for (const u of Object.values(state.users)) {
+        const c = conn(u);
+        if (!c || !eligible(u) || !scopes.grantedFeatures(c.scopes || []).includes('calendar') || syncing.has(u.id)) continue;
+        try { await syncCalendar(u, c, null); } catch (e) { if (!e.mustAgree && !(e instanceof HttpError)) log(`Google Calendar sync failed for user ${u.id}: ${e.message}`); }
+      }
+    })().finally(() => { running = null; });
+    return running;
+  }
+  let timer = null;
 
   // Tasks: add to-dos to my "MHS Today" task list
   route('POST', '/api/integrations/google/tasks/push', { auth: 'user', auditBody: false }, async ({ user, body, req }) => {
@@ -214,28 +238,13 @@ module.exports = function integrations(app) {
     return r;
   });
 
-  // Classroom: my courses, linking one to a class, posting
-  route('GET', '/api/integrations/google/classroom/courses', { auth: 'user' }, async ({ user }) => {
-    need(user, 'classroom');
-    if (!limiter.hit(`integ-courses:${user.id}`, 30, 3600e3)) throw new HttpError(429, 'Slow down a little');
-    return { courses: await classroom.courses(ctx, user) };
-  });
-  route('PUT', '/api/integrations/google/classroom/map', { auth: 'user' }, async ({ user, body }) => {
-    const c = need(user, 'classroom');
-    return classroom.map(ctx, user, c, body.block, body.courseId === undefined ? null : body.courseId);
-  });
-  route('POST', '/api/integrations/google/classroom/post', { auth: 'user', auditBody: false }, async ({ user, body, req }) => {
-    const c = need(user, 'classroom');
-    if (!limiter.hit(`integ-post:${user.id}`, 30, 3600e3)) throw new HttpError(429, 'You posted a lot just now. Try again later.');
-    const r = await classroom.post(ctx, user, c, body);
-    audit('integrations: classroom post', req, user, { kind: r.kind, state: r.state, block: body.block });
-    return r;
-  });
-
   return {
     enabled, registry,
     // for tests and other modules: the registered providers
-    providers: { calendar, tasks, classroom },
+    providers: { calendar, tasks },
+    syncAll,
+    start() { if (!timer) { timer = setInterval(() => { syncAll(); }, SYNC_MINUTES * 60e3); timer.unref(); } },
+    stop() { if (timer) clearInterval(timer); timer = null; },
     status: () => ({ integrationsConnected: Object.values(state.users).filter(conn).length }),
     exportData: () => ({}),       // tokens and connections are never in backups
     importData() { access.clear(); },

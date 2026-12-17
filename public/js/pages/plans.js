@@ -1426,11 +1426,9 @@
     if (!g || !g.enabled) return null;
     const on = (id) => (g.features || []).some((f) => f.id === id && f.on);
     const go = (fn, ok) => (e) => busy(e.currentTarget, async () => { await ed.save(); const r = await fn(); toast(typeof ok === 'function' ? ok(r) : ok); });
-    const summary = () => { const p = ed.read(); return [p.assess ? `${ASSESS[p.assess]} today` : '', p.objective ? `Goal: ${p.objective}` : '', p.text, ...p.agenda.map((x, i) => `${i + 1}. ${x}`), p.homework ? `Homework: ${p.homework}` : '', ...p.links.map((l) => `${l.label || 'Link'}: ${l.url}`)].filter(Boolean).join('\n'); };
     const btns = [];
     if (on('calendar')) btns.push(h('button', { class: 'linklike small', type: 'button', onclick: go(() => api('POST', '/api/integrations/google/calendar/sync'), 'Sent to your Google Calendar') }, 'Send to Google Calendar'));
     if (on('tasks')) btns.push(h('button', { class: 'linklike small', type: 'button', onclick: go(() => { const p = ed.read(); if (!p.homework) throw new Error('Add homework first'); return api('POST', '/api/integrations/google/tasks/push', { items: [{ title: `${S.classes[b].name}: ${p.homework}`.slice(0, 200), notes: p.text, due: d, key: `plan-${b}-${d}` }] }); }, (r) => (r.skipped ? 'Already in Google Tasks' : 'Added to Google Tasks')) }, 'Add homework to Google Tasks'));
-    if (on('classroom')) btns.push(h('button', { class: 'linklike small', type: 'button', onclick: go(() => api('POST', '/api/integrations/google/classroom/post', { block: b, kind: 'announcement', text: summary(), publish: false }), 'Saved as a draft in Google Classroom') }, 'Post to Classroom (as a draft)'));
     return h('div', { class: 'plan-google' }, btns.length ? btns : h('a', { class: 'small', href: 'account.html' }, 'Connect Google apps'));
   }
 

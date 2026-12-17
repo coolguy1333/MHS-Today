@@ -5,7 +5,6 @@
 const crypto = require('node:crypto');
 
 const CALENDAR = 'https://www.googleapis.com/calendar/v3';
-const CLASSROOM = 'https://classroom.googleapis.com/v1';
 
 class ApiError extends Error {
   // code: 'revoked' (grant is gone) | 'http' | 'network' | 'disabled'
@@ -74,7 +73,7 @@ function createGoogleApi({ config, fetchFn, enabled, redirectUri }) {
     return { data: res.status === 204 ? null : await res.json().catch(() => null) };
   }
 
-  return { authUrl, newPkce, exchange, refresh, revoke, call, CALENDAR, CLASSROOM, tasksApi: g.tasksApi };
+  return { authUrl, newPkce, exchange, refresh, revoke, call, CALENDAR, tasksApi: g.tasksApi };
 }
 
 module.exports = { createGoogleApi, ApiError };

@@ -1,5 +1,5 @@
 'use strict';
-// Providers (Calendar, Tasks, Classroom) register here. A provider is:
+// Providers (Calendar, Tasks) register here. A provider is:
 //   { id, status(user, conn) -> small public object,
 //     push(ctx, user, payload) -> result,        // send something to Google
 //     sync(ctx, user, opts) -> result,           // push everything that changed (optional)
