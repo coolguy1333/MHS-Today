@@ -4,7 +4,6 @@
 // its own scopes, at the moment someone turns that feature on (incremental authorization): turning on
 // Google Calendar never asks for Tasks, and a teacher who never turns Tasks on is never asked.
 // `roles` says who may turn a feature on: students, and approved teachers.
-// docs/DISTRICT-APPROVAL.md is written from this table (test/integrations.test.js keeps them in step).
 const G = 'https://www.googleapis.com/auth/';
 
 const FEATURES = {

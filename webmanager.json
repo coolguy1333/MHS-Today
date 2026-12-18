@@ -41,7 +41,7 @@
     },
     {
       "name": "INTEGRATIONS_GOOGLE",
-      "description": "Optional. 'on' turns on Connected apps: two-way Google Calendar for students and teachers, and Google Tasks for teachers. Off by default and until the district approves: this feature then requests nothing from Google and sends it nothing. See docs/DISTRICT-APPROVAL.md."
+      "description": "Optional. 'on' turns on Connected apps: two-way Google Calendar for students and teachers, and Google Tasks for teachers. Off by default and until the district approves: this feature then requests nothing from Google and sends it nothing."
     },
     {
       "name": "SCHOOL_CALENDARS",

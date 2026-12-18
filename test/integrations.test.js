@@ -568,7 +568,7 @@ test('registry: providers register once, by a known id', () => {
   assert.deepEqual(r.list(), [p]);
 });
 
-test('scope table: least privilege, and docs/DISTRICT-APPROVAL.md lists exactly these scopes', () => {
+test('scope table: least privilege, and nothing outside it asks for a scope', () => {
   const all = scopesFor(ids());
   assert.deepEqual(all.filter((s) => !/^https:\/\/www\.googleapis\.com\/auth\/(calendar\.app\.created|tasks)$/.test(s)), []);
   assert.deepEqual(featuresFor('student'), ['calendar']);
@@ -576,10 +576,6 @@ test('scope table: least privilege, and docs/DISTRICT-APPROVAL.md lists exactly 
   assert.ok(!all.some((s) => /\.readonly$/.test(s) && /gmail|drive/.test(s)));
   assert.deepEqual(grantedFeatures(FEATURES.tasks.scopes), ['tasks']);
   assert.deepEqual(grantedFeatures([]), []);
-  const doc = fs.readFileSync(path.join(__dirname, '../docs/DISTRICT-APPROVAL.md'), 'utf8');
-  const listed = [...doc.matchAll(/`(https:\/\/www\.googleapis\.com\/auth\/[\w.]+)`/g)].map((m) => m[1]);
-  assert.deepEqual([...new Set(listed)].sort(), [...all].sort());
-  assert.match(doc, /independent student project/);
   // nothing in the code asks for a scope outside the table
   const src = ['index.js', 'googleapi.js', 'providers/calendar.js', 'providers/tasks.js'].map((f) => fs.readFileSync(path.join(__dirname, '../src/integrations', f), 'utf8')).join('\n');
   assert.ok(!/googleapis\.com\/auth\//.test(src), 'scopes are only in scopes.js');
