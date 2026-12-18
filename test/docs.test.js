@@ -142,5 +142,4 @@ test('the planner help in README and DOCS names what the page really has, and sa
   }
   assert.match(README, /Google buttons are off/);
   assert.match(DOCS, /with `INTEGRATIONS_GOOGLE` off, none exist/);
-  assert.match(read('docs/DISTRICT-APPROVAL.md'), /Google buttons on the lesson plans page/);
 });

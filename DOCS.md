@@ -14,7 +14,7 @@ src/db.js            db.json: atomic writes, daily snapshots, old-format archive
 src/util.js          text cleaning, cookies, rate limiter, friend codes
 src/menu.js          lunch menu from Health-e Pro (My School Menus), cached per month
 src/tasks.js         Assignments: connect Google Tasks, and the server-side Tasks API proxy (off unless GOOGLE_TASKS=on)
-src/integrations/  Connected apps: two-way Google Calendar (students, teachers), Google Tasks (teachers) (off unless INTEGRATIONS_GOOGLE=on; docs/DISTRICT-APPROVAL.md)
+src/integrations/  Connected apps: two-way Google Calendar (students, teachers), Google Tasks (teachers) (off unless INTEGRATIONS_GOOGLE=on)
 src/todos.js         each student's own to-do list (private)
 src/study.js         study sessions
 src/groups.js        groups and events (visibility, invitations, sign-up lists)
