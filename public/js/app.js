@@ -148,6 +148,8 @@ function getMe() { // { user | null, config }
 }
 // The admin panel can live on its own address (ADMIN_HOST): links to it, and from it back to the site.
 let siteConfig = {};
+// Links to the admin panel show only where it is (on this site, or on its own address when that's where we are).
+const adminLinks = (user) => !!user && !!user.admin && siteConfig.adminLinks !== false;
 const adminHref = (hash = '') => (siteConfig.adminUrl ? `${siteConfig.adminUrl}/admin.html${hash}` : `admin.html${hash}`);
 const siteHref = (href) => (siteConfig.adminHost && siteConfig.siteUrl && !/^(https?:|#|admin\.html)/.test(href) ? `${siteConfig.siteUrl}/${href}` : href);
 // Teachers use Today (their own classes), the groups they advise, and their profile.
@@ -188,7 +190,7 @@ async function signOut() {
   await forgetThisDevice(); // before signing out: removing the subscription needs the session
   try { await api('POST', '/api/logout', {}); } finally {
     await clearOfflineCopy();
-    location.href = 'index.html';
+    location.href = siteConfig.adminHost ? 'login.html' : 'index.html'; // the admin panel's address has only its sign-in
   }
 }
 
@@ -217,6 +219,7 @@ function renderNav(active) {
 
   getMe().catch(() => ({ user: null })).then((me) => {
     const user = me.user;
+    if (siteConfig.adminHost) { renderAdminHostNav(nav, user); return; } // the admin panel's own address
     const brand = nav.querySelector('.brand');
     if (brand) brand.href = siteHref('index.html');
     if (user && user.mustAgree) goToTerms(); // signed in but hasn't agreed to the (latest) Privacy & Terms
@@ -229,7 +232,7 @@ function renderNav(active) {
     add(wide, links.map(([href, label, key]) => h('a', { href: siteHref(href), ...current(key) }, label)));
     if (user) {
       add(auth,
-        user.admin ? h('a', { href: adminHref(), class: 'nav-admin' + (active === 'admin' ? ' active' : '') }, 'Admin') : null,
+        adminLinks(user) ? h('a', { href: adminHref(), class: 'nav-admin' + (active === 'admin' ? ' active' : '') }, 'Admin') : null,
         h('a', { href: siteHref('account.html'), class: 'nav-me' + (active === 'account' ? ' active' : ''), 'aria-label': `${user.name}, your profile` }, avatarEl(user, 22), h('span', { class: 'nav-name' }, user.name)),
         h('button', { class: 'linklike nav-signout', type: 'button', onclick: signOut }, 'Sign out'));
     } else {
@@ -244,7 +247,7 @@ function renderNav(active) {
         links.filter(([, , key]) => !TABS.includes(key)).map(([href, label, key]) => h('a', { href: siteHref(href), ...current(key) }, label)),
         h('a', { href: siteHref('account.html'), ...current('account') }, 'Profile & my classes'),
         h('a', { href: siteHref('feedback.html'), ...current('feedback') }, 'Feedback', user.unreadFeedback ? h('span', { class: 'dot', 'aria-label': ' (new reply)' }) : null),
-        user.admin ? h('a', { href: adminHref(), ...current('admin') }, 'Admin') : null,
+        adminLinks(user) ? h('a', { href: adminHref(), ...current('admin') }, 'Admin') : null,
         h('button', { class: 'linklike', type: 'button', onclick: signOut }, 'Sign out')));
       const moreBtn = h('button', {
         type: 'button', class: 'tab' + (TABS.includes(active) ? '' : ' active'), 'aria-expanded': 'false', 'aria-controls': 'more-sheet',
@@ -299,7 +302,7 @@ function renderFooter(user) {
   if (!main) return;
   main.after(h('footer', { class: 'site-footer' },
     h('a', { href: siteHref('about.html') }, 'About'), h('a', { href: 'terms.html' }, 'Privacy & Terms'),
-    user ? h('a', { href: siteHref('feedback.html') }, 'Feedback', user.unreadFeedback ? ' (new reply)' : '') : null,
+    user && !siteConfig.adminHost ? h('a', { href: siteHref('feedback.html') }, 'Feedback', user.unreadFeedback ? ' (new reply)' : '') : null, // (admins read feedback in its tab)
     h('button', {
       class: 'linklike theme-btn', type: 'button', title: 'Switch between your device\'s setting, light and dark',
       onclick: () => { const order = Object.keys(THEMES); setTheme(order[(order.indexOf(getTheme()) + 1) % order.length]); }
@@ -307,11 +310,31 @@ function renderFooter(user) {
     h('span', { class: 'muted' }, 'An independent student project · not endorsed by MHS')));
 }
 
+// On the admin panel's own address (ADMIN_HOST) the header belongs to the admin panel alone: no
+// student pages, no phone tab bar, no announcements, just a way back to the site and signing out.
+// (The site's pages aren't served there, and a site session doesn't count there, so their links
+// would only lead to "not found" or to the site signed out.)
+function renderAdminHostNav(nav, user) {
+  for (const el of document.querySelectorAll('body > .tabbar, body > .more-sheet, .banners')) el.remove();
+  document.body.classList.remove('has-tabbar');
+  document.body.classList.add('admin-host');
+  if (user && user.mustAgree) goToTerms(); // signed in but hasn't agreed to the (latest) Privacy & Terms
+  fill(nav,
+    h('a', { href: 'admin.html', class: 'brand' }, h('img', { src: 'icon-167.png', alt: '', width: '28', height: '28' }), 'MHS Today Admin'),
+    h('span', { class: 'nav-auth admin-host-auth' },
+      siteConfig.siteUrl ? h('a', { href: siteConfig.siteUrl + '/' }, 'Main site') : null,
+      user ? h('span', { class: 'admin-host-who' }, user.name) : null,
+      user ? h('button', { class: 'linklike', type: 'button', onclick: signOut }, 'Sign out') : null));
+  renderFooter(user);
+}
+
 // Admins' announcements, under the nav on every page. A closed one stays closed on this device.
 function renderBanner(nav) {
   let closed = [];
   try { closed = JSON.parse(localStorage.getItem('mhs-closed-notices') || '[]'); } catch { /* storage blocked */ }
-  api('GET', '/api/notices').then(({ announcements }) => {
+  getMe().catch(() => null).then(() => (siteConfig.adminHost ? null : api('GET', '/api/notices'))).then((d) => {
+    if (!d) return; // not on the admin panel's own address
+    const { announcements } = d;
     for (const old of document.querySelectorAll('.banners')) old.remove(); // the nav was drawn again
     const show = announcements.filter((a) => !closed.includes(a.id));
     if (!show.length) return;
@@ -333,7 +356,9 @@ function renderBanner(nav) {
 // ---- installable app ----------------------------------------------------------------
 // The service worker keeps an offline copy of the pages (and your schedule) and shows push notifications.
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  window.addEventListener('load', () => { navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+  window.addEventListener('load', () => { // (not on the admin panel's own address: nothing there works offline)
+    getMe().catch(() => null).then(() => { if (!siteConfig.adminHost) navigator.serviceWorker.register('/sw.js').catch(() => {}); });
+  });
 }
 // Stops this device's push notifications for the signed-in person (so a shared phone doesn't keep
 // getting someone else's reminders after they sign out).

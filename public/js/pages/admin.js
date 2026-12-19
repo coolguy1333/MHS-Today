@@ -140,8 +140,8 @@
     const stat = (n, label, go) => h(go ? 'a' : 'div', { class: 'stat', href: go || null }, h('strong', null, String(n)), h('span', null, label));
     fill($('stats'),
       stat(status.users, status.users === 1 ? 'person' : 'people', '#people'),
-      stat(status.events, status.events === 1 ? 'event' : 'events', 'events.html'),
-      stat(status.groups, status.groups === 1 ? 'group' : 'groups', 'groups.html'),
+      stat(status.events, status.events === 1 ? 'event' : 'events', siteHref('events.html')),
+      stat(status.groups, status.groups === 1 ? 'group' : 'groups', siteHref('groups.html')),
       stat(status.feedbackNew || 0, 'new feedback', '#feedback'));
     setCount('count-feedback', status.feedbackNew || 0);
     setCount('count-review', (status.reportsOpen || 0) + (status.photosPending || 0));
@@ -161,7 +161,7 @@
           h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await api('PUT', `/api/admin/users/${u.id}`, { teacherApproved: true }); await reloadUsers(); }, `${u.name} approved as a teacher`) }, 'Approve'),
           h('button', { class: 'linklike', type: 'button', onclick: (e) => { if (confirm(`Make ${u.name} a student account instead?`)) act(async () => { await api('PUT', `/api/admin/users/${u.id}`, { role: 'student' }); await reloadUsers(); }, `${u.name} is now a student account`)(e); } }, 'Make student')))),
       ...pending.map((g) => h('div', { class: 'list-row' },
-        h('div', null, h('span', { class: 'badge vis' }, 'New group'), ' ', h('a', { href: `group.html?id=${encodeURIComponent(g.id)}` }, h('strong', null, g.name)),
+        h('div', null, h('span', { class: 'badge vis' }, 'New group'), ' ', h('a', { href: siteHref(`group.html?id=${encodeURIComponent(g.id)}`) }, h('strong', null, g.name)),
           h('div', { class: 'small muted' }, `${GROUP_KINDS[g.kind]}${g.description ? ` · ${g.description.slice(0, 120)}` : ''}`)),
         h('div', { class: 'row nowrap' },
           h('button', { class: 'btn small', type: 'button', onclick: act(() => api('PUT', `/api/admin/groups/${g.id}`, { approved: true }), `${g.name} approved`) }, 'Approve'),

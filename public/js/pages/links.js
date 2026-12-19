@@ -14,7 +14,7 @@
   const section = (title, cards, id) => h('section', { class: 'card', id }, h('h2', null, title), h('div', { class: 'link-grid' }, cards));
   try {
     const [tools, links, me] = await Promise.all([api('GET', '/api/tools'), api('GET', '/api/links'), getMe()]);
-    $('admin-note').hidden = !(me.user && me.user.admin);
+    $('admin-note').hidden = !adminLinks(me.user);
     $('admin-note').querySelector('a').href = adminHref('#links');
     $('suggest-card').hidden = !me.user;
     const groups = new Map();
@@ -24,7 +24,7 @@
     }
     const sections = [
       tools.length ? section('Tools', tools.map((t) => card(t.name, t.url, t.description)), 'tools')
-        : h('section', { class: 'card', id: 'tools' }, h('h2', null, 'Tools'), h('p', { class: 'muted' }, me.user && me.user.admin
+        : h('section', { class: 'card', id: 'tools' }, h('h2', null, 'Tools'), h('p', { class: 'muted' }, adminLinks(me.user)
           ? ['No tools yet. Add some on the ', h('a', { href: adminHref('#links') }, 'Admin page'), '.']
           : 'No tools yet. Suggest one below!')),
       ...[...groups].map(([category, items]) => section(category, items.map((l) => card(l.title, l.url, l.description))))

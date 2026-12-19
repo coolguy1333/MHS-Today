@@ -106,6 +106,10 @@ a { color: var(--link); }
 .nav-auth .linklike { padding: var(--sp-1h) var(--sp-2h); text-decoration: none; opacity: 0.88; border-radius: 8px; }
 .nav-auth .linklike:hover { background: rgba(255, 255, 255, 0.14); opacity: 1; }
 
+/* the admin panel on its own address (ADMIN_HOST): its own small header, no tab bar */
+.admin-host-who { opacity: 0.88; padding: 0 var(--sp-1h); }
+.admin-host .nav .brand, .admin-host-auth > * { white-space: nowrap; }
+
 /* smaller laptop screens (most Chromebooks): the whole menu stays on one line */
 @media (max-width: 1240px) {
   .nav { gap: var(--sp-2) var(--sp-3); padding: var(--sp-2h) var(--sp-4); }
@@ -124,6 +128,7 @@ a { color: var(--link); }
   .nav { padding: var(--sp-2) var(--sp-4); flex-wrap: nowrap; }
   .nav .nav-wide, .nav-auth .nav-name, .nav-auth .nav-signout, .nav-auth .nav-admin { display: none; }
   .nav-auth .nav-me { padding: var(--sp-1); }
+  .admin-host-who { display: none; }
   .tabbar {
     display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 50;
     background: var(--card); border-top: 1px solid var(--border);

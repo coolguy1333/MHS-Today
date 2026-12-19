@@ -660,8 +660,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   route('GET', '/api/me', { auth: 'none' }, ({ req, user }) => ({
     user: user ? profile(user) : null,
-    // adminUrl: the admin panel's own address (ADMIN_HOST), or '' when it's on this site
-    config: { siteUrl: config.publicUrl, adminUrl: config.adminUrl, adminHost: onAdminHost(req), signIn: !!google, testers: testerEmails().length > 0, allowedDomains: config.allowedDomains, eventPosting: config.eventPosting, tz: config.tz, assignments: tasks.enabled }
+    // adminUrl: the admin panel's own address (ADMIN_HOST), only there; adminLinks: whether this site shows
+    // admins a way to the admin panel (not when it has its own address: the site keeps nothing of it)
+    config: { siteUrl: config.publicUrl, adminUrl: onAdminHost(req) ? config.adminUrl : '', adminHost: onAdminHost(req), adminLinks: !config.adminHost || onAdminHost(req), signIn: !!google, testers: testerEmails().length > 0, allowedDomains: config.allowedDomains, eventPosting: config.eventPosting, tz: config.tz, assignments: tasks.enabled }
   }));
   route('PUT', '/api/me', { auth: 'user' }, ({ user, body }) => {
     const fields = cleanProfileFields(body);
@@ -1401,11 +1402,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
     try {
+      // the admin panel's address: its front page is the admin panel (also after signing in with no page asked for)
+      if (onAdminHost(req) && ['/', '/index.html', '/index'].includes(url.pathname)) return redirect(res, '/admin.html');
       if (!hostAllows(req, url.pathname)) {
         if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'Not found');
         return await serveStatic(req, res, new URL('/__nothing_here__', 'http://localhost')); // the 404 page
       }
-      if (onAdminHost(req) && url.pathname === '/') return redirect(res, '/admin.html');
       if (url.pathname === '/auth/google') return authStart(req, res, url);
       if (url.pathname === '/auth/google/callback') return await authCallback(req, res, url);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);

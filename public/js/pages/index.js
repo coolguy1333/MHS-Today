@@ -71,7 +71,7 @@
     }
     if (v.schoolDay && !v.dayLetter) {
       notes.push(h('p', { class: 'notice' }, "The day letter hasn't been set yet, so classes can't be matched to today. ",
-        S.me && S.me.admin ? h('a', { href: adminHref() }, 'Set it on the Admin page.') : 'An admin needs to set it.'));
+        adminLinks(S.me) ? h('a', { href: adminHref() }, 'Set it on the Admin page.') : 'An admin needs to set it.'));
     }
     const prev = nextSchoolDay(m.cal, m.viewDate, -1);
     const next = nextSchoolDay(m.cal, m.viewDate, 1);
