@@ -414,7 +414,9 @@
 
   async function load() {
     try {
-      const [info, me, events, notices] = await Promise.all([loadCalendar(true), getMe(), api('GET', '/api/events').catch((e) => (e.status === 401 ? null : Promise.reject(e))), api('GET', '/api/notices')]);
+      // events are for signed-in people only (asking signed out would send the page to the sign-in screen)
+      const meP = getMe();
+      const [info, me, events, notices] = await Promise.all([loadCalendar(true), meP, meP.then((m) => (m.user && !isTeacher(m.user) ? api('GET', '/api/events') : null)), api('GET', '/api/notices')]);
       let classes = {}, friends = [], tasks = null, classItems = [], plans = [], todos = [];
       const now = schoolClock(info).date;
       const planRange = `/api/plans?from=${MHSCalendar.addDays(now, -3)}&to=${MHSCalendar.addDays(now, 21)}`; // teachers' lesson plans
