@@ -143,9 +143,13 @@ async function copyText(text) {
 // ---- who is signed in ----------------------------------------------------------
 let mePromise = null;
 function getMe() { // { user | null, config }
-  if (!mePromise) mePromise = api('GET', '/api/me').catch((e) => { mePromise = null; throw e; }); // don't cache a failure
+  if (!mePromise) mePromise = api('GET', '/api/me').then((d) => { siteConfig = (d && d.config) || {}; return d; }).catch((e) => { mePromise = null; throw e; }); // don't cache a failure
   return mePromise;
 }
+// The admin panel can live on its own address (ADMIN_HOST): links to it, and from it back to the site.
+let siteConfig = {};
+const adminHref = (hash = '') => (siteConfig.adminUrl ? `${siteConfig.adminUrl}/admin.html${hash}` : `admin.html${hash}`);
+const siteHref = (href) => (siteConfig.adminHost && siteConfig.siteUrl && !/^(https?:|#|admin\.html)/.test(href) ? `${siteConfig.siteUrl}/${href}` : href);
 // Teachers use Today (their own classes), the groups they advise, and their profile.
 const isTeacher = (user) => !!user && user.role === 'teacher';
 const TEACHER_PAGES = ['index', 'plans', 'teacher', 'calendar', 'groups', 'group', 'account', 'schedule', 'feedback', 'terms', 'about', 'admin', 'login'];
@@ -213,6 +217,8 @@ function renderNav(active) {
 
   getMe().catch(() => ({ user: null })).then((me) => {
     const user = me.user;
+    const brand = nav.querySelector('.brand');
+    if (brand) brand.href = siteHref('index.html');
     if (user && user.mustAgree) goToTerms(); // signed in but hasn't agreed to the (latest) Privacy & Terms
     document.body.classList.toggle('teacher', isTeacher(user)); // pages hide .student-only parts
     renderFooter(user);
@@ -220,25 +226,25 @@ function renderNav(active) {
     const TEACHER_LINKS = [ALL[0], ['plans.html', 'Lesson plans', 'plans'], ...ALL.filter(([, , key]) => key === 'calendar' || key === 'groups')];
     const links = isTeacher(user) ? TEACHER_LINKS : user ? ALL : ALL.filter(([, , key]) => key === 'dashboard');
     if (isTeacher(user)) TABS = ['dashboard', 'plans', 'calendar', 'groups'];
-    add(wide, links.map(([href, label, key]) => h('a', { href, ...current(key) }, label)));
+    add(wide, links.map(([href, label, key]) => h('a', { href: siteHref(href), ...current(key) }, label)));
     if (user) {
       add(auth,
-        user.admin ? h('a', { href: 'admin.html', class: 'nav-admin' + (active === 'admin' ? ' active' : '') }, 'Admin') : null,
-        h('a', { href: 'account.html', class: 'nav-me' + (active === 'account' ? ' active' : ''), 'aria-label': `${user.name}, your profile` }, avatarEl(user, 22), h('span', { class: 'nav-name' }, user.name)),
+        user.admin ? h('a', { href: adminHref(), class: 'nav-admin' + (active === 'admin' ? ' active' : '') }, 'Admin') : null,
+        h('a', { href: siteHref('account.html'), class: 'nav-me' + (active === 'account' ? ' active' : ''), 'aria-label': `${user.name}, your profile` }, avatarEl(user, 22), h('span', { class: 'nav-name' }, user.name)),
         h('button', { class: 'linklike nav-signout', type: 'button', onclick: signOut }, 'Sign out'));
     } else {
       add(auth, h('a', { href: 'login.html', class: 'nav-signin' + (active === 'login' ? ' active' : '') }, 'Sign in'));
     }
 
     // phone tab bar (+ the "More" sheet when signed in)
-    const tabLink = ([href, label, key]) => h('a', { href, class: 'tab' + (key === active ? ' active' : ''), 'aria-current': key === active ? 'page' : null }, icon(key), h('span', null, label));
+    const tabLink = ([href, label, key]) => h('a', { href: siteHref(href), class: 'tab' + (key === active ? ' active' : ''), 'aria-current': key === active ? 'page' : null }, icon(key), h('span', null, label));
     let tabs;
     if (user) {
       const sheet = h('div', { class: 'more-sheet', id: 'more-sheet', hidden: true }, h('div', { class: 'sheet-links' },
-        links.filter(([, , key]) => !TABS.includes(key)).map(([href, label, key]) => h('a', { href, ...current(key) }, label)),
-        h('a', { href: 'account.html', ...current('account') }, 'Profile & my classes'),
-        h('a', { href: 'feedback.html', ...current('feedback') }, 'Feedback', user.unreadFeedback ? h('span', { class: 'dot', 'aria-label': ' (new reply)' }) : null),
-        user.admin ? h('a', { href: 'admin.html', ...current('admin') }, 'Admin') : null,
+        links.filter(([, , key]) => !TABS.includes(key)).map(([href, label, key]) => h('a', { href: siteHref(href), ...current(key) }, label)),
+        h('a', { href: siteHref('account.html'), ...current('account') }, 'Profile & my classes'),
+        h('a', { href: siteHref('feedback.html'), ...current('feedback') }, 'Feedback', user.unreadFeedback ? h('span', { class: 'dot', 'aria-label': ' (new reply)' }) : null),
+        user.admin ? h('a', { href: adminHref(), ...current('admin') }, 'Admin') : null,
         h('button', { class: 'linklike', type: 'button', onclick: signOut }, 'Sign out')));
       const moreBtn = h('button', {
         type: 'button', class: 'tab' + (TABS.includes(active) ? '' : ' active'), 'aria-expanded': 'false', 'aria-controls': 'more-sheet',
@@ -292,8 +298,8 @@ function renderFooter(user) {
   const main = document.querySelector('main');
   if (!main) return;
   main.after(h('footer', { class: 'site-footer' },
-    h('a', { href: 'about.html' }, 'About'), h('a', { href: 'terms.html' }, 'Privacy & Terms'),
-    user ? h('a', { href: 'feedback.html' }, 'Feedback', user.unreadFeedback ? ' (new reply)' : '') : null,
+    h('a', { href: siteHref('about.html') }, 'About'), h('a', { href: 'terms.html' }, 'Privacy & Terms'),
+    user ? h('a', { href: siteHref('feedback.html') }, 'Feedback', user.unreadFeedback ? ' (new reply)' : '') : null,
     h('button', {
       class: 'linklike theme-btn', type: 'button', title: 'Switch between your device\'s setting, light and dark',
       onclick: () => { const order = Object.keys(THEMES); setTheme(order[(order.indexOf(getTheme()) + 1) % order.length]); }

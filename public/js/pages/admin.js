@@ -3,6 +3,7 @@
 (async function () {
   renderNav('admin');
   const me = await requireLogin();
+  for (const a of document.querySelectorAll('main a[href="links.html"]')) a.href = siteHref('links.html'); // (the admin panel may be on its own address)
   const errBox = $('admin-error');
   if (!me.admin) {
     errBox.hidden = false;

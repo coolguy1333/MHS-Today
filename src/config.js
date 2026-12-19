@@ -16,8 +16,18 @@ function loadConfig(env = process.env) {
   const tz = env.SCHOOL_TZ || 'America/Chicago';
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch { throw new Error(`SCHOOL_TZ is not a valid time zone: ${tz}`); }
 
+  // The admin panel's own address (ADMIN_HOST, a host name like admin.example.com): when set, the admin
+  // page and every /api/admin route work only there, with their own sign-in and session (src/app.js).
+  const adminHost = String(env.ADMIN_HOST || '').trim().toLowerCase().replace(/\/+$/, '');
+  if (adminHost && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/.test(adminHost)) {
+    throw new Error(`ADMIN_HOST must be a host name like admin.example.com (no https:// or path): ${env.ADMIN_HOST}`);
+  }
+  if (adminHost && adminHost === url.host.toLowerCase()) throw new Error('ADMIN_HOST must be a different host from PUBLIC_URL');
+
   return {
     port,
+    adminHost,
+    adminUrl: adminHost ? `${url.protocol}//${adminHost}` : '',
     host: env.HOST || '0.0.0.0',
     dataDir: env.DATA_DIR || path.join(__dirname, '..', 'data'),
     publicUrl,

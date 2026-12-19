@@ -99,11 +99,16 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // __Host- cookies can't be set or overwritten from sibling subdomains (other sites hosted on the same domain).
   const SID = config.secure ? '__Host-mhs_sid' : 'mhs_sid';
   const PENDING = config.secure ? '__Host-mhs_login' : 'mhs_login';
-  const google = config.google.clientId && config.google.clientSecret
-    ? createGoogle(config.google, {
-      redirectUri: `${config.publicUrl}/auth/google/callback`, allowedDomains: config.allowedDomains, fetchFn
-    })
-    : null;
+  // The admin panel's own address (ADMIN_HOST): its own session cookie (host-only, SameSite=Strict,
+  // ADMIN_SESSION_HOURS long), its own Google sign-in redirect, and nothing but the admin panel there.
+  const ADMIN_SID = config.secure ? '__Host-mhs_admin' : 'mhs_admin';
+  const ADMIN_SESSION_HOURS = 12;
+  const onAdminHost = (req) => !!config.adminHost && !!req && String(req.headers.host || '').toLowerCase() === config.adminHost;
+  const sidOf = (req) => (onAdminHost(req) ? ADMIN_SID : SID);
+  const makeGoogle = (base) => createGoogle(config.google, { redirectUri: `${base}/auth/google/callback`, allowedDomains: config.allowedDomains, fetchFn });
+  const google = config.google.clientId && config.google.clientSecret ? makeGoogle(config.publicUrl) : null;
+  const adminGoogle = google && config.adminHost ? makeGoogle(config.adminUrl) : null;
+  const googleFor = (req) => (onAdminHost(req) ? adminGoogle : google);
 
   const SECURITY_HEADERS = {
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
@@ -188,11 +193,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   // ---------- users, sessions ----------
   function currentUser(req) {
-    const token = parseCookies(req.headers.cookie)[SID];
+    const token = parseCookies(req.headers.cookie)[sidOf(req)];
     if (!token || token.length > 100) return null;
     const hash = sha256hex(token);
     const s = hasOwn(state.sessions, hash) ? state.sessions[hash] : null;
     if (!s || s.expires < Date.now()) return null;
+    if (!!s.admin !== onAdminHost(req)) return null; // an admin-host session works only there, and the other way round
     const user = getUser(s.userId);
     // when they last used the site (not just signed in: a session lasts weeks). Noted at most every
     // five minutes, and saved with the next write or by the five-minute timer below.
@@ -200,14 +206,17 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return user;
   }
   function createSession(req, res, user) {
-    const old = parseCookies(req.headers.cookie)[SID];
+    const admin = onAdminHost(req);
+    const name = admin ? ADMIN_SID : SID;
+    const old = parseCookies(req.headers.cookie)[name];
     if (old) delete state.sessions[sha256hex(old)]; // never reuse a session across sign-ins
     const token = crypto.randomBytes(32).toString('base64url');
-    state.sessions[sha256hex(token)] = { userId: user.id, expires: Date.now() + config.sessionDays * 864e5 };
+    const life = admin ? ADMIN_SESSION_HOURS * 3600 : config.sessionDays * 86400; // seconds
+    state.sessions[sha256hex(token)] = { userId: user.id, expires: Date.now() + life * 1000, ...(admin ? { admin: true } : {}) };
     const mine = Object.entries(state.sessions).filter(([, s]) => s.userId === user.id).sort((a, b) => a[1].expires - b[1].expires);
     while (mine.length > MAX_SESSIONS_PER_USER) delete state.sessions[mine.shift()[0]];
     db.save();
-    addCookie(res, serializeCookie(SID, token, { maxAge: config.sessionDays * 86400, secure: config.secure }));
+    addCookie(res, serializeCookie(name, token, { maxAge: life, secure: config.secure, ...(admin ? { sameSite: 'Strict' } : {}) }));
   }
   function uniqueFriendCode() {
     for (;;) {
@@ -649,9 +658,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return { ok: true, version: APP_VERSION };
   });
 
-  route('GET', '/api/me', { auth: 'none' }, ({ user }) => ({
+  route('GET', '/api/me', { auth: 'none' }, ({ req, user }) => ({
     user: user ? profile(user) : null,
-    config: { signIn: !!google, testers: testerEmails().length > 0, allowedDomains: config.allowedDomains, eventPosting: config.eventPosting, tz: config.tz, assignments: tasks.enabled }
+    // adminUrl: the admin panel's own address (ADMIN_HOST), or '' when it's on this site
+    config: { siteUrl: config.publicUrl, adminUrl: config.adminUrl, adminHost: onAdminHost(req), signIn: !!google, testers: testerEmails().length > 0, allowedDomains: config.allowedDomains, eventPosting: config.eventPosting, tz: config.tz, assignments: tasks.enabled }
   }));
   route('PUT', '/api/me', { auth: 'user' }, ({ user, body }) => {
     const fields = cleanProfileFields(body);
@@ -731,9 +741,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return { ok: true };
   });
   route('POST', '/api/logout', { auth: 'none' }, ({ req, res }) => {
-    const token = parseCookies(req.headers.cookie)[SID];
+    const token = parseCookies(req.headers.cookie)[sidOf(req)];
     if (token) { delete state.sessions[sha256hex(token)]; db.save(); }
-    clearCookie(res, SID);
+    clearCookie(res, sidOf(req));
     return { ok: true };
   });
 
@@ -887,6 +897,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   route('GET', '/api/admin/status', { auth: 'admin' }, () => ({
     publicUrl: config.publicUrl,
     redirectUri: `${config.publicUrl}/auth/google/callback`,
+    adminUrl: config.adminUrl || null,
+    adminRedirectUri: config.adminUrl ? `${config.adminUrl}/auth/google/callback` : null,
     signIn: !!google,
     allowedDomains: config.allowedDomains,
     admins: config.adminEmails.size,
@@ -1208,10 +1220,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // ---------- Google sign-in ----------
   function authStart(req, res, url) {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed');
+    const google = googleFor(req);
     if (!google) return redirect(res, '/login.html?error=config');
     if (!limiter.hit(`auth:${clientIp(req)}`, 300, 60e3)) return redirect(res, '/login.html?error=busy');
     // ?connect=tasks: a signed-in person allowing access to their Google Tasks (same round trip).
-    const forTasks = url.searchParams.get('connect') === 'tasks';
+    const forTasks = url.searchParams.get('connect') === 'tasks' && !onAdminHost(req);
     const me = forTasks ? currentUser(req) : null;
     if (forTasks && !tasks.enabled) return redirect(res, '/classwork.html');
     if (forTasks && !me) return redirect(res, '/login.html?next=classwork.html');
@@ -1232,9 +1245,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   async function authCallback(req, res, url) {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed');
+    const google = googleFor(req);
     if (!google) return redirect(res, '/login.html?error=config');
     const pending = unsign(parseCookies(req.headers.cookie)[PENDING]);
-    const forTasks = !!pending && pending.purpose === 'tasks';
+    const forTasks = !!pending && pending.purpose === 'tasks' && !onAdminHost(req);
     const fail = (code) => {
       clearCookie(res, PENDING);
       return redirect(res, forTasks ? `/classwork.html?tasks=${code}` : `/login.html?error=${code}`);
@@ -1255,11 +1269,18 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         audit('sign-in refused (domain)', req, null, { detail: { email: claims.email, domain: claims.hd || null } });
         return fail('domain');
       }
+      if (onAdminHost(req)) { // the admin panel's address: only existing admins, and no new accounts
+        const known = Object.values(state.users).find((u) => u.sub === claims.sub);
+        if (!known || known.archived || !isAdmin(known)) {
+          audit('admin sign-in refused (not an admin)', req, known || null, { detail: known ? null : { email: claims.email } });
+          return fail('notadmin');
+        }
+      }
       const { user, isNew } = upsertUser(claims);
       createSession(req, res, user);
       clearCookie(res, PENDING);
       log(`Signed in: user ${user.id}${isNew ? ' (new account)' : ''}`);
-      audit(isNew ? 'sign-in (new account)' : 'sign-in', req, user);
+      audit(isNew ? 'sign-in (new account)' : onAdminHost(req) ? 'sign-in (admin panel)' : 'sign-in', req, user);
       return redirect(res, pending.next);
     } catch (e) {
       if (!(e instanceof AuthError)) log('Sign-in error:', e && e.stack || e);
@@ -1358,6 +1379,21 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     throw new HttpError(404, 'Not found');
   }
 
+  // With ADMIN_HOST set, the admin panel lives only there and the admin host serves nothing else: these
+  // are the admin page, the pages and scripts it loads, its sign-in, and the API calls it makes.
+  const ADMIN_HOST_PATHS = [
+    /^\/$/, /^\/(admin|login|terms|404)(\.html)?$/, /^\/css\/[a-z0-9-]+\.css$/, /^\/(app-)?icon-\d+\.png$/, /^\/robots\.txt$/,
+    /^\/js\/(app|theme|avatars|bellSchedule|calendar|icimport|scheduleEdit)\.js$/, /^\/js\/pages\/(admin|login|terms)\.js$/,
+    /^\/auth\/google(\/callback)?$/, /^\/photos\//,
+    /^\/api\/admin\//, /^\/api\/(health|me|me\/agree|logout|calendar|links|tools|groups)$/, /^\/api\/groups\/[^/]+$/
+  ];
+  // ...and on the main site, nothing of the admin panel: its page, its script and its API answer 404.
+  const ADMIN_ONLY_PATHS = [/^\/admin(\.html)?$/, /^\/js\/pages\/admin\.js$/, /^\/api\/admin(\/|$)/];
+  function hostAllows(req, pathname) {
+    if (!config.adminHost) return true;
+    return onAdminHost(req) ? ADMIN_HOST_PATHS.some((re) => re.test(pathname)) : !ADMIN_ONLY_PATHS.some((re) => re.test(pathname));
+  }
+
   async function handle(req, res) {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     res.mhsEncoding = pickEncoding(req);
@@ -1365,6 +1401,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
     try {
+      if (!hostAllows(req, url.pathname)) {
+        if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'Not found');
+        return await serveStatic(req, res, new URL('/__nothing_here__', 'http://localhost')); // the 404 page
+      }
+      if (onAdminHost(req) && url.pathname === '/') return redirect(res, '/admin.html');
       if (url.pathname === '/auth/google') return authStart(req, res, url);
       if (url.pathname === '/auth/google/callback') return await authCallback(req, res, url);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);

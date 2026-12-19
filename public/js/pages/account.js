@@ -169,6 +169,7 @@
   };
   showHidden();
   $('admin-card').hidden = !user.admin;
+  $('admin-card').querySelector('a').href = adminHref();
 
   $('profile-form').addEventListener('submit', (e) => {
     e.preventDefault();
