@@ -109,7 +109,7 @@ test('events: group-only and private events are visible only to the right people
   assert.deepEqual(await titles(ann), ['Chess tournament', 'Meet', 'Movie night']);
   assert.deepEqual(await titles(ben), ['Chess tournament', 'Meet', 'Movie night']);
   assert.deepEqual(await titles(cy), ['Chess tournament']);
-  assert.deepEqual(await titles(ctx.client()), ['Chess tournament'], 'anonymous: public only');
+  assert.equal((await ctx.client().get('/api/events')).status, 401, 'anonymous: nothing at all');
   assert.deepEqual(await titles(ben, `?group=${gid}`), ['Chess tournament', 'Meet']);
   const movie = (await ann.get('/api/events')).data.find((e) => e.title === 'Movie night');
   assert.deepEqual(movie.invitees.map((p) => p.name), ['Ben T.'], 'the organizer sees who is invited');
@@ -148,7 +148,7 @@ test('events: sign-up lists with limits; organizers see names, others the count'
   await ben.post(`/api/events/${id}/signup`, { on: false });
   assert.equal((await cy.post(`/api/events/${id}/signup`, { on: true })).data.signup.count, 2, 'a spot opened up');
   assert.equal((await cy.post(`/api/events/${open}/signup`, { on: true })).data.signup.limit, 0);
-  assert.equal((await ctx.client().get('/api/events')).data.find((x) => x.id === id).signup.me, false);
+  assert.equal((await ctx.client().get('/api/events')).status, 401);
 
   // deleting an account takes them off sign-up lists
   await cy.del('/api/me');

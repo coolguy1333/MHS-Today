@@ -195,11 +195,12 @@ test('things that look like object internals are just unknown ids', async () => 
   assert.equal({}.polluted, undefined);
 });
 
-test('anonymous visitors can read public data and nothing private', async () => {
+test('anonymous visitors can read school-wide info and nothing anyone at school wrote', async () => {
   const ctx = await startApp({ mock });
   const anon = ctx.client();
-  for (const p of ['/api/health', '/api/me', '/api/calendar', '/api/events']) assert.equal((await anon.get(p)).status, 200, p);
-  for (const p of ['/api/classes', '/api/friends', '/api/admin/status', '/api/admin/users', '/api/admin/backup']) assert.equal((await anon.get(p)).status, 401, p);
+  for (const p of ['/api/health', '/api/me', '/api/calendar', '/api/links', '/api/tools', '/api/notices']) assert.equal((await anon.get(p)).status, 200, p);
+  // events are written by students: "Everyone" means everyone at school, so signed in only
+  for (const p of ['/api/events', '/api/events?group=x', '/api/groups', '/api/classes', '/api/friends', '/api/admin/status', '/api/admin/users', '/api/admin/backup']) assert.equal((await anon.get(p)).status, 401, p);
   for (const [m, p] of [['PUT', '/api/classes'], ['POST', '/api/events'], ['PUT', '/api/me'], ['DELETE', '/api/me'], ['POST', '/api/friends/request'],
     ['PUT', '/api/admin/calendar'], ['POST', '/api/admin/restore']]) {
     assert.equal((await anon.call(m, p, {})).status, 401, `${m} ${p}`);
@@ -303,9 +304,8 @@ test('events: add, list sorted, validate, delete own only', async () => {
   assert.equal(all[1].time, '14:30');
   assert.deepEqual(all.map((e) => e.mine), [false, true]);
   assert.equal(all[0].by, 'User2 T.');
-  // the author's name is only visible to signed-in people
-  const pub = (await ctx.client().get('/api/events')).data;
-  assert.ok(pub.every((e) => e.by === undefined && e.mine === false));
+  // signed out, events can't be read at all
+  assert.equal((await ctx.client().get('/api/events')).status, 401);
   assert.equal((await b.del(`/api/events/${late.data.id}`)).status, 403);
   assert.equal((await a.del(`/api/events/${late.data.id}`)).status, 200);
   assert.equal((await a.del(`/api/events/${late.data.id}`)).status, 404);

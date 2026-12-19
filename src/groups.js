@@ -503,11 +503,11 @@ module.exports = function groups(app) {
     };
   }
 
-  // Everything the viewer may see; ?group=<id> for one group's calendar.
-  route('GET', '/api/events', { auth: 'none' }, ({ req, user, url }) => {
-    // the pages ask every few minutes; far more than that is a script. Signed out, a whole school can
-    // share one address, so that limit is much higher.
-    if (!(user ? limiter.hit(`events:${user.id}`, 60, 60e3) : limiter.hit(`events-ip:${clientIp(req)}`, 600, 60e3))) throw new HttpError(429, 'Slow down a little');
+  // Everything the viewer may see; ?group=<id> for one group's calendar. Signed-in school accounts
+  // only: events are written by students, and "Everyone" means everyone at school, not the internet.
+  route('GET', '/api/events', { auth: 'user' }, ({ user, url }) => {
+    // the pages ask every few minutes; far more than that is a script
+    if (!limiter.hit(`events:${user.id}`, 60, 60e3)) throw new HttpError(429, 'Slow down a little');
     const only = url.searchParams.get('group');
     return inDateOrder(state.events
       .filter((e) => canSee(e, user) && reports.visible('event', e.id, e.by, user) && (!only || e.groupId === only)

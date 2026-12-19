@@ -295,6 +295,7 @@
 
   function renderEvents(m) {
     const box = clear($('events-preview'));
+    if (!S.me) { add(box, h('p', { class: 'muted' }, h('a', { href: 'login.html' }, 'Sign in'), ' with your school account to see events.')); return; }
     const upcoming = S.events.filter((e) => eventEnd(e) >= m.now.date).slice(0, 5); // the server sends them in date order; multi-day ones stay until they end
     if (!upcoming.length) { add(box, h('p', { class: 'muted' }, 'Nothing coming up.')); return; }
     for (const e of upcoming) {
@@ -413,7 +414,7 @@
 
   async function load() {
     try {
-      const [info, me, events, notices] = await Promise.all([loadCalendar(true), getMe(), api('GET', '/api/events'), api('GET', '/api/notices')]);
+      const [info, me, events, notices] = await Promise.all([loadCalendar(true), getMe(), api('GET', '/api/events').catch((e) => (e.status === 401 ? null : Promise.reject(e))), api('GET', '/api/notices')]);
       let classes = {}, friends = [], tasks = null, classItems = [], plans = [], todos = [];
       const now = schoolClock(info).date;
       const planRange = `/api/plans?from=${MHSCalendar.addDays(now, -3)}&to=${MHSCalendar.addDays(now, 21)}`; // teachers' lesson plans
@@ -439,7 +440,7 @@
       $('load-error').hidden = true;
       if (key === S.key) return; // nothing changed: leave the page (and keyboard focus) alone
       S.key = key;
-      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) ? [] : events, tasks, classItems, plans, todos, notices, invites, calLinked, reach });
+      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) || !events ? [] : events, tasks, classItems, plans, todos, notices, invites, calLinked, reach });
       // a teacher who was waiting on this device and now isn't: say so, once
       if (isTeacher(me.user)) {
         try {

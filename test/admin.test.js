@@ -237,7 +237,7 @@ test('restore: everything in the file is sanitised like fresh input', async () =
   assert.equal(u2.name, 'Student'); assert.deepEqual(u2.friends, []); assert.deepEqual(u2.classes, {});
   assert.equal(new Set(users.map((u) => u.friendCode)).size, 3, 'friend codes stay unique');
   assert.equal(u2.friendCode, 'ABCDEFGHJK'); assert.notEqual(u3.friendCode, 'ABCDEFGHJK');
-  const ev = (await boss.get('/api/events')).data.map((e) => e.title);
+  const ev = ctx.app.state.events.map((e) => e.title);
   assert.deepEqual(ev.sort(), ['Fine', 'Old but in retention window', 'Orphan author']);
   assert.equal(ctx.app.state.events.find((e) => e.title === 'Orphan author').by, null);
   assert.deepEqual(ctx.app.state.calendar, { anchorDate: null, anchorLetter: 'A', letterFixes: [], noSchool: { [t]: 'ok' }, types: {}, weekdayTypes: {}, customTypes: {} });

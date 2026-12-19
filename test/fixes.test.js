@@ -74,7 +74,7 @@ test('events: sorted by date (repeating ones by their next meeting); listing the
   for (let i = 0; i < 70; i++) if ((await ann.get('/api/events')).status === 429) limited++;
   assert.equal(limited, 11, '60 a minute each (one was used above)');
   assert.equal((await boss.get('/api/events')).status, 200, 'per person');
-  assert.equal((await ctx.client().get('/api/events')).status, 200, 'signed out: per address, with room for a whole school');
+  assert.equal((await ctx.client().get('/api/events')).status, 401, 'signed out: events are for signed-in school accounts');
 });
 
 test('to-do list: at most 500 per person, finished ones included (and 200 still to do)', async () => {

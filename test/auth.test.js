@@ -217,7 +217,7 @@ test('Google sign-in not configured: pages work, sign-in explains itself', async
   const me = (await c.get('/api/me')).data;
   assert.equal(me.user, null); assert.equal(me.config.signIn, false);
   assert.equal((await c.get('/api/calendar')).status, 200);
-  assert.equal((await c.get('/api/events')).status, 200);
+  assert.equal((await c.get('/api/events')).status, 401, 'events are for signed-in school accounts');
   await ctx.close();
 });
 
