@@ -1,5 +1,31 @@
 # Changelog
 
+## [3.0.0](https://github.com/coolguy1333/MHS-Today/compare/v2.13.2...v3.0.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* GET /api/admin/backup is replaced by POST /api/admin/backup { passphrase, calendarLinks }.
+* GET /api/events returns 401 when signed out.
+* PUT /api/friends/:id is gone, and /api/friends no longer returns classes, lunches or levels.
+
+### Features
+
+* archive accounts unused for a year, and when an owner marks someone as having left ([5cbc2d1](https://github.com/coolguy1333/MHS-Today/commit/5cbc2d1eda8442e2fba5e0a89ecc1140cd2a82cc))
+* deploy files for a plain Linux server ([d4c51c3](https://github.com/coolguy1333/MHS-Today/commit/d4c51c34b1fad0b11183f7a7df7cfa30d4d5e06c))
+* encrypt the activity log at rest and record every look at it ([a3f4a9e](https://github.com/coolguy1333/MHS-Today/commit/a3f4a9eec8371d477c4f523b6c15931126474b56))
+* events are for signed-in school accounts only ([361c099](https://github.com/coolguy1333/MHS-Today/commit/361c09997c304a139f044ab07e1972308f33206f))
+* friends no longer see each other's schedules, classes or lunches ([52a65ea](https://github.com/coolguy1333/MHS-Today/commit/52a65ea7b85f14a79aeb9d2cece8eeaaa44488b5))
+* lock the owner's backup download with a passphrase ([b901bc0](https://github.com/coolguy1333/MHS-Today/commit/b901bc01a38f5b90ff28ab4e62a1ea1557ad0b70))
+* only owners see email addresses and full Google names ([1e8201d](https://github.com/coolguy1333/MHS-Today/commit/1e8201d72309033e56d646415c8e78d3837bc8ef))
+* the admin panel can live on its own address (ADMIN_HOST) ([c8960f1](https://github.com/coolguy1333/MHS-Today/commit/c8960f1a7e5577d9feb5e3eaf608e614c8ccbd4b))
+* the Privacy & Terms, About page and docs say exactly what the app does ([add5134](https://github.com/coolguy1333/MHS-Today/commit/add51346bab3d33b75a2112600683fbea3aae6c6))
+
+
+### Bug Fixes
+
+* the Today page asks for events only when signed in ([b9a9f97](https://github.com/coolguy1333/MHS-Today/commit/b9a9f97311199ec99739019782f92bf2d746cf27))
+
 ## [2.13.2](https://github.com/coolguy1333/MHS-Today/compare/v2.13.1...v2.13.2) (2026-12-17)
 
 
