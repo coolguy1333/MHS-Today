@@ -39,6 +39,8 @@ const SUGGEST_KEYS = ['show', 'viaFriends'];
 // Fields from the removed schedule sharing, deleted from every account once (and never written again).
 const REMOVED_USER_FIELDS = ['shareLevels', 'shareDefault', 'shareSchedule'];
 const ROLES = ['student', 'teacher'];
+// Why an account was archived: graduation, a year without signing in, or an owner said they left the school.
+const ARCHIVE_REASONS = ['graduated', 'inactive', 'left'];
 // Teachers use Today (their own classes) and the groups they advise; the rest is for students.
 const STUDENT_ONLY = /^\/api\/(friends|study|classwork|tasks|todos|tools\/suggestions|me\/friend-code)(\/|$)/;
 const GRADES = [9, 10, 11, 12];
@@ -305,7 +307,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   function upsertUser(claims) {
     const email = claims.email.toLowerCase();
     let user = Object.values(state.users).find((u) => u.sub === claims.sub);
-    if (user && user.archived) throw new AuthError('account archived after graduation', 'archived');
+    if (user && user.archived) throw new AuthError(`account archived (${user.archived.reason || 'graduated'})`, user.archived.reason === 'inactive' ? 'inactive' : user.archived.reason === 'left' ? 'left' : 'archived');
     const isNew = !user;
     const names = googleNames(claims);
     if (!user) {
@@ -503,7 +505,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       } catch { /* keep the defaults */ }
       if (typeof u.calendarToken === 'string' && /^[0-9a-f]{48}$/.test(u.calendarToken)) users[u.id].calendarToken = u.calendarToken;
       if (isPlainObject(u.agreed) && typeof u.agreed.version === 'string' && u.agreed.version.length <= 20) users[u.id].agreed = { version: u.agreed.version, at: num(u.agreed.at) };
-      if (isPlainObject(u.archived)) users[u.id].archived = { at: num(u.archived.at), deleteAfter: num(u.archived.deleteAfter) };
+      if (isPlainObject(u.archived)) users[u.id].archived = { at: num(u.archived.at), deleteAfter: num(u.archived.deleteAfter), reason: ARCHIVE_REASONS.includes(u.archived.reason) ? u.archived.reason : 'graduated' };
       if (typeof u.classesSemester === 'string' && cal.parseDate(u.classesSemester) !== null) users[u.id].classesSemester = u.classesSemester;
       if (Array.isArray(u.schoolCalsOff)) users[u.id].schoolCalsOff = u.schoolCalsOff.filter((x) => typeof x === 'string' && /^[a-z0-9]{1,16}$/.test(x)).slice(0, 8);
       users[u.id].rawHidden = Array.isArray(u.hiddenSuggestions) ? u.hiddenSuggestions : [];
@@ -910,11 +912,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, searchable: u.searchable, role: u.role || 'student',
       owner: isOwner(u), pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, photo: photoUrl(u),
       pendingPhoto: isPlainObject(u.photo) && u.photo.pending ? `/photos/${u.photo.pending}.jpg` : null,
-      archived: u.archived ? { at: u.archived.at, deleteAfter: u.archived.deleteAfter } : null
+      archived: u.archived ? { at: u.archived.at, deleteAfter: u.archived.deleteAfter, reason: u.archived.reason || 'graduated' } : null
     }))
     .sort((a, b) => b.lastSeen - a.lastSeen));
   // Admins can verify people, edit or reset anyone's profile, and lock a profile against changes.
-  route('PUT', '/api/admin/users/:id', { auth: 'admin' }, ({ user, params, body }) => {
+  route('PUT', '/api/admin/users/:id', { auth: 'admin' }, ({ req, user, params, body }) => {
     const target = getUser(params.id);
     if (!target) throw new HttpError(404, 'No such user');
     // Owners (ADMIN_EMAILS) can only be changed by another owner, as with removing one.
@@ -928,10 +930,21 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       db.save();
       return { ok: true, teacherApproved: target.teacherApproved };
     }
-    if (body.archived !== undefined) { // only un-archiving: someone archived at graduation by mistake
+    if (body.archived !== undefined) { // only un-archiving: someone archived by mistake (or back at school)
       if (body.archived !== false) throw bad('Invalid setting');
       delete target.archived;
+      target.lastSeen = Date.now(); // a restored account starts a fresh year before it counts as inactive again
       log(`User ${target.id} un-archived by admin ${user.id}`);
+      db.save();
+      return { ok: true };
+    }
+    if (body.left !== undefined) { // an owner marks someone as having left the school: archived like a graduate
+      if (body.left !== true) throw bad('Invalid setting');
+      if (!isOwner(user)) { audit('refused (not an owner)', req, user, { target: 'mark as left the school' }); throw new HttpError(403, 'Only the site owners (ADMIN_EMAILS) can do that'); }
+      if (isAdmin(target)) throw bad('Admins and owners can\'t be marked as having left. Remove their admin access first.');
+      if (target.archived) throw bad('That account is already archived');
+      archive(target, Date.now(), 'left');
+      log(`User ${target.id} marked as having left the school by owner ${user.id}`);
       db.save();
       return { ok: true };
     }
@@ -1351,8 +1364,16 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // ---------- lifecycle ----------
   // Graduation: on the day an admin set, seniors' accounts (grade 12, not admins) are archived (they
   // can't sign in and disappear from search and friends lists) and everyone else moves up a grade.
+  // The same happens to an account nobody has signed in to or used for INACTIVE_DAYS, and to someone
+  // an owner marks as having left the school. Admins and owners are never archived this way.
   // Archived accounts are deleted ARCHIVE_DAYS later, unless an admin restores one.
   const ARCHIVE_DAYS = 90;
+  const INACTIVE_DAYS = 365;
+  function archive(u, now, reason) {
+    u.archived = { at: now, deleteAfter: now + ARCHIVE_DAYS * 86400e3, reason };
+    for (const [h, s] of Object.entries(state.sessions)) if (s.userId === u.id) delete state.sessions[h];
+    auditLog.record(`archived (${reason === 'left' ? 'left the school' : reason})`, { target: { id: u.id, name: u.name } });
+  }
   function graduate(now) {
     if (!isPlainObject(state.school)) state.school = { graduation: null, graduated: null };
     const day = state.school.graduation;
@@ -1365,8 +1386,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       for (const u of Object.values(state.users)) {
         if (u.archived) continue;
         if (u.grade === 12 && !isAdmin(u)) {
-          u.archived = { at: now, deleteAfter: now + ARCHIVE_DAYS * 86400e3 };
-          for (const [h, s] of Object.entries(state.sessions)) if (s.userId === u.id) delete state.sessions[h];
+          archive(u, now, 'graduated');
           archived++;
         } else if (GRADES.includes(u.grade) && u.grade < 12) { u.grade += 1; movedUp++; }
       }
@@ -1374,9 +1394,18 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       log(`Graduation (${day}): ${archived} senior accounts archived, ${movedUp} students moved up a grade`);
       auditLog.record('graduation', { detail: { date: day, archived, movedUp } });
     }
+    // no sign-in for a year (an account with no dates at all, from an old backup, isn't guessed at)
+    let inactive = 0;
+    for (const u of Object.values(state.users)) {
+      const last = Math.max(num(u.lastLogin), num(u.lastSeen), num(u.created));
+      if (u.archived || isAdmin(u) || !last || now - last < INACTIVE_DAYS * 86400e3) continue;
+      archive(u, now, 'inactive');
+      inactive++;
+    }
+    if (inactive) log(`${inactive} accounts archived after a year without signing in`);
     for (const u of Object.values(state.users)) {
       if (u.archived && u.archived.deleteAfter < now) {
-        auditLog.record('archived account deleted', { target: { id: u.id, name: u.name, email: u.email } });
+        auditLog.record('archived account deleted', { target: { id: u.id, name: u.name, email: u.email }, detail: { reason: u.archived.reason || 'graduated' } });
         deleteUser(u.id);
       }
     }
@@ -1404,7 +1433,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   // Audit entries about deleted accounts go once they're older than AUDIT_KEEP_DELETED_DAYS (once a day).
   // "About" an account: something it did, or an admin's action on that person.
-  const USER_TARGETED = /^(PUT|DELETE) \/api\/admin\/users\/:id(\/photo)?$|^archived account deleted$/;
+  const USER_TARGETED = /^(PUT|DELETE) \/api\/admin\/users\/:id(\/photo)?$|^archived account deleted$|^archived \(/;
   let auditPrunedOn = null;
   let auditPruning = null; // the tidy-up in progress, so close() can wait for it
   function pruneAudit() {

@@ -769,7 +769,7 @@
         h('div', { class: 'small muted' }, details.join(' · ')))),
       u.bio ? h('p', { class: 'small' }, u.bio) : null,
       u.interests && u.interests.length ? h('p', { class: 'small muted' }, `Interests: ${u.interests.join(', ')}`) : null,
-      u.archived ? h('p', { class: 'notice small' }, `Archived at graduation; deleted ${fmtShortDay(new Date(u.archived.deleteAfter).toISOString().slice(0, 10))} unless you restore it. `,
+      u.archived ? h('p', { class: 'notice small' }, `Archived ${{ inactive: 'after a year without signing in', left: 'after leaving the school' }[u.archived.reason] || 'at graduation'}; deleted ${fmtShortDay(new Date(u.archived.deleteAfter).toISOString().slice(0, 10))} unless you restore it. `,
         h('button', { class: 'btn small', type: 'button', onclick: change({ archived: false }, `${u.name} restored`) }, 'Restore account')) : null,
       // (the server refuses any change to an owner from an admin who isn't one)
       u.owner && !me.owner ? h('p', { class: 'small muted' }, 'This person is a site owner. Only another owner can change their account.') : h('div', { class: 'action-list' },
@@ -796,6 +796,10 @@
         }, 'Reset profile'),
         h('button', { class: 'btn small secondary', type: 'button', onclick: change({ profileLocked: !u.profileLocked }, u.profileLocked ? 'Profile unlocked' : 'Profile locked') },
           u.profileLocked ? 'Unlock profile' : 'Lock profile'),
+        me.owner && !u.admin && !u.archived ? h('button', {
+          class: 'btn small secondary', type: 'button', 'aria-label': `Mark ${u.name} as having left the school`,
+          onclick: (e) => { if (confirm(`Mark ${u.name} as having left the school? Their account is archived now (signed out, hidden from everyone) and deleted in 90 days unless you restore it.`)) change({ left: true }, `${u.name} archived (left the school)`)(e); }
+        }, 'Left the school') : null,
         u.owner || u.id === me.id ? null : h('button', {
           class: 'btn small secondary', type: 'button', 'aria-label': `${u.admin ? 'Remove admin from' : 'Make admin:'} ${u.name}`,
           onclick: (e) => {

@@ -13,7 +13,9 @@
     config: 'Sign-in has not been set up yet. Ask the site owner.',
     busy: 'Too many people are signing in right now. Wait a minute and try again.',
     full: 'This site has reached its account limit.',
-    archived: 'Your class has graduated, so your account was archived. Congratulations! If this is a mistake, ask an admin.'
+    archived: 'Your class has graduated, so your account was archived. Congratulations! If this is a mistake, ask an admin.',
+    inactive: 'Your account was archived because nobody signed in to it for a year. Ask an admin to restore it.',
+    left: 'Your account was archived because you left the school. If this is a mistake, ask an admin.'
   };
 
   let me;
