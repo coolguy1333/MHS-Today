@@ -1,0 +1,9 @@
+# Runs deploy/update.sh (installed as /opt/mhs-today/update.sh). Started by mhs-today-update.timer.
+[Unit]
+Description=Install the newest MHS Today release
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/mhs-today/update.sh

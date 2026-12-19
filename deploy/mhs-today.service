@@ -1,0 +1,26 @@
+# MHS Today on a plain Linux server (systemd). See DOCS.md, "Hosting on your own server".
+# Install: cp deploy/mhs-today.service /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now mhs-today
+[Unit]
+Description=MHS Today
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=mhstoday
+Group=mhstoday
+# the release update.sh installed last (a symlink it swaps)
+WorkingDirectory=/opt/mhs-today/current
+EnvironmentFile=/etc/mhs-today/env
+ExecStart=/usr/bin/env node --max-semi-space-size=2 server.js
+Restart=on-failure
+RestartSec=3
+# the app only ever writes its data folder (DATA_DIR)
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/mhs-today
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
