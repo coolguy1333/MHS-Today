@@ -168,7 +168,7 @@
     $('hidden-count').textContent = `You hid ${user.hiddenSuggestions} ${user.hiddenSuggestions === 1 ? 'person' : 'people'} from your suggestions.`;
   };
   showHidden();
-  $('admin-card').hidden = !user.admin;
+  $('admin-card').hidden = !adminLinks(user);
   $('admin-card').querySelector('a').href = adminHref();
 
   $('profile-form').addEventListener('submit', (e) => {

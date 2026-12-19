@@ -35,12 +35,14 @@ test('main site: the admin page, its script and every /api/admin route answer 40
   for (const p of ['/admin.html', '/admin', '/js/pages/admin.js']) assert.equal((await boss.raw('GET', p)).status, 404, p);
   for (const p of ['/api/admin/status', '/api/admin/users', '/api/admin/audit']) assert.equal((await boss.get(p)).status, 404, p);
   assert.equal((await boss.post('/api/admin/backup', { passphrase: 'x'.repeat(12) })).status, 404);
-  // the rest of the site works as usual, and points admins at the admin address
+  // the rest of the site works as usual, and keeps nothing of the admin panel: not even its address or a link
   assert.equal((await boss.raw('GET', '/index.html')).status, 200);
   const me = (await boss.get('/api/me')).data;
   assert.equal(me.user.admin, true);
-  assert.equal(me.config.adminUrl, `http://localhost:${ctx.config.port}`);
+  assert.equal(me.config.adminUrl, '');
+  assert.equal(me.config.adminLinks, false);
   assert.equal(me.config.adminHost, false);
+  assert.doesNotMatch(JSON.stringify(me), /localhost/);
 });
 
 test('admin host: own sign-in (admins only, no new accounts), own Strict 12-hour cookie, and nothing but the admin panel', async () => {
@@ -61,9 +63,9 @@ test('admin host: own sign-in (admins only, no new accounts), own Strict 12-hour
   const session = Object.values(ctx.app.state.sessions).find((s) => s.admin);
   assert.ok(session.expires - Date.now() <= 12 * 3600e3 && session.expires - Date.now() > 11 * 3600e3);
   assert.equal((await a.raw('GET', '/admin.html')).status, 200);
-  assert.equal((await a.raw('GET', '/')).headers.get('location'), '/admin.html');
+  for (const p of ['/', '/index.html', '/index']) assert.equal((await a.raw('GET', p)).headers.get('location'), '/admin.html', p); // its front page (also after a sign-in with no page asked for)
   // the admin host serves nothing else
-  for (const p of ['/index.html', '/friends.html', '/js/pages/friends.js', '/cal/abc.ics', '/share.html']) assert.equal((await a.raw('GET', p)).status, 404, p);
+  for (const p of ['/events.html', '/friends.html', '/js/pages/friends.js', '/cal/abc.ics', '/share.html']) assert.equal((await a.raw('GET', p)).status, 404, p);
   for (const p of ['/api/friends', '/api/classes', '/api/events', '/api/me/export']) assert.equal((await a.get(p)).status, 404, p);
   // a site session doesn't work on the admin host, and an admin-host session doesn't work on the site
   const siteCookie = [...(await as(ctx, 99, OWNER)).jar].find(([k]) => k === 'mhs_sid');
@@ -100,4 +102,5 @@ test('without ADMIN_HOST everything works on the one site, as before', async () 
   assert.equal((await boss.raw('GET', '/admin.html')).status, 200);
   assert.equal((await boss.get('/api/admin/status')).status, 200);
   assert.equal((await boss.get('/api/me')).data.config.adminUrl, '');
+  assert.equal((await boss.get('/api/me')).data.config.adminLinks, true);
 });
