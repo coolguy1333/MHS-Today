@@ -11,7 +11,7 @@ const bell = require('../public/js/bellSchedule.js');
 const avatars = require('../public/js/avatars.js');
 const { openDb } = require('./db');
 const { openSecretBox } = require('./secretbox');
-const { openAudit } = require('./audit');
+const { openAudit, loadAuditKey } = require('./audit');
 const { encryptBackup, decryptBackup, isEncryptedBackup, BackupCryptError } = require('./backupcrypt');
 const { openVisits } = require('./visits');
 const { createGoogle, AuthError, newPkce } = require('./google');
@@ -87,7 +87,9 @@ function pickEncoding(req) {
 
 function createApp(config, { log = (...a) => console.log(new Date().toISOString(), ...a), fetchFn } = {}) {
   const db = openDb(config.dataDir, log);
-  const auditLog = openAudit(config.dataDir, log); // kept forever; the school can see it if needed (src/audit.js)
+  // kept (see prune), encrypted with the key in AUDIT_KEY_FILE; the school can see it if needed (src/audit.js)
+  const auditLog = openAudit(config.dataDir, log, { key: loadAuditKey(config.auditKeyFile, config.dataDir, log) });
+  if (!auditLog.encrypted) log('Warning: the activity log is not encrypted. Set AUDIT_KEY_FILE to a file outside DATA_DIR (see DOCS.md).');
   const visits = openVisits(config.dataDir, { today: () => cal.schoolNow(config.tz).date, log }); // daily visitor counts
   const secrets = openSecretBox(config.dataDir); // encrypts Google Tasks tokens at rest
   const state = db.state;
@@ -1073,9 +1075,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     reports: (a) => /\/api\/(reports|feedback)/.test(a)
   };
   const schoolDate = (iso) => cal.schoolNow(config.tz, new Date(iso)).date;
-  route('GET', '/api/admin/audit', { auth: 'admin' }, ({ user, url }) => {
-    if (!isOwner(user)) throw new HttpError(403, 'Only owners can see the audit log');
+  route('GET', '/api/admin/audit', { auth: 'admin' }, ({ req, user, url }) => {
+    if (!isOwner(user)) { audit('refused (not an owner)', req, user, { target: 'GET /api/admin/audit' }); throw new HttpError(403, 'Only owners can see the audit log'); }
     const p = url.searchParams;
+    // every look at the log is itself recorded: who, when, and what they searched for or filtered by
+    const asked = Object.fromEntries(['q', 'kind', 'who', 'from', 'to', 'before'].filter((k) => p.get(k)).map((k) => [k, String(p.get(k)).slice(0, 100)]));
     const kind = hasOwn(AUDIT_KINDS, p.get('kind')) ? AUDIT_KINDS[p.get('kind')] : null;
     const who = (p.get('who') || '').trim().toLowerCase().slice(0, 100);
     const from = cal.parseDate(p.get('from')) !== null ? p.get('from') : null;
@@ -1083,13 +1087,15 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     const keep = (e) => (!kind || kind(String(e.action))) && (!to || schoolDate(e.at) <= to)
       && (!who || (e.actor && `${e.actor.name} ${e.actor.email}`.toLowerCase().includes(who)));
     const before = url.searchParams.has('before') ? Number(url.searchParams.get('before')) : null;
-    return auditLog.page({ before, limit: 100, q: (p.get('q') || '').slice(0, 100), keep, done: from ? (e) => schoolDate(e.at) < from : null });
+    const result = auditLog.page({ before, limit: 100, q: (p.get('q') || '').slice(0, 100), keep, done: from ? (e) => schoolDate(e.at) < from : null });
+    audit(Object.keys(asked).some((k) => k !== 'before') ? 'audit log searched' : 'audit log viewed', req, user, { detail: Object.keys(asked).length ? asked : null });
+    return result;
   });
   // People (not bots) who opened a page, per day: src/visits.js
   route('GET', '/api/admin/visits', { auth: 'admin' }, () => ({ days: visits.recent(30, cal.addDays) }));
   route('GET', '/api/admin/audit/download', { auth: 'admin' }, ({ req, res, user, url }) => {
-    if (!isOwner(user)) throw new HttpError(403, 'Only owners can download the audit log');
-    audit('audit log downloaded', req, user);
+    if (!isOwner(user)) { audit('refused (not an owner)', req, user, { target: 'GET /api/admin/audit/download' }); throw new HttpError(403, 'Only owners can download the audit log'); }
+    audit('audit log downloaded', req, user, { detail: { format: url.searchParams.get('format') === 'csv' ? 'csv' : 'jsonl' } });
     return auditLog.download(res, url.searchParams.get('format') === 'csv' ? 'csv' : 'jsonl');
   });
   // A locked backup comes with its passphrase ({ ...file, passphrase }); plain backups from before

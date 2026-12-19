@@ -62,6 +62,9 @@ function loadConfig(env = process.env) {
     schoolCalendars: env.SCHOOL_CALENDARS !== 'off',
     // Audit log entries about an account that has been deleted are removed this many days after they
     // happened (AUDIT_KEEP_DELETED_DAYS; default 365, 0 = keep them forever).
+    // The activity log's encryption key: a file outside DATA_DIR, readable only by the app (src/audit.js).
+    // Made on first start if it doesn't exist. Unset: the log is kept unencrypted (a warning is logged).
+    auditKeyFile: String(env.AUDIT_KEY_FILE || '').trim(),
     auditKeepDeletedDays: /^\d{1,5}$/.test(String(env.AUDIT_KEEP_DELETED_DAYS || '').trim()) ? Number(String(env.AUDIT_KEEP_DELETED_DAYS).trim()) : 365,
     sessionDays: 60,
     maxUsers: 5000,
