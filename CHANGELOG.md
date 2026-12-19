@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.1](https://github.com/mhstoday/MHS-Today/compare/v3.0.0...v3.0.1) (2026-12-19)
+
+
+### Bug Fixes
+
+* point repository links at the new organization ([13691d7](https://github.com/mhstoday/MHS-Today/commit/13691d75b84770cf1d01e1e3422d06aadf37890c))
+* point repository links at the new organization ([bc6e48e](https://github.com/mhstoday/MHS-Today/commit/bc6e48e7f5bf77b8f5600624574929d469828159))
+
 ## [3.0.0](https://github.com/coolguy1333/MHS-Today/compare/v2.13.2...v3.0.0) (2026-12-19)
 
 
