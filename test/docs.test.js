@@ -114,7 +114,7 @@ test('the About page has the teacher guide and says which calendar link to use',
   assert.equal(feedNames.length, 3);
   for (const { name } of parts) assert.ok(help.includes(name), `About explains "${name}"`);
   for (const name of feedNames) assert.ok(help.includes(name), `About names the "${name}" calendar`);
-  for (const must of [/either/, /twice/, /anyone with a link/i, /Make new links/, /Turn off/, /only you/, /even without signing in/, /every student who lists that teacher/]) assert.match(help, must);
+  for (const must of [/either/, /twice/, /anyone with a link/i, /Make new links/, /Turn off/, /only you/, /anyone signed in/, /every student who lists that teacher/]) assert.match(help, must);
   // and the README says the same, with each feed's address
   const rows = table(README, '| Link |');
   assert.deepEqual(rows.map((r) => r[0].replace(/ \(.*$/, '')), parts.map((p) => p.name));

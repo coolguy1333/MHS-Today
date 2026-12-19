@@ -1,5 +1,28 @@
 # MHS Today: how it works
 
+## For school administrators
+
+Short answers to the three questions a school or district usually asks before allowing sign-in. The [Privacy & Terms](public/terms.html) page says the same to students.
+
+**Where is the data stored, and how?**
+- Sign-in is Google's: MHS Today never sees or stores a password. From Google it keeps the person's name, school email address and Google account ID, and can limit sign-in to the school's Google Workspace domain.
+- Everything people add (profile, classes, friends, events, posts, to-dos) is one data file on the server that runs MHS Today, readable only by the app's own system user. The server is the site owner's own, not the school's; it can have a standby copy on a second server, and its backups can be encrypted (how a given site is hosted is on its Privacy & Terms page).
+- A full activity log records every sign-in and change: who did it, what was sent, when, and the network (IP) address. It is encrypted on the server with a key kept apart from the data, only the site's owners can open it, and every time anyone views, searches or downloads it, that is recorded in it too. Entries about a deleted account are removed a year after they happened; the rest is kept so the school can look into something later.
+- Accounts are archived at graduation, after a year without signing in, or when an owner marks that the person left the school, and deleted 90 days after that. Anyone can delete their own account at any time.
+- The owners' backup download is encrypted with a passphrase (AES-256-GCM, scrypt key).
+
+**Who can see what?**
+- A student's class schedule, rooms and lunch are seen only by that student. Friends see each other's profile card (display name, avatar, grade, pronouns, bio, interests), never schedules, lunches or where someone is.
+- Name search only finds students who chose to be findable; new accounts start hidden.
+- Classmates in the same class see the tests, assignments and study sessions posted for that class. Group members see their group's board. Events are seen by who the poster picks: everyone at school, a group, or invited friends.
+- A teacher's lesson plans are seen by the students who list that teacher for the class; teachers see how many students that is, never who.
+- Admins (students and staff the owners pick) moderate: they see names, profiles, posts, events, reports and feedback, but not email addresses. Only the owners see email addresses, the activity log and backups. The admin panel can be on its own address that only admins can sign in to (`ADMIN_HOST`), so it can sit behind an extra access check.
+
+**What can be seen without signing in?**
+- Only school-wide information no student wrote: the bell schedule and day letters, the school calendar, the lunch menu, the links and tools, and announcements. Events and everything students write need a school sign-in.
+- Public share links, which a teacher (or anyone an admin allows) makes on purpose for their own lesson plans, calendar, class schedule, a group they advise, or a school page. A shared page is read-only, never shows other people's posts, private or group-only events or group members, names students by first name only, and is turned off by its maker or an admin at any time. Admins choose who may make links. A link to the school's events list or to a group shows the events posted for everyone at school or by that group (who posted them is left out).
+- Private calendar links (a long random address per person) show that person's own calendar to whatever calendar app it is added to, and can be replaced or turned off at any time.
+
 ## Layout
 
 ```
@@ -51,7 +74,7 @@ weekdayTypes  { '3': 'advisory' }   repeating pattern, 1 = Monday
 customTypes   { 'x-mukready': { label, periods: [{ label, start, end, hour, block?, info? }], lunches: { A: { start, end }, … } } }
 ```
 
-**Custom day schedules** (Admin → Calendar → Custom day schedules) are for days like MukReady. Each period is an `hour` (1-6: the color block that meets in that hour on the day letter), `'advisory'`, or `null` (not a class: pages show its name, plus `info` if set, and friends show as "in" that period). A period can instead carry `block` (a color, with `hour: null`): it is for that color whatever the day letter. **Exam days** need this: the school schedules exams by color ("Pink exam, then Yellow exam"), and an hour would show everyone whichever class the day letter puts in that hour. `MHSBell.periodBlock(period, letter)` and `classFor(classes, letter, period)` answer "which color/class is this period" for both kinds, and `blockPeriod()` finds a color's period either way, so Today, the countdown, Simple mode, the planner and the calendar feeds agree. Lunch times the admin doesn't set follow Hour 4, the same distance in as on a regular day. Lunch is during Hour 4 unless one class period carries `lunch: true` (`MHSBell.isLunchPeriod(scheduleKey, period)` is what every page asks). The editor's arithmetic is in `public/js/scheduleEdit.js` (pure, tested): `move()` reorders a period and reflows the times (lengths and passing times stay, lunch rides inside its period), `retime()` slides the later periods when one time changes, `fitEnd()` stretches or shrinks every period to a new end of the day or says why they can't fit (10 minutes each at least), `nudgeLunch()` moves the three lunches inside their period. `MHSCalendar.customTypeProblems()` lists what makes a schedule unusable (overlaps, bad times, lunch outside its period…); the editor shows them as they're typed, and `PUT /api/admin/calendar` answers 400 with the first one instead of cleaning the schedule up silently (a 13th schedule or an overlapping period used to vanish after a "saved" message). The editor keeps an unsaved schedule in `sessionStorage` (`mhs-schedule-draft`) until it's saved or cancelled. Up to 12 schedules of 16 periods; deleting one sends its days back to their usual schedule. The browser registers them with `MHSBell.useCustom()` when the calendar loads; the calendar feed reads them from `state.calendar`.
+**Custom day schedules** (Admin → Calendar → Custom day schedules) are for days like MukReady. Each period is an `hour` (1-6: the color block that meets in that hour on the day letter), `'advisory'`, or `null` (not a class: pages show its name, plus `info` if set). A period can instead carry `block` (a color, with `hour: null`): it is for that color whatever the day letter. **Exam days** need this: the school schedules exams by color ("Pink exam, then Yellow exam"), and an hour would show everyone whichever class the day letter puts in that hour. `MHSBell.periodBlock(period, letter)` and `classFor(classes, letter, period)` answer "which color/class is this period" for both kinds, and `blockPeriod()` finds a color's period either way, so Today, the countdown, Simple mode, the planner and the calendar feeds agree. Lunch times the admin doesn't set follow Hour 4, the same distance in as on a regular day. Lunch is during Hour 4 unless one class period carries `lunch: true` (`MHSBell.isLunchPeriod(scheduleKey, period)` is what every page asks). The editor's arithmetic is in `public/js/scheduleEdit.js` (pure, tested): `move()` reorders a period and reflows the times (lengths and passing times stay, lunch rides inside its period), `retime()` slides the later periods when one time changes, `fitEnd()` stretches or shrinks every period to a new end of the day or says why they can't fit (10 minutes each at least), `nudgeLunch()` moves the three lunches inside their period. `MHSCalendar.customTypeProblems()` lists what makes a schedule unusable (overlaps, bad times, lunch outside its period…); the editor shows them as they're typed, and `PUT /api/admin/calendar` answers 400 with the first one instead of cleaning the schedule up silently (a 13th schedule or an overlapping period used to vanish after a "saved" message). The editor keeps an unsaved schedule in `sessionStorage` (`mhs-schedule-draft`) until it's saved or cancelled. Up to 12 schedules of 16 periods; deleting one sends its days back to their usual schedule. The browser registers them with `MHSBell.useCustom()` when the calendar loads; the calendar feed reads them from `state.calendar`.
 
 The editor can read one day pasted from Infinite Campus (`MHSImport.parseDay`, in the browser only): `Period Green`-style periods become hours (the day letter whose rotation fits the colors in order; when none does, as on an exam day, they keep their color as `block` instead of a guessed hour), periods named Adv or holding an Advisory class become advisory, and the rest (Speaker1…) become named periods. Class names, teachers and rooms are dropped. A `Lunch: A 10:56-11:21` line sets the lunch times, and `Start:`/`Complete:` dates are offered as days to use the schedule on.
 
@@ -61,9 +84,9 @@ The letter advances one step per school day (a weekday not listed in `noSchool`)
 
 `src/menu.js` reads the public Health-e Pro API that myschoolmenus.com uses (`/api/organizations/<district>/menus/<menu>/year/<y>/month/<m>/date_overwrites`). Each month is fetched by the server (the answer is read with a 2 MB cap, so a huge or endless one is cut off instead of filling memory), cached for an hour, and the last good copy is kept if the service is down, so pages never contact another site (the CSP stays `connect-src 'self'`). Counters ("Grab n Go ($3.85)") become sections; "Or" lines are kept as notes.
 
-## Friends: search and sharing levels
+## Friends and name search
 
-Name search matches every typed word against the start of the person's Google first/last name or display name (accents and punctuation ignored), skips people who turned search off, and returns only display names and grades (120 searches an hour per person). `shareDefault` (`full`, `lunch` or `none`, set in Profile → Privacy) is what friends see unless `shareLevels` has their id: `full` = classes and lunch, `lunch` = only which lunch you have on each day letter (sent as `lunches: { A: 'B', ... }`), `none` = nothing. Picking the default for a friend removes their entry, so they follow the default again. The Profile → Privacy "Let friends see my schedule" switch overrides every level.
+Name search matches every typed word against the start of the person's Google first/last name or display name (accents and punctuation ignored), skips people who are out of search (`searchable: false`, the default for new students: they choose on the Privacy & Terms page when they first agree, and in Profile → Privacy after that), and returns only display names and grades (120 searches an hour per person). Friends get the profile card only (`friendCard`: name, avatar, grade, pronouns, bio, interests). **No one's schedule is shown to anyone else**: there are no sharing levels, no "friends right now", no shared lunches or shared classes. A person's classes are used only for their own pages and to match them to their classes' tests and their teachers' lesson plans. Older `shareSchedule`, `shareLevels` and `shareDefault` settings (and `suggest.viaClasses`) are deleted on the first start of a version with this change.
 
 ## Feature modules
 
@@ -149,7 +172,7 @@ Owners are the `ADMIN_EMAILS`; they are always admins and can't be demoted or re
 
 Profiles: avatars are an emoji from a fixed list (or initials) on one of eight colors (`public/js/avatars.js`; an uploaded photo is separate and shown only after an admin approves it, see below). Non-friends (search, suggestions, requests) see only the card: display name, grade, avatar. Friends also see pronouns, bio and interests.
 
-People you may know: confirmed friends of your confirmed friends ("2 mutual friends") and people with the same class in the same block (which class is never said). A shared class only counts with a mutual friend or with two or more shared classes, so typing in one class name can't list who's in it; schedule saves are limited to 30 an hour. Each person's `suggest` settings (Profile → Privacy) decide this: `show` (see suggestions at all), `viaFriends` and `viaClasses` (be suggested through mutual friends or classes; new accounts start with `viaClasses` off, accounts from before keep theirs). Classes only count when that person shares their schedule, a suggested person can be sent a request even if they're out of name search, and anyone you already asked, who asked you, or whom you hid is left out ("Show them again" in Privacy clears the hidden list). Score = mutual × 3 + shared classes × 2, top 8.
+People you may know: confirmed friends of your confirmed friends ("2 mutual friends"), never anything from schedules. Each person's `suggest` settings (Profile → Privacy) decide this: `show` (see suggestions at all) and `viaFriends` (be suggested to friends of your friends). A suggested person can be sent a request even if they're out of name search, and anyone you already asked, who asked you, or whom you hid is left out ("Show them again" in Privacy clears the hidden list). Most mutual friends first, top 8.
 
 ## Color blocks and lunch
 
@@ -157,7 +180,7 @@ Classes match between people when the names match and the teachers' last names m
 
 ## Data (`$DATA_DIR/db.json`)
 
-Written atomically (temp file, fsync, rename), mode 0600. Shape: `users` (id → `{ sub, email, name, classes, friends: [ids], friendCode, shareSchedule, verified, givenName, familyName, searchable, shareLevels: { friendId: 'lunch' | 'none' }, grade, bio, profileLocked, pronouns, interests: [..5], avatar: { emoji, color }, adminGranted, hiddenSuggestions: [ids] }`, plus `links` (the Links page). `givenName`/`familyName` come from Google, are refreshed at each sign-in, and are only used for name search and shown to admins), `sessions` (SHA-256 of the cookie token → user and expiry), `events`, `calendar`. A friendship exists when both people list each other. An older password-based `db.json` (first release) is archived to `backups/db.old-format-*.json` and the app starts empty.
+Written atomically (temp file, fsync, rename), mode 0600. Shape: `users` (id → `{ sub, email, name, classes, friends: [ids], friendCode, verified, givenName, familyName, searchable, suggest: { show, viaFriends }, lastSeen, archived, archivedReason, grade, bio, profileLocked, pronouns, interests: [..5], avatar: { emoji, color }, adminGranted, hiddenSuggestions: [ids] }`, plus `links` (the Links page). `givenName`/`familyName` come from Google, are refreshed at each sign-in, and are only used for name search and shown to admins), `sessions` (SHA-256 of the cookie token → user and expiry), `events`, `calendar`. A friendship exists when both people list each other. An older password-based `db.json` (first release) is archived to `backups/db.old-format-*.json` and the app starts empty.
 
 ## API
 
@@ -166,13 +189,14 @@ State-changing requests must send `X-Requested-With: mhs` (and `Content-Type: ap
 | Route | Who | Purpose |
 |---|---|---|
 | `GET /auth/google`, `/auth/google/callback` | anyone | Sign-in |
-| `GET /api/health` `/api/me` `/api/calendar` `/api/events` | anyone | Health (`{ ok: true, version }`, the running release from `package.json`; 503 once saving fails), current user + settings, calendar, events (author names only for signed-in viewers; `/api/events` is limited to 60 a minute per person, 600 per address signed out) |
+| `GET /api/health` `/api/me` `/api/calendar` | anyone | Health (`{ ok: true, version }`, the running release from `package.json`; 503 once saving fails), current user + settings, calendar |
+| `GET /api/events` | signed in | Events you can see (60 a minute per person); signed out it answers 401 |
 | `POST /api/logout` | anyone | End the session |
 | `PUT /api/me`, `POST /api/me/friend-code`, `DELETE /api/me` | signed in | Name/privacy, new friend code, delete account |
 | `GET/PUT /api/classes` | signed in | Own classes |
 | `GET /api/lunch?date=` | anyone | Lunch menu for a day (today by default, up to 60 days either way) |
 | `GET /api/links`, `GET /api/tools` | anyone | The important links; the tools |
-| `POST /api/me/agree` (`{ version }`), `GET /api/me/export` | signed in | Agree to the Privacy & Terms; download my data |
+| `POST /api/me/agree` (`{ version, searchable }`; `searchable` only on a student's first agreement), `GET /api/me/export` | signed in | Agree to the Privacy & Terms; download my data |
 | `POST /api/feedback` (`{ type, message, page }`), `GET /api/feedback` | signed in | Send feedback; your feedback and the replies |
 | `GET /api/admin/feedback`, `PUT /api/admin/feedback/:id` (`{ status }`), `POST /api/admin/feedback/:id/reply` (`{ text }`), `DELETE /api/admin/feedback/:id` | admin | The feedback inbox |
 | `POST /api/reports` (`{ kind, ref, reason, note }`) | signed in | Report something someone else posted |
@@ -180,8 +204,8 @@ State-changing requests must send `X-Requested-With: mhs` (and `Content-Type: ap
 | `GET/POST /api/classwork` (`{ block, kind, title, due, notes }`), `PUT/DELETE /api/classwork/:id` | signed in (edit/delete: author or admin) | Class events for your classes |
 | `POST/DELETE /api/me/photo`, `GET /photos/<id>.jpg` | signed in | Your photo; photos |
 | `GET /api/admin/photos`, `POST /api/admin/photos/:uid/approve` `reject`, `DELETE /api/admin/users/:id/photo` | admin | Photos to approve |
-| `PUT /api/admin/school` (`{ graduation }`), `PUT /api/admin/users/:id` (`{ archived: false }`) | admin | Graduation day; restore an archived account |
-| `GET /api/admin/audit?q=&before=`, `GET /api/admin/audit/download?format=csv` | owners | The audit log |
+| `PUT /api/admin/school` (`{ graduation }`), `PUT /api/admin/users/:id` (`{ archived: false }`; owners: `{ left: true }`) | admin | Graduation day; restore an archived account; archive someone who left the school (not an admin) |
+| `GET /api/admin/audit?q=&before=`, `GET /api/admin/audit/download?format=csv` | owners | The audit log; every view, search (with what was searched) and download is recorded in it, and so is a refused try by anyone else |
 | `GET /auth/google?connect=tasks` | signed in | Connect Google Tasks (when `GOOGLE_TASKS=on`) |
 | `GET /api/integrations`, `POST /api/integrations/google/connect` (`{ features }`), `GET /api/integrations/google/callback`, `DELETE /api/integrations/google` | students and approved teachers (and `INTEGRATIONS_GOOGLE=on`) | Connected apps; off, `GET` answers `{ enabled: false }` and the rest 404 (except `DELETE` for someone still connected) |
 | `POST /api/integrations/google/calendar/sync`, `POST .../tasks/push` (`{ items }`) | calendar: students and approved teachers; tasks: approved teachers; feature turned on | Sync the "MHS Today" Google Calendar both ways; add Google Tasks |
@@ -196,26 +220,58 @@ State-changing requests must send `X-Requested-With: mhs` (and `Content-Type: ap
 | `GET/POST /api/study`, `POST /api/study/:id/going`, `DELETE /api/study/:id` | signed in | Study sessions for your classes |
 | `GET /api/groups/:id/board`, `POST /api/groups/:id/posts` (`{ text, announcement }`), `POST …/posts/:pid/replies`, `DELETE …/posts/:pid[/replies/:rid]`, `POST /api/groups/:id/polls`, `POST …/polls/:pid/vote` (`{ choice }`), `PUT/DELETE …/polls/:pid` | members (announcements, polls: leaders) | Group board |
 | `POST /api/events`, `PUT/DELETE /api/events/:id` | post: admins and verified people (see `EVENT_POSTING`); edit/delete: the person who posted it, the group's leaders for a group event, or an admin | Events (an edit keeps who can see it and who signed up; a sign-up limit can't go below the people already signed up) |
-| `GET /api/friends`, `POST /api/friends/lookup`, `POST /api/friends/search` (`{ q }`), `POST /api/friends/request` (`{ code }` or `{ id }`), `POST /api/friends/:id/accept`, `PUT /api/friends/:id` (`{ level }`), `DELETE /api/friends/:id`, `GET /api/friends/suggestions`, `POST /api/friends/suggestions/:id/hide` | signed in | Friends |
-| `GET /api/admin/status` `users`, `PUT /api/admin/users/:id` (`{ admin, verified, name, pronouns, grade, bio, interests, avatar, profileLocked, reset }`), `PUT /api/admin/links` (`{ links }`), `PUT /api/admin/tools` (`{ tools }`), `GET /api/admin/tool-suggestions`, `POST /api/admin/tool-suggestions/:id/accept`, `DELETE /api/admin/tool-suggestions/:id`, `PUT /api/admin/groups/:id` (`{ approved }`), `GET/PUT /api/admin/notices` (`{ announcements, countdowns, blockedWords }`), `DELETE /api/admin/users/:id`, `PUT /api/admin/calendar` | admin | Admin |
-| `GET /api/admin/backup` (`?calendarLinks=1` to include private calendar links), `POST /api/admin/restore` | owners (`ADMIN_EMAILS`) | Backup and restore; a restore keeps existing accounts' emails, Google Tasks connections and current calendar links (a link replaced or turned off after the backup stays off) |
+| `GET /api/friends`, `POST /api/friends/lookup`, `POST /api/friends/search` (`{ q }`), `POST /api/friends/request` (`{ code }` or `{ id }`), `POST /api/friends/:id/accept`, `DELETE /api/friends/:id`, `GET /api/friends/suggestions`, `POST /api/friends/suggestions/:id/hide` | signed in | Friends |
+| `GET /api/admin/status` `users` (emails only for owners), `PUT /api/admin/users/:id` (`{ admin, verified, name, pronouns, grade, bio, interests, avatar, profileLocked, reset }`), `PUT /api/admin/links` (`{ links }`), `PUT /api/admin/tools` (`{ tools }`), `GET /api/admin/tool-suggestions`, `POST /api/admin/tool-suggestions/:id/accept`, `DELETE /api/admin/tool-suggestions/:id`, `PUT /api/admin/groups/:id` (`{ approved }`), `GET/PUT /api/admin/notices` (`{ announcements, countdowns, blockedWords }`), `DELETE /api/admin/users/:id`, `PUT /api/admin/calendar` | admin | Admin |
+| `POST /api/admin/backup` (`{ passphrase, calendarLinks }`), `POST /api/admin/restore` (the file as the body, plus `passphrase` for an encrypted one) | owners (`ADMIN_EMAILS`) | Backup (an encrypted file, see *Security design*; the old `GET` answers 405) and restore (encrypted or older plain backups); a restore keeps existing accounts' emails, Google Tasks connections and current calendar links (a link replaced or turned off after the backup stays off) |
 
 ## Security design
 
 - **Sign-in**: authorization-code flow with PKCE, `state` and `nonce`. The pending-login cookie is signed and ties the callback to the browser that started it (no login CSRF). The ID token's RS256 signature (Google's published keys), issuer, audience, expiry and nonce are checked; the email must be verified. Accounts are keyed by Google's `sub`, not the email. `ALLOWED_DOMAINS` checks the token's Workspace `hd` claim, never the email suffix. Admins are the verified emails in `ADMIN_EMAILS`.
 - **Sessions**: random 256-bit token in an `HttpOnly; SameSite=Lax` cookie (`Secure` and `__Host-` prefixed over https, so sibling subdomains can't plant cookies). Only the token's hash is stored. Sign-in rotates the session, sign-out deletes it on the server, 10 sessions per person, 60-day expiry.
+- **Admin address** (`ADMIN_HOST`): when set, `admin.html` and `/api/admin/*` answer 404 on the public address, and the admin address serves only the Admin page and what it needs. It has its own session cookie (`mhs_admin`, `SameSite=Strict`, 12 hours) that is never valid on the public address (nor the public one there), and its own Google redirect (`https://ADMIN_HOST/auth/google/callback`); a sign-in there by someone who isn't already an admin is refused and logged. So the admin address can be put behind a second check (Cloudflare Access, a VPN) without touching the student site.
+- **Backups**: a download is encrypted with the owner's passphrase (10–200 characters): scrypt (N=2^15, r=8, p=1, random salt) makes a 256-bit key, AES-256-GCM encrypts the JSON, and the header is authenticated with it. The server keeps no copy of the passphrase or the file. A wrong passphrase or a changed file is refused.
+- **Audit log at rest**: with `AUDIT_KEY_FILE`, every line of `audit.log` is AES-256-GCM encrypted (`enc1:` + nonce, tag and ciphertext) with a key kept outside `DATA_DIR`, so a copy of the data folder or of a server backup can't be read without the key. A plain log is converted once on start.
 - **Running in production**: text files and JSON answers over 1 KB are sent Brotli- or gzip-compressed (`Vary: Accept-Encoding`; each form has its own `ETag`); the site's files are held in memory and compressed once. `GET /api/health` answers 503 once saving `db.json` has been failing for a minute (full disk, read-only volume), so the host's health check notices; saving is retried every 5 seconds and the log says when it works again. SIGTERM/SIGINT finish requests in flight and save before exiting (forced after 10 seconds); an uncaught exception is logged, data is saved, and the process exits non-zero for the host to restart. `test/fuzz.test.js` sends malformed and hostile requests to every route as each kind of person and fails on any 5xx.
 - **Theme**: `public/js/theme.js` (loaded in `<head>` before the stylesheet) sets `data-theme="light|dark"` on `<html>` from `localStorage['mhs-theme']`; the stylesheet's dark rules apply under `prefers-color-scheme: dark` unless Light was picked, or always when Dark was. `setTheme()` in `app.js` changes it (footer button, Profile → Account). `@media print` shows content only, in light colors.
 - **Spacing**: `public/css/style.css` has one spacing scale (`--sp-0` 2px, `--sp-1` 4, `--sp-1h` 6, `--sp-2` 8, `--sp-2h` 10, `--sp-3` 12, `--sp-4` 16, `--sp-5` 20, `--sp-6` 24, `--sp-8` 32). Every margin, padding and gap uses a step from it (`test/ui.test.js` fails on a raw px value); cards are 20px apart everywhere, and columns in `.grid` can shrink (`minmax(0, …)`), so long names wrap instead of widening the page. Messages (`toast()`) are shown in the browser's top layer, above an open pop-up. The address keeps the view on Calendar (`?month=`, `?day=`), Lunch (`?date=`), Events (`?kind=`) and Lesson plans (`?view=`, `?day=`, `?class=`; a change of tab is a Back step).
 - **Requests**: custom-header + same-host `Origin` + `Sec-Fetch-Site` checks on every write; no CORS. Strict CSP (`script-src 'self'`, `style-src 'self'`, no inline code), `frame-ancestors 'none'` and `X-Frame-Options: DENY` on everything except `/simple` (Simple mode, which other sites may embed: `frame-ancestors *`; it has no buttons that change anything, and the session cookie is `SameSite=Lax`, so a box on another site is normally signed out), nosniff, same-origin referrer/resource policies, HSTS over https, `noindex`.
 - **No XSS by construction**: pages build DOM with `h()` (text nodes); `innerHTML` is never used. Text from users is stripped of control, zero-width and bidi-override characters and length-limited on the server.
 - **Abuse limits**: 120 writes/minute per person, 10 events/day per student, friend-code lookups and requests limited per hour, sign-in throttled per address (generous, because a school shares one address), caps on users, events and friends. Client address comes from `X-Real-IP` only when `TRUST_PROXY=true` (WebManager's Nginx overwrites it).
-- **Data handling**: default display name is first name + last initial; emails are shown only to admins, never to other students; friend codes can be regenerated; deleting an account removes the person and everything of theirs (each feature's `forgetUser`: events, posts, replies, votes, to-dos, plans, photos, sessions, friend links, Google connections); server snapshots keep it up to 7 days and audit entries a year; the server log holds no tokens, cookies or message text (the owners-only audit log holds who did what, what was sent and the network address).
+- **Data handling**: default display name is first name + last initial; emails are shown only to owners (not to other admins, never to students); friend codes can be regenerated; deleting an account removes the person and everything of theirs (each feature's `forgetUser`: events, posts, replies, votes, to-dos, plans, photos, sessions, friend links, Google connections); server snapshots keep it up to 7 days and audit entries a year; the server log holds no tokens, cookies or message text (the owners-only audit log holds who did what, what was sent and the network address).
 
 ## Adding a tool
 
 Add an entry to `TOOLS` in `public/js/pages/tools.js`; an empty `url` shows "Coming soon".
 
+## Hosting on your own server
+
+MHS Today can run on any Linux server with Node 22 and systemd, without WebManager or Docker. The files are in [`deploy/`](deploy/):
+
+| File | What it is |
+|---|---|
+| [`deploy/mhs-today.service`](deploy/mhs-today.service) | The systemd unit: runs `server.js` from `/opt/mhs-today/current` as the user `mhstoday`, with settings from `/etc/mhs-today/env`, restarts on failure, and may only write `/var/lib/mhs-today`. |
+| [`deploy/update.sh`](deploy/update.sh) | Installs the newest `vX.Y.Z` release of the repository named in `/etc/mhs-today/repo` into `/opt/mhs-today/releases/vX.Y.Z`, points `current` at it, restarts, and waits for `/api/health` to report that version; if it doesn't, it goes back to the release before. Keeps the three newest releases. `/etc/mhs-today/hold` pauses updates. A stopped service (a standby copy) only gets the files. |
+| [`deploy/mhs-today-update.service`](deploy/mhs-today-update.service), [`deploy/mhs-today-update.timer`](deploy/mhs-today-update.timer) | Run `update.sh` every 10 minutes. |
+| [`deploy/env.example`](deploy/env.example) | A starting `/etc/mhs-today/env`. Every setting is in the README's Variables table. |
+
+As root:
+
+```bash
+useradd --system --home /var/lib/mhs-today --shell /usr/sbin/nologin mhstoday
+install -d -o mhstoday -g mhstoday -m 700 /var/lib/mhs-today
+install -d -m 755 /opt/mhs-today /etc/mhs-today
+echo OWNER/MHS-Today > /etc/mhs-today/repo                          # the GitHub repository to install from
+install -m 600 deploy/env.example /etc/mhs-today/env                # then fill it in
+openssl rand -hex 32 > /etc/mhs-today/audit.key                     # only with AUDIT_KEY_FILE set
+chown mhstoday: /etc/mhs-today/audit.key && chmod 600 /etc/mhs-today/audit.key
+install -m 755 deploy/update.sh /opt/mhs-today/update.sh
+cp deploy/mhs-today.service deploy/mhs-today-update.service deploy/mhs-today-update.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable mhs-today && /opt/mhs-today/update.sh && systemctl start mhs-today
+systemctl enable --now mhs-today-update.timer
+```
+
+The unit runs Node from `PATH` (`/usr/bin/env node`); change `ExecStart` if Node lives elsewhere. Put a reverse proxy or a tunnel in front for https, keep `HOST=127.0.0.1`, and set `TRUST_PROXY=true` only when that proxy sets `X-Real-IP`. With `ADMIN_HOST`, send that host name to the same app too. Back up `/var/lib/mhs-today` (the data) and the audit key, separately. The key is not in the data folder on purpose: keep an offline copy, or the activity log can't be read.
+
 ## Limits
 
-One JSON file in memory: comfortable for a school (a 3,000-student database with full schedules idles around 130 MB, hence the 512 MB container limit), not for huge sites. Restore files are limited to 12 MB and accounts to 5,000; lesson plans to 1,500 per teacher and 30,000 in all. Login throttling and rate limits are in memory and reset on restart.
+One JSON file in memory: comfortable for a school (a 3,000-student database with full schedules idles around 130 MB, hence the 512 MB container limit), not for huge sites. Restore files are limited to 17 MB (an encrypted backup is about a third bigger than its data) and accounts to 5,000; lesson plans to 1,500 per teacher and 30,000 in all. Login throttling and rate limits are in memory and reset on restart.
