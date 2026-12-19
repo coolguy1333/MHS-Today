@@ -277,3 +277,30 @@ test('last seen: any use of the site counts, not only signing in; kept across re
   const backup = (await boss.get('/api/admin/backup')).data;
   assert.equal(backup.users.find((x) => x.id === id).lastSeen, seen);
 });
+
+test('admins who are not owners never get email addresses or full Google names; owners do', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await admin(ctx);
+  const helper = await as(ctx, 2, { given_name: 'Hana', family_name: 'Helper' });
+  const kid = await as(ctx, 3, { given_name: 'Kim', family_name: 'Tran' });
+  await boss.put(`/api/admin/users/${(await helper.me()).id}`, { admin: true });
+  assert.equal((await helper.me()).admin, true);
+  // things that reach the admin pages with a student attached
+  const ev = (await kid.post('/api/events', { title: 'Car wash', date: cal.addDays(today(), 3) })).data.id;
+  await helper.post('/api/reports', { kind: 'event', ref: { id: ev }, reason: 'mean' });
+  await kid.post('/api/feedback', { type: 'idea', message: 'More lunch options please' });
+
+  const reads = ['/api/admin/users', '/api/admin/reports', '/api/admin/feedback', '/api/admin/photos'];
+  for (const p of reads) {
+    const res = await helper.get(p);
+    assert.equal(res.status, 200, p);
+    const text = JSON.stringify(res.data);
+    assert.equal(text.includes('@school.test'), false, `${p}: no email addresses`);
+    assert.equal(text.includes('Tran'), false, `${p}: no full Google names`);
+    assert.equal(text.includes('fullName'), false, p);
+  }
+  const owner = JSON.stringify((await boss.get('/api/admin/users')).data);
+  assert.ok(owner.includes('user3@school.test') && owner.includes('Kim Tran'), 'owners still see them');
+  assert.ok(JSON.stringify((await boss.get('/api/admin/reports')).data).includes('user3@school.test'));
+  assert.ok(JSON.stringify((await boss.get('/api/admin/feedback')).data).includes('user3@school.test'));
+});

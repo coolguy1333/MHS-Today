@@ -900,11 +900,13 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     today: today(),
     secureCookies: config.secure
   }));
-  route('GET', '/api/admin/users', { auth: 'admin' }, () => Object.values(state.users)
+  // Email addresses and full Google names only for the owners (ADMIN_EMAILS); other admins see the
+  // display name, like everyone else.
+  route('GET', '/api/admin/users', { auth: 'admin' }, ({ user: viewer }) => Object.values(state.users)
     .map((u) => ({
-      id: u.id, name: u.name, email: u.email, created: u.created, lastLogin: u.lastLogin, lastSeen: Math.max(u.lastSeen || 0, u.lastLogin || 0), admin: isAdmin(u),
+      id: u.id, name: u.name, ...(isOwner(viewer) ? { email: u.email, fullName: `${u.givenName} ${u.familyName}`.trim() } : {}), created: u.created, lastLogin: u.lastLogin, lastSeen: Math.max(u.lastSeen || 0, u.lastLogin || 0), admin: isAdmin(u),
       teacherPending: u.role === 'teacher' && u.teacherApproved === false,
-      verified: u.verified === true, friends: u.friends.length, fullName: `${u.givenName} ${u.familyName}`.trim(),
+      verified: u.verified === true, friends: u.friends.length,
       grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, searchable: u.searchable, role: u.role || 'student',
       owner: isOwner(u), pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, photo: photoUrl(u),
       pendingPhoto: isPlainObject(u.photo) && u.photo.pending ? `/photos/${u.photo.pending}.jpg` : null,
