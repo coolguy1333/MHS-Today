@@ -3,6 +3,7 @@
 (async function () {
   renderNav('admin');
   const me = await requireLogin();
+  for (const a of document.querySelectorAll('main a[href="links.html"]')) a.href = siteHref('links.html'); // (the admin panel may be on its own address)
   const errBox = $('admin-error');
   if (!me.admin) {
     errBox.hidden = false;
@@ -155,7 +156,7 @@
     const rows = [
       ...teachers.map((u) => h('div', { class: 'list-row' },
         h('div', null, h('span', { class: 'badge vis' }, 'New teacher'), ' ', h('strong', null, u.fullName || u.name),
-          h('div', { class: 'small muted' }, `${u.email} · approve only if this is really a Mukwonago teacher`)),
+          h('div', { class: 'small muted' }, `${u.email ? `${u.email} · ` : ''}approve only if this is really a Mukwonago teacher`)),
         h('div', { class: 'row nowrap' },
           h('button', { class: 'btn small', type: 'button', onclick: act(async () => { await api('PUT', `/api/admin/users/${u.id}`, { teacherApproved: true }); await reloadUsers(); }, `${u.name} approved as a teacher`) }, 'Approve'),
           h('button', { class: 'linklike', type: 'button', onclick: (e) => { if (confirm(`Make ${u.name} a student account instead?`)) act(async () => { await api('PUT', `/api/admin/users/${u.id}`, { role: 'student' }); await reloadUsers(); }, `${u.name} is now a student account`)(e); } }, 'Make student')))),
@@ -214,7 +215,7 @@
         h('div', null, h('span', { class: 'badge vis' }, KIND_NAMES[r.kind] || r.kind), ' ', r.hidden ? h('span', { class: 'badge urgent' }, 'hidden') : null,
           ' ', h('strong', null, plural(r.reports.length, 'report'))),
         h('p', { class: 'pre report-summary' }, r.summary),
-        h('div', { class: 'small muted' }, r.author ? `By ${r.author.name} (${r.author.email})` : 'By a former student', r.link ? [' · ', h('a', { href: r.link }, 'Open')] : null),
+        h('div', { class: 'small muted' }, r.author ? `By ${r.author.name}${r.author.email ? ` (${r.author.email})` : ''}` : 'By a former student', r.link ? [' · ', h('a', { href: r.link }, 'Open')] : null),
         h('ul', { class: 'small report-reasons' }, reasons.map((x) => h('li', null, x))),
         r.resolved ? h('div', { class: 'small muted' }, `${r.resolved.action === 'kept' ? 'Kept' : 'Removed'} ${fmtWhen(r.resolved.at)}`) : null),
       open ? h('div', { class: 'row nowrap' },
@@ -239,7 +240,7 @@
       const act = (path, message) => (e) => busy(e.currentTarget, async () => { await api('POST', `/api/admin/photos/${p.user.id}/${path}`, {}); toast(message); await loadPhotos(); await reloadStatus(); });
       return h('div', { class: 'photo-item' },
         h('img', { src: p.pending, alt: `New photo from ${p.user.name}`, width: '128', height: '128' }),
-        h('div', null, h('strong', null, p.user.name), h('div', { class: 'small muted' }, p.user.email)),
+        h('div', null, h('strong', null, p.user.name), p.user.email ? h('div', { class: 'small muted' }, p.user.email) : null),
         h('div', { class: 'row' },
           h('button', { class: 'btn small', type: 'button', 'aria-label': `Approve ${p.user.name}'s photo`, onclick: act('approve', 'Approved') }, 'Approve'),
           h('button', { class: 'btn small secondary', type: 'button', 'aria-label': `Reject ${p.user.name}'s photo`, onclick: act('reject', 'Rejected') }, 'Reject')));
@@ -735,15 +736,15 @@
     const q = $('people-q').value.trim().toLowerCase();
     const f = $('people-filter').value;
     const DAYS_30 = 30 * 86400000;
-    const shown = users.filter((u) => (!q || `${u.name} ${u.fullName} ${u.email}`.toLowerCase().includes(q))
+    const shown = users.filter((u) => (!q || `${u.name} ${u.fullName || ''} ${u.email || ''}`.toLowerCase().includes(q))
       && (f === 'archived' ? !!u.archived : !u.archived || f === '')
       && (!f || f === 'archived' || (f === 'admin' && u.admin) || (f === 'verified' && u.verified) || (f === 'locked' && u.profileLocked)
         || (f === 'inactive' && Date.now() - u.lastSeen > DAYS_30) || (f === 'seniors' && u.grade === 12)
         || (f === 'teachers' && u.role === 'teacher') || (f === 'students' && u.role !== 'teacher')));
     $('people-count').textContent = `${shown.length} of ${users.length} ${users.length === 1 ? 'person' : 'people'}`;
-    fill($('users'), shown.length ? shown.map((u) => h('button', { class: 'person-card', type: 'button', dataset: { id: u.id }, 'aria-label': `${u.name}, ${u.email}`, onclick: () => personDialog(u) },
+    fill($('users'), shown.length ? shown.map((u) => h('button', { class: 'person-card', type: 'button', dataset: { id: u.id }, 'aria-label': u.email ? `${u.name}, ${u.email}` : u.name, onclick: () => personDialog(u) },
       avatarEl(u, 40),
-      h('span', { class: 'pc-main' }, h('strong', null, u.name), h('span', { class: 'small muted pc-email' }, u.email),
+      h('span', { class: 'pc-main' }, h('strong', null, u.name), u.email ? h('span', { class: 'small muted pc-email' }, u.email) : null,
         h('span', { class: 'pc-badges' }, badge(u.role === 'teacher', u.teacherPending ? 'teacher (waiting)' : 'teacher', 'vis'), badge(u.owner, 'owner'), badge(u.admin && !u.owner, 'admin'), badge(u.verified, 'verified', 'vis'), badge(u.profileLocked, 'locked', 'vis'),
           badge(!!u.archived, 'archived', 'urgent'), badge(!!u.pendingPhoto, 'photo to approve', 'vis'))),
       h('span', { class: 'small muted pc-seen', title: 'Last used the site' }, fmtAgo(u.lastSeen)))) : h('p', { class: 'muted' }, 'No one matches.'));
@@ -765,11 +766,11 @@
     openDialog(u.name,
       h('div', { class: 'person' }, avatarEl(u, 56), h('div', null,
         h('div', null, h('strong', null, u.name), ' ', badge(u.role === 'teacher', u.teacherPending ? 'teacher (waiting)' : 'teacher', 'vis'), ' ', badge(u.owner, 'owner'), ' ', badge(u.admin && !u.owner, 'admin'), ' ', badge(u.verified, 'verified', 'vis'), ' ', badge(u.profileLocked, 'locked', 'vis')),
-        h('div', { class: 'small' }, u.email),
+        u.email ? h('div', { class: 'small' }, u.email) : null,
         h('div', { class: 'small muted' }, details.join(' · ')))),
       u.bio ? h('p', { class: 'small' }, u.bio) : null,
       u.interests && u.interests.length ? h('p', { class: 'small muted' }, `Interests: ${u.interests.join(', ')}`) : null,
-      u.archived ? h('p', { class: 'notice small' }, `Archived at graduation; deleted ${fmtShortDay(new Date(u.archived.deleteAfter).toISOString().slice(0, 10))} unless you restore it. `,
+      u.archived ? h('p', { class: 'notice small' }, `Archived ${{ inactive: 'after a year without signing in', left: 'after leaving the school' }[u.archived.reason] || 'at graduation'}; deleted ${fmtShortDay(new Date(u.archived.deleteAfter).toISOString().slice(0, 10))} unless you restore it. `,
         h('button', { class: 'btn small', type: 'button', onclick: change({ archived: false }, `${u.name} restored`) }, 'Restore account')) : null,
       // (the server refuses any change to an owner from an admin who isn't one)
       u.owner && !me.owner ? h('p', { class: 'small muted' }, 'This person is a site owner. Only another owner can change their account.') : h('div', { class: 'action-list' },
@@ -796,6 +797,10 @@
         }, 'Reset profile'),
         h('button', { class: 'btn small secondary', type: 'button', onclick: change({ profileLocked: !u.profileLocked }, u.profileLocked ? 'Profile unlocked' : 'Profile locked') },
           u.profileLocked ? 'Unlock profile' : 'Lock profile'),
+        me.owner && !u.admin && !u.archived ? h('button', {
+          class: 'btn small secondary', type: 'button', 'aria-label': `Mark ${u.name} as having left the school`,
+          onclick: (e) => { if (confirm(`Mark ${u.name} as having left the school? Their account is archived now (signed out, hidden from everyone) and deleted in 90 days unless you restore it.`)) change({ left: true }, `${u.name} archived (left the school)`)(e); }
+        }, 'Left the school') : null,
         u.owner || u.id === me.id ? null : h('button', {
           class: 'btn small secondary', type: 'button', 'aria-label': `${u.admin ? 'Remove admin from' : 'Make admin:'} ${u.name}`,
           onclick: (e) => {
@@ -806,7 +811,7 @@
         u.id === me.id || (u.owner && !me.owner) ? null : h('button', {
           class: 'btn small danger', type: 'button', 'aria-label': `Remove ${u.name}`,
           onclick: (e) => {
-            if (!confirm(`Remove ${u.name} (${u.email})? This deletes their account, classes and events.`)) return;
+            if (!confirm(`Remove ${u.name}${u.email ? ` (${u.email})` : ''}? This deletes their account, classes and events.`)) return;
             busy(e.currentTarget, async () => { await api('DELETE', `/api/admin/users/${u.id}`); dlg.close(); await reloadUsers(); toast('Removed'); });
           }
         }, 'Remove account')));
@@ -1009,7 +1014,7 @@
       return h('div', { class: 'card feedback-item' + (x.status === 'new' ? ' unread' : '') },
         h('div', { class: 'row between' }, h('strong', null, FB_TYPES[x.type]), h('span', { class: `badge status-${x.status}` }, x.status)),
         h('p', { class: 'pre' }, x.message),
-        h('div', { class: 'small muted' }, x.from ? `${x.from.name} (${x.from.email})` : 'Former student', ` · ${fmtWhen(x.created)}`, x.page ? ` · from ${x.page}` : ''),
+        h('div', { class: 'small muted' }, x.from ? `${x.from.name}${x.from.email ? ` (${x.from.email})` : ''}` : 'Former student', ` · ${fmtWhen(x.created)}`, x.page ? ` · from ${x.page}` : ''),
         x.replies.map((r) => h('div', { class: 'reply' }, h('div', { class: 'small' }, h('strong', null, r.by), ` · ${fmtWhen(r.at)}`), h('p', { class: 'pre' }, r.text))),
         x.from ? h('form', {
           class: 'stack reply-form',
@@ -1085,7 +1090,21 @@
 
   // ======================================================================= Backup (owners)
   if (me.owner) $('backup-tab').hidden = false;
-  $('backup-links').addEventListener('change', (e) => { $('backup-link').href = e.target.checked ? '/api/admin/backup?calendarLinks=1' : '/api/admin/backup'; });
+  $('backup-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy($('backup-btn'), async () => {
+      const passphrase = $('backup-pass').value;
+      if (passphrase.length < 10) throw new Error('Pick a passphrase of at least 10 characters.');
+      if (passphrase !== $('backup-pass2').value) throw new Error('The two passphrases are different.');
+      const locked = await api('POST', '/api/admin/backup', { passphrase, calendarLinks: $('backup-links').checked });
+      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(locked)], { type: 'application/json' })), download: `mhs-today-backup-${new Date().toISOString().slice(0, 10)}.locked.json` });
+      document.body.append(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      $('backup-form').reset();
+      toast('Locked backup downloaded. Keep the passphrase somewhere safe.');
+    });
+  });
   const fileInput = $('restore-file');
   const confirmInput = $('restore-confirm');
   const syncRestore = () => { $('restore-btn').disabled = !(fileInput.files.length && confirmInput.value.trim().toUpperCase() === 'RESTORE'); };
@@ -1098,6 +1117,10 @@
       if (file.size > 12 * 1024 * 1024) throw new Error('That file is too big (12 MB is the limit).');
       let data;
       try { data = JSON.parse(await file.text()); } catch (err) { throw new Error('That file is not a valid backup.'); }
+      if (data && data.encrypted === true) {
+        if (!$('restore-pass').value) throw new Error('This backup is locked: type its passphrase.');
+        data.passphrase = $('restore-pass').value;
+      }
       const r = await api('POST', '/api/admin/restore', data);
       toast(`Restored ${r.users} people and ${r.events} events${r.droppedEvents ? ` (${r.droppedEvents} invalid events skipped)` : ''}`);
       setTimeout(() => location.reload(), 1500);

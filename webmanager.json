@@ -51,11 +51,23 @@
       "name": "EVENT_POSTING",
       "description": "Who can add events to the shared events board: verified (admins and people an admin verifies on the Admin page), everyone, or admins.",
       "default": "verified",
-      "choices": ["verified", "everyone", "admins"]
+      "choices": [
+        "verified",
+        "everyone",
+        "admins"
+      ]
     },
     {
       "name": "AUDIT_KEEP_DELETED_DAYS",
       "description": "Optional. Audit log entries about an account that has been deleted are removed this many days after they happened. Default 365; 0 keeps everything."
+    },
+    {
+      "name": "AUDIT_KEY_FILE",
+      "description": "Optional. A file outside the data folder (not /data) with the audit log's encryption key, 64 hex characters, made there on first start if the folder is writable. When set, the audit log is encrypted. Keep an offline copy of the key."
+    },
+    {
+      "name": "ADMIN_HOST",
+      "description": "Optional. The admin panel's own host name (like admin.example.org) pointing at this app. When set, the Admin page only works there, with a separate 12-hour admins-only sign-in; add https://ADMIN_HOST/auth/google/callback to the Google client."
     }
   ]
 }

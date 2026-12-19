@@ -202,7 +202,7 @@ test('restore: notification devices and choices stay with the account; undo hist
   const tid = (await t.me()).id;
   const [d1, d2] = schoolDays(cal.addDays(today(), 1), 2);
   await t.put('/api/plans', { block: 'red', date: d1, text: 'first' });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   ctx.app.state.users[tid].pushSubs = [{ endpoint: 'https://fcm.googleapis.com/fcm/send/abc', keys: { p256dh: 'x', auth: 'y' } }];
   ctx.app.state.users[tid].notify = { groups: false };
   await t.put('/api/plans', { block: 'red', date: d2, text: 'second' });

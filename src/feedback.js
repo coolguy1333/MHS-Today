@@ -9,7 +9,7 @@ const MAX_REPLIES = 20;
 const KEEP_DONE_DAYS = 365; // finished feedback is removed a year after it was last touched
 
 module.exports = function feedback(app) {
-  const { route, state, db, HttpError, bad, getUser, cleanText, randomId, limiter, isPlainObject, hasOwn, num, publicCard, notify } = app;
+  const { route, state, db, HttpError, bad, getUser, isOwner, cleanText, randomId, limiter, isPlainObject, hasOwn, num, publicCard, notify } = app;
   if (!Array.isArray(state.feedback)) state.feedback = [];
 
   const find = (id) => state.feedback.find((f) => f.id === id) || null;
@@ -39,11 +39,12 @@ module.exports = function feedback(app) {
   });
 
   // ---- admins
-  route('GET', '/api/admin/feedback', { auth: 'admin' }, () => state.feedback.slice().sort((a, b) => b.created - a.created).map((f) => {
+  // (email addresses only for the owners: ADMIN_EMAILS)
+  route('GET', '/api/admin/feedback', { auth: 'admin' }, ({ user: viewer }) => state.feedback.slice().sort((a, b) => b.created - a.created).map((f) => {
     const u = getUser(f.by);
     return {
       id: f.id, type: f.type, message: f.message, page: f.page, created: f.created, status: f.status, replies: f.replies.map(replyView),
-      from: u ? { ...publicCard(u), email: u.email } : null
+      from: u ? { ...publicCard(u), ...(isOwner(viewer) ? { email: u.email } : {}) } : null
     };
   }));
   route('PUT', '/api/admin/feedback/:id', { auth: 'admin' }, ({ params, body }) => {

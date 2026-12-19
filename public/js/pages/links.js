@@ -15,6 +15,7 @@
   try {
     const [tools, links, me] = await Promise.all([api('GET', '/api/tools'), api('GET', '/api/links'), getMe()]);
     $('admin-note').hidden = !(me.user && me.user.admin);
+    $('admin-note').querySelector('a').href = adminHref('#links');
     $('suggest-card').hidden = !me.user;
     const groups = new Map();
     for (const l of links) {
@@ -24,7 +25,7 @@
     const sections = [
       tools.length ? section('Tools', tools.map((t) => card(t.name, t.url, t.description)), 'tools')
         : h('section', { class: 'card', id: 'tools' }, h('h2', null, 'Tools'), h('p', { class: 'muted' }, me.user && me.user.admin
-          ? ['No tools yet. Add some on the ', h('a', { href: 'admin.html#links' }, 'Admin page'), '.']
+          ? ['No tools yet. Add some on the ', h('a', { href: adminHref('#links') }, 'Admin page'), '.']
           : 'No tools yet. Suggest one below!')),
       ...[...groups].map(([category, items]) => section(category, items.map((l) => card(l.title, l.url, l.description))))
     ].filter(Boolean);

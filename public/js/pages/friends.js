@@ -1,15 +1,13 @@
 // Friends: share a code, add by code (always confirmed first) or by name search, accept requests,
-// see where friends are, choose what each friend can see of your schedule, and people you may know.
+// see friends' profiles, and people you may know. Friends never see each other's schedules, classes
+// or lunches: a student's schedule is seen only by that student.
 (async function () {
   renderNav('friends');
   const user = await requireLogin();
   let myCode = user.friendCode;
   let data = { friends: [], incoming: [], outgoing: [] };
-  let myClasses = {};
-  let info = null;
   let lastKey = '';
 
-  const LEVELS = [['full', 'Classes + lunch'], ['lunch', 'Lunch only'], ['none', 'Nothing']];
   const pretty = (c) => `${c.slice(0, 5)}-${c.slice(5)}`;
   const inviteLink = () => `${location.origin}/friends.html?code=${myCode}`;
   const showCode = () => { $('my-code').textContent = pretty(myCode); };
@@ -24,7 +22,6 @@
   }
 
   function render() {
-    const live = liveState(info);
     const reqs = [
       ...data.incoming.map((r) => h('div', { class: 'list-row' },
         person(r, h('div', { class: 'small muted' }, 'wants to be friends')),
@@ -38,34 +35,19 @@
     $('requests-card').hidden = !reqs.length;
     fill($('requests'), reqs);
     fill($('friends'), data.friends.length
-      ? data.friends.map((f) => {
-        const t = friendNowText(f, live);
-        const lunch = live.day.schoolDay ? sharedLunchText(myClasses, f, live.day.dayLetter) : null;
-        const level = h('select', { 'aria-label': `What ${f.name} can see of your schedule` },
-          LEVELS.map(([v, label]) => h('option', { value: v, selected: f.myLevel === v }, label)));
-        level.addEventListener('change', () => busy(level, async () => {
-          try {
-            await api('PUT', `/api/friends/${f.id}`, { level: level.value });
-            f.myLevel = level.value;
-            toast(`${f.name} can now see: ${LEVELS.find(([v]) => v === level.value)[1].toLowerCase()}`);
-          } catch (err) { level.value = f.myLevel; throw err; }
-        }));
-        // a card: who they are; where they are now; your lunch; what they can see of yours
-        return h('div', { class: 'friend-card friend-row' },
+      ? data.friends.map((f) =>
+        // a card: who they are (their profile); never their schedule, classes or lunch
+        h('div', { class: 'friend-card friend-row' },
           h('div', { class: 'fc-head' }, avatarEl(f, 48), h('div', null,
             h('button', { class: 'linklike name-link', type: 'button', onclick: () => showProfileCard(f) }, h('strong', null, f.name)),
             h('div', { class: 'small muted' }, [f.pronouns, gradeText(f.grade)].filter(Boolean).join(' · ') || null))),
-          h('div', { class: 'small fc-now' + (t.muted ? ' muted' : '') }, t.text),
-          lunch ? h('div', { class: 'small' + (lunch.same ? '' : ' muted') }, `Today: ${lunch.text}`) : null,
           h('div', { class: 'fc-actions' },
-            h('label', { class: 'small muted' }, 'They see ', level),
             h('div', { class: 'row small' },
               reportButton('profile', { id: f.id }, `${f.name}'s profile`),
               h('button', {
                 class: 'linklike danger', type: 'button', 'aria-label': `Remove ${f.name}`,
                 onclick: (e) => { if (confirm(`Remove ${f.name} from your friends?`)) act(e, () => api('DELETE', `/api/friends/${f.id}`), `${f.name} removed`); }
-              }, 'Remove'))));
-      })
+              }, 'Remove')))))
       : h('p', { class: 'muted' }, "No friends yet. Search for someone's name, or share your code."));
   }
 
@@ -74,10 +56,7 @@
     const { suggestions } = await api('GET', '/api/friends/suggestions');
     $('suggest-card').hidden = !suggestions.length;
     fill($('suggestions'), suggestions.map((s) => {
-      const why = [
-        s.mutual ? `${s.mutual} mutual friend${s.mutual === 1 ? '' : 's'}` : null,
-        s.sharedClasses ? (s.sharedClasses === 1 ? 'In one of your classes' : `In ${s.sharedClasses} of your classes`) : null
-      ].filter(Boolean).join(' · ');
+      const why = s.mutual ? `${s.mutual} mutual friend${s.mutual === 1 ? '' : 's'}` : '';
       return h('div', { class: 'list-row' },
         person(s, h('div', { class: 'small muted' }, why)),
         h('div', { class: 'row' },
@@ -93,11 +72,9 @@
   }
 
   async function load(force) {
-    const [d, i, c] = await Promise.all([api('GET', '/api/friends'), loadCalendar(true), api('GET', '/api/classes')]);
-    const live = liveState(i);
-    const lunchNow = live.status === 'in-class' && MHSBell.isLunchPeriod(live.day.scheduleType, live.cur.period) ? Math.floor(live.now.minutes) : null;
-    const key = JSON.stringify([d, c, live.status, live.cur && live.cur.period && live.cur.period.start, live.day.dayLetter, lunchNow]);
-    data = d; info = i; myClasses = c;
+    const d = await api('GET', '/api/friends');
+    const key = JSON.stringify(d);
+    data = d;
     if (force || key !== lastKey) { lastKey = key; render(); } // skip identical refreshes so buttons keep keyboard focus
   }
   const act = (e, fn, message) => busy(e.currentTarget, async () => { await fn(); toast(message); await load(true); });
@@ -171,7 +148,6 @@
   $('search-form').addEventListener('submit', (e) => { e.preventDefault(); runSearch($('search-q').value, e.submitter); });
 
   try {
-    info = await loadCalendar();
     await load(true);
     loadSuggestions().catch(() => {});
   } catch (e) {

@@ -1,0 +1,11 @@
+# Checks for a new MHS Today release every 10 minutes.
+[Unit]
+Description=Check for a new MHS Today release
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=10min
+RandomizedDelaySec=30s
+
+[Install]
+WantedBy=timers.target

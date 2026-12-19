@@ -95,7 +95,7 @@ test('to-do list: on the calendar and in your export; tidied up; kept in backups
   assert.ok(b.id);
 
   // backups carry them; a restore brings them back, minus junk
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.todos.length, 3);
   await ann.del(`/api/todos/${a.id}`);
   backup.todos.push({ id: 'zz', by: 'nobody', title: 'junk' }, null, { ...backup.todos[0], id: 'aaaaaaaaaaaaaaaa', by: 'ffffffffffffffff' });

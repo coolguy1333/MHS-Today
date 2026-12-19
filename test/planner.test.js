@@ -141,7 +141,7 @@ test('plans: backup and restore keep the new fields and drop a bad link', async 
   const ctx = await startApp({ mock });
   const { t, boss, day } = await setup(ctx);
   await t.put('/api/plans', { block: 'red', date: day, text: 'T', objective: 'G', homework: 'H', assess: 'test', links: [{ url: 'https://example.com/a', label: 'A' }] });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.plans[0].objective, 'G');
   backup.plans[0].links.push({ url: 'javascript:alert(1)', label: 'x' });
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);

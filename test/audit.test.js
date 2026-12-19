@@ -68,23 +68,23 @@ test('audit: sign-ins, changes and refused admin attempts are recorded; owners r
   assert.equal((await helper.get('/api/admin/audit')).status, 403, 'admins who are not owners cannot read it');
   const log = (await boss.get('/api/admin/audit')).data;
   const actions = log.entries.map((e) => `${e.action} by ${e.actor ? e.actor.name : '-'}`);
-  assert.equal(actions[0], 'PUT /api/admin/notices by Ada T.', 'newest first');
+  assert.deepEqual(actions.slice(0, 2), ['refused (not an owner) by Hal T.', 'PUT /api/admin/notices by Ada T.'], 'newest first; an admin who tried to read it is recorded');
   assert.ok(actions.includes('refused (not an admin) by Kim T.'));
   assert.ok(actions.includes('PUT /api/me by Kim T.'));
   assert.ok(actions.includes('POST /api/events by Kim T.'));
   assert.ok(actions.includes('sign-in (new account) by Kim T.'));
   assert.ok(!actions.some((a) => a.includes('/api/push')), 'push settings are not recorded');
-  const notices = log.entries[0];
+  const notices = log.entries[1];
   assert.deepEqual(notices.detail, { blockedWords: ['meanword'] });
   assert.equal(notices.actor.email, 'admin@school.test');
   assert.equal(notices.ip, '127.0.0.1');
   assert.deepEqual((await boss.get('/api/admin/audit?q=robots')).data.entries.map((e) => e.action), ['PUT /api/me']);
 
   // a restore is recorded without the (huge) file
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   await boss.post('/api/admin/restore', backup);
-  const recent = (await boss.get('/api/admin/audit')).data.entries;
-  assert.deepEqual(recent.slice(0, 2).map((e) => [e.action, e.detail]), [['POST /api/admin/restore', null], ['backup downloaded', null]]);
+  const recent = (await boss.get('/api/admin/audit')).data.entries.filter((e) => !/^audit log/.test(e.action));
+  assert.deepEqual(recent.slice(0, 2).map((e) => [e.action, e.detail]), [['POST /api/admin/restore', null], ['backup downloaded', { encrypted: true }]]);
 
   // downloads: the whole log, oldest first, as a spreadsheet or JSON lines
   const csv = await boss.get('/api/admin/audit/download?format=csv');
@@ -99,7 +99,7 @@ test('audit: sign-ins, changes and refused admin attempts are recorded; owners r
   const lines = (typeof jsonl.data === 'string' ? jsonl.data : JSON.stringify(jsonl.data)).trim().split('\n');
   assert.ok(lines.length >= 10);
   assert.equal((await helper.get('/api/admin/audit/download')).status, 403);
-  assert.equal((await boss.get('/api/admin/audit')).data.entries[0].action, 'audit log downloaded');
+  assert.deepEqual((await boss.get('/api/admin/audit')).data.entries.slice(0, 2).map((e) => e.action), ['refused (not an owner)', 'audit log downloaded']);
 
   // it is never part of the in-app backup
   assert.ok(!JSON.stringify(backup).includes('sign-in'));
@@ -114,7 +114,7 @@ test('audit filters: kind of action, who did it, and dates', async () => {
   await boss.put('/api/admin/notices', { blockedWords: ['meanword'] });
   const list = async (qs) => (await boss.get(`/api/admin/audit?${qs}`)).data.entries.map((e) => `${e.action} by ${e.actor ? e.actor.name : '-'}`);
   assert.deepEqual(await list('kind=signin'), ['sign-in (new account) by Kim T.', 'sign-in (new account) by Ada T.']);
-  assert.deepEqual(await list('kind=admin'), ['PUT /api/admin/notices by Ada T.']);
+  assert.deepEqual(await list('kind=admin'), ['audit log searched by Ada T.', 'PUT /api/admin/notices by Ada T.'], 'looking at the log is an admin action too');
   assert.deepEqual(await list('kind=events'), ['POST /api/events by Kim T.']);
   assert.deepEqual(await list('who=kim&kind=profile'), ['PUT /api/me by Kim T.', 'POST /api/me/agree by Kim T.']);
   assert.ok((await list('who=kim')).every((a) => a.endsWith('by Kim T.')));
@@ -136,4 +136,64 @@ test('audit prune: the data folder vanishing mid-prune is handled, not an uncaug
   fs.rmSync(dir, { recursive: true, force: true });
   assert.equal(await run, 0);
   await new Promise((r) => setTimeout(r, 50)); // give a stray 'error' event time to surface
+});
+
+test('every look at the activity log is recorded: views, searches, filters and downloads, with what was asked', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  await boss.get('/api/admin/audit');
+  await boss.get('/api/admin/audit?q=robots&kind=profile&who=kim');
+  await boss.get('/api/admin/audit/download?format=csv');
+  const e = (await boss.get('/api/admin/audit?kind=admin')).data.entries.filter((x) => /^audit log/.test(x.action));
+  assert.deepEqual(e.map((x) => [x.action, x.detail]), [
+    ['audit log downloaded', { format: 'csv' }],
+    ['audit log searched', { q: 'robots', kind: 'profile', who: 'kim' }],
+    ['audit log viewed', null]
+  ]);
+  assert.ok(e.every((x) => x.actor.email === 'admin@school.test' && x.ip === '127.0.0.1'));
+});
+
+test('activity log at rest: encrypted with the key in AUDIT_KEY_FILE (outside DATA_DIR); a plain log is converted once', async () => {
+  const { loadAuditKey } = require('../src/audit');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'audit-key-'));
+  try {
+    const dataDir = path.join(root, 'data');
+    fs.mkdirSync(dataDir);
+    assert.throws(() => loadAuditKey(path.join(dataDir, 'audit.key'), dataDir), /outside DATA_DIR/);
+    const keyFile = path.join(root, 'keys', 'audit.key');
+    const logs = [];
+    // a log from before encryption
+    const plain = openAudit(dataDir);
+    plain.record('old entry', { actor: { id: 'a', name: 'Kim T.', email: 'kim@school.test' }, ip: '10.0.0.9' });
+    plain.close();
+    const key = loadAuditKey(keyFile, dataDir, (m) => logs.push(m));
+    assert.match(fs.readFileSync(keyFile, 'utf8'), /^[0-9a-f]{64}\n$/);
+    assert.equal(fs.statSync(keyFile).mode & 0o077, 0, 'the key is readable only by the app');
+    assert.ok(logs.some((m) => /Keep an offline copy/.test(m)));
+    assert.deepEqual(loadAuditKey(keyFile, dataDir), key, 'the same key next time');
+    const a = openAudit(dataDir, (m) => logs.push(m), { key });
+    assert.ok(logs.some((m) => /1 entries from before encryption were encrypted/.test(m)));
+    a.record('new entry', { actor: { id: 'b', name: 'Ben T.', email: 'ben@school.test' }, detail: { bio: 'robots' }, ip: '10.0.0.8' });
+    const raw = fs.readFileSync(a.file, 'utf8');
+    for (const leak of ['Kim', 'kim@school.test', 'ben@school.test', 'robots', '10.0.0.', 'old entry', 'new entry']) assert.equal(raw.includes(leak), false, leak);
+    assert.ok(raw.trim().split('\n').every((l) => l.startsWith('enc1:')));
+    // the owners' viewer, search and downloads still work
+    assert.deepEqual(a.page({}).entries.map((x) => x.action), ['new entry', 'old entry']);
+    assert.deepEqual(a.page({ q: 'robots' }).entries.map((x) => x.action), ['new entry']);
+    a.close();
+    // without the key nothing can be read
+    assert.deepEqual(openAudit(dataDir).page({}).entries, []);
+    const wrong = openAudit(dataDir, () => {}, { key: Buffer.alloc(32, 7) });
+    assert.deepEqual(wrong.page({}).entries, []);
+    wrong.close();
+    // through the app: AUDIT_KEY_FILE set, downloads come out readable for the owner
+    const ctx = await startApp({ mock, env: { AUDIT_KEY_FILE: keyFile } });
+    const boss = await owner(ctx);
+    await boss.put('/api/admin/notices', { blockedWords: ['meanword'] });
+    assert.equal(fs.readFileSync(path.join(ctx.dataDir, 'audit.log'), 'utf8').includes('meanword'), false);
+    assert.ok((await boss.get('/api/admin/audit?q=meanword')).data.entries.length === 1);
+    const dl = await boss.get('/api/admin/audit/download');
+    assert.ok(String(typeof dl.data === 'string' ? dl.data : JSON.stringify(dl.data)).includes('meanword'));
+    assert.ok(!ctx.logs.some((l) => /not encrypted/.test(l)));
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });

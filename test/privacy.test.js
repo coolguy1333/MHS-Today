@@ -232,7 +232,7 @@ test('restoring an older backup never brings back a calendar link that was repla
   const ben = await as(ctx, 2, { given_name: 'Ben' });
   const oldAnn = (await ann.post('/api/me/calendar')).data.url;
   const oldBen = (await ben.post('/api/me/calendar')).data.url;
-  const backup = (await boss.get('/api/admin/backup?calendarLinks=1')).data;
+  const backup = (await boss.backup({ calendarLinks: true })).data;
   const newAnn = (await ann.post('/api/me/calendar')).data.url; // Ann's link leaked: she made a new one
   await ben.del('/api/me/calendar'); // Ben turned his off
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);

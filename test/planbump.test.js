@@ -64,7 +64,7 @@ test('a plan has a title, can be locked to its day, and can be hidden from stude
   // the word filter reads titles too; a backup keeps all three
   await boss.put('/api/admin/notices', { blockedWords: ['meanword'] });
   assert.equal((await t.put('/api/plans', { block: 'red', date: day(1), text: 'ok', title: 'a meanword title' })).status, 400);
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
   const back = ctx.app.state.plans.find((x) => x.id === h.id);
   assert.deepEqual([back.title, back.locked, back.private], ['Winn-Dixie read aloud', true, true]);

@@ -158,7 +158,7 @@ test('tasks: never in backups; a restore on the same server keeps connections', 
   const ann = await as(ctx, 1);
   await ann.connectTasks(mock, user(1));
   mock.addTask('sub-1', { title: 'Still here' });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.ok(!JSON.stringify(backup).includes('googleTasks'));
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
   assert.ok((await ann.get('/api/tasks')).data.tasks.some((t) => t.title === 'Still here'));

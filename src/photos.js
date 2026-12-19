@@ -12,7 +12,7 @@ const MAX_BYTES = 150 * 1024;
 const ID = /^[0-9a-f]{32}$/;
 
 module.exports = function photos(app) {
-  const { route, state, db, log, config, HttpError, bad, isAdmin, getUser, publicCard, limiter, isPlainObject } = app;
+  const { route, state, db, log, config, HttpError, bad, isAdmin, isOwner, getUser, publicCard, limiter, isPlainObject } = app;
   const dir = path.join(config.dataDir, 'photos');
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const fileOf = (id) => path.join(dir, `${id}.jpg`);
@@ -50,10 +50,11 @@ module.exports = function photos(app) {
   });
 
   // ---- admins
-  route('GET', '/api/admin/photos', { auth: 'admin' }, () => Object.values(state.users)
+  // (email addresses only for the owners: ADMIN_EMAILS)
+  route('GET', '/api/admin/photos', { auth: 'admin' }, ({ user: viewer }) => Object.values(state.users)
     .filter((u) => isPlainObject(u.photo) && u.photo.pending)
     .sort((a, b) => (a.photo.at || 0) - (b.photo.at || 0))
-    .map((u) => ({ user: { ...publicCard(u), email: u.email }, pending: urlOf(u.photo.pending), current: urlOf(u.photo.approved), at: u.photo.at || null })));
+    .map((u) => ({ user: { ...publicCard(u), ...(isOwner(viewer) ? { email: u.email } : {}) }, pending: urlOf(u.photo.pending), current: urlOf(u.photo.approved), at: u.photo.at || null })));
   route('POST', '/api/admin/photos/:id/approve', { auth: 'admin' }, ({ user, params }) => {
     const u = getUser(params.id);
     if (!u || !isPlainObject(u.photo) || !u.photo.pending) throw new HttpError(404, 'No photo waiting');

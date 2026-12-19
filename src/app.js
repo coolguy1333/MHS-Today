@@ -11,7 +11,8 @@ const bell = require('../public/js/bellSchedule.js');
 const avatars = require('../public/js/avatars.js');
 const { openDb } = require('./db');
 const { openSecretBox } = require('./secretbox');
-const { openAudit } = require('./audit');
+const { openAudit, loadAuditKey } = require('./audit');
+const { encryptBackup, decryptBackup, isEncryptedBackup, BackupCryptError } = require('./backupcrypt');
 const { openVisits } = require('./visits');
 const { createGoogle, AuthError, newPkce } = require('./google');
 const { createMenu } = require('./menu');
@@ -32,10 +33,15 @@ const MB = 1024 * 1024;
 const MAX_FRIENDS = 150;
 const MAX_SESSIONS_PER_USER = 10;
 const SEEN_EVERY = 5 * 60e3; // how often "last seen" is updated
-// What a friend may see of your schedule: everything, only which lunch you have, or nothing.
-const SHARE_LEVELS = ['full', 'lunch', 'none'];
-const SUGGEST_KEYS = ['show', 'viaFriends', 'viaClasses'];
+// People you may know: whether you see suggestions, and whether you're suggested to friends of your
+// friends. (Friends no longer see each other's schedules or lunches, and nobody is suggested through
+// their classes: where a student is during the day is theirs alone.)
+const SUGGEST_KEYS = ['show', 'viaFriends'];
+// Fields from the removed schedule sharing, deleted from every account once (and never written again).
+const REMOVED_USER_FIELDS = ['shareLevels', 'shareDefault', 'shareSchedule'];
 const ROLES = ['student', 'teacher'];
+// Why an account was archived: graduation, a year without signing in, or an owner said they left the school.
+const ARCHIVE_REASONS = ['graduated', 'inactive', 'left'];
 // Teachers use Today (their own classes) and the groups they advise; the rest is for students.
 const STUDENT_ONLY = /^\/api\/(friends|study|classwork|tasks|todos|tools\/suggestions|me\/friend-code)(\/|$)/;
 const GRADES = [9, 10, 11, 12];
@@ -81,7 +87,9 @@ function pickEncoding(req) {
 
 function createApp(config, { log = (...a) => console.log(new Date().toISOString(), ...a), fetchFn } = {}) {
   const db = openDb(config.dataDir, log);
-  const auditLog = openAudit(config.dataDir, log); // kept forever; the school can see it if needed (src/audit.js)
+  // kept (see prune), encrypted with the key in AUDIT_KEY_FILE; the school can see it if needed (src/audit.js)
+  const auditLog = openAudit(config.dataDir, log, { key: loadAuditKey(config.auditKeyFile, config.dataDir, log) });
+  if (!auditLog.encrypted) log('Warning: the activity log is not encrypted. Set AUDIT_KEY_FILE to a file outside DATA_DIR (see DOCS.md).');
   const visits = openVisits(config.dataDir, { today: () => cal.schoolNow(config.tz).date, log }); // daily visitor counts
   const secrets = openSecretBox(config.dataDir); // encrypts Google Tasks tokens at rest
   const state = db.state;
@@ -91,11 +99,16 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // __Host- cookies can't be set or overwritten from sibling subdomains (other sites hosted on the same domain).
   const SID = config.secure ? '__Host-mhs_sid' : 'mhs_sid';
   const PENDING = config.secure ? '__Host-mhs_login' : 'mhs_login';
-  const google = config.google.clientId && config.google.clientSecret
-    ? createGoogle(config.google, {
-      redirectUri: `${config.publicUrl}/auth/google/callback`, allowedDomains: config.allowedDomains, fetchFn
-    })
-    : null;
+  // The admin panel's own address (ADMIN_HOST): its own session cookie (host-only, SameSite=Strict,
+  // ADMIN_SESSION_HOURS long), its own Google sign-in redirect, and nothing but the admin panel there.
+  const ADMIN_SID = config.secure ? '__Host-mhs_admin' : 'mhs_admin';
+  const ADMIN_SESSION_HOURS = 12;
+  const onAdminHost = (req) => !!config.adminHost && !!req && String(req.headers.host || '').toLowerCase() === config.adminHost;
+  const sidOf = (req) => (onAdminHost(req) ? ADMIN_SID : SID);
+  const makeGoogle = (base) => createGoogle(config.google, { redirectUri: `${base}/auth/google/callback`, allowedDomains: config.allowedDomains, fetchFn });
+  const google = config.google.clientId && config.google.clientSecret ? makeGoogle(config.publicUrl) : null;
+  const adminGoogle = google && config.adminHost ? makeGoogle(config.adminUrl) : null;
+  const googleFor = (req) => (onAdminHost(req) ? adminGoogle : google);
 
   const SECURITY_HEADERS = {
     'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
@@ -180,11 +193,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   // ---------- users, sessions ----------
   function currentUser(req) {
-    const token = parseCookies(req.headers.cookie)[SID];
+    const token = parseCookies(req.headers.cookie)[sidOf(req)];
     if (!token || token.length > 100) return null;
     const hash = sha256hex(token);
     const s = hasOwn(state.sessions, hash) ? state.sessions[hash] : null;
     if (!s || s.expires < Date.now()) return null;
+    if (!!s.admin !== onAdminHost(req)) return null; // an admin-host session works only there, and the other way round
     const user = getUser(s.userId);
     // when they last used the site (not just signed in: a session lasts weeks). Noted at most every
     // five minutes, and saved with the next write or by the five-minute timer below.
@@ -192,14 +206,17 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return user;
   }
   function createSession(req, res, user) {
-    const old = parseCookies(req.headers.cookie)[SID];
+    const admin = onAdminHost(req);
+    const name = admin ? ADMIN_SID : SID;
+    const old = parseCookies(req.headers.cookie)[name];
     if (old) delete state.sessions[sha256hex(old)]; // never reuse a session across sign-ins
     const token = crypto.randomBytes(32).toString('base64url');
-    state.sessions[sha256hex(token)] = { userId: user.id, expires: Date.now() + config.sessionDays * 864e5 };
+    const life = admin ? ADMIN_SESSION_HOURS * 3600 : config.sessionDays * 86400; // seconds
+    state.sessions[sha256hex(token)] = { userId: user.id, expires: Date.now() + life * 1000, ...(admin ? { admin: true } : {}) };
     const mine = Object.entries(state.sessions).filter(([, s]) => s.userId === user.id).sort((a, b) => a[1].expires - b[1].expires);
     while (mine.length > MAX_SESSIONS_PER_USER) delete state.sessions[mine.shift()[0]];
     db.save();
-    addCookie(res, serializeCookie(SID, token, { maxAge: config.sessionDays * 86400, secure: config.secure }));
+    addCookie(res, serializeCookie(name, token, { maxAge: life, secure: config.secure, ...(admin ? { sameSite: 'Strict' } : {}) }));
   }
   function uniqueFriendCode() {
     for (;;) {
@@ -227,7 +244,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   const resetFields = (u) => ({ name: nameFrom(u.givenName, u.familyName), grade: null, bio: '', pronouns: '', interests: [], avatar: avatars.clean(null) });
   // Everyone agrees to the Privacy & Terms page before using the site; a new version asks again.
   // Change TERMS_VERSION (and the date on public/terms.html) whenever that page changes.
-  const TERMS_VERSION = '2026-12-17';
+  const TERMS_VERSION = '2026-12-18';
   let feedbackFeature = null, photosFeature = null; // set up with the other features below
   // Semester 2: from its first day, everyone with classes is asked once (on Today) whether they are
   // still right, for SEMESTER_ASK_DAYS. The day is the one an admin set (state.school.semester2), or
@@ -267,8 +284,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (typeof u.givenName !== 'string') u.givenName = '';
     if (typeof u.familyName !== 'string') u.familyName = '';
     if (typeof u.searchable !== 'boolean') u.searchable = true;
-    if (!isPlainObject(u.shareLevels)) u.shareLevels = {};
-    if (!SHARE_LEVELS.includes(u.shareDefault)) u.shareDefault = 'full';
+    for (const k of REMOVED_USER_FIELDS) delete u[k];
     // 'student' or 'teacher', picked at sign-up (null until then); accounts from before roles are students
     if (!(ROLES.includes(u.role) || u.role === null)) u.role = 'student';
     // a teacher sign-up waits for an admin to approve it; teachers from before this are approved
@@ -276,7 +292,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (u.role !== 'teacher') delete u.teacherApproved;
     // People you may know: whether you see suggestions, and how others may be shown you
     // (before these settings, only people in name search were suggested)
-    if (!isPlainObject(u.suggest)) u.suggest = { show: true, viaFriends: u.searchable, viaClasses: u.searchable };
+    if (!isPlainObject(u.suggest)) u.suggest = { show: true, viaFriends: u.searchable };
+    for (const k of Object.keys(u.suggest)) if (!SUGGEST_KEYS.includes(k)) delete u.suggest[k]; // (viaClasses: removed)
     for (const k of SUGGEST_KEYS) if (typeof u.suggest[k] !== 'boolean') u.suggest[k] = true;
     if (!GRADES.includes(u.grade)) u.grade = null;
     if (typeof u.bio !== 'string') u.bio = '';
@@ -288,7 +305,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (!Array.isArray(u.hiddenSuggestions)) u.hiddenSuggestions = [];
     return u;
   }
-  for (const u of Object.values(state.users)) fillUserDefaults(u);
+  { // the removed schedule sharing: its stored settings go from every account, once
+    const had = Object.values(state.users).filter((u) => REMOVED_USER_FIELDS.some((k) => hasOwn(u, k)) || (isPlainObject(u.suggest) && hasOwn(u.suggest, 'viaClasses'))).length;
+    for (const u of Object.values(state.users)) fillUserDefaults(u);
+    if (had) { db.save(); log(`Friend schedule sharing removed: its settings were deleted from ${had} accounts`); }
+  }
   state.calendar = cal.cleanCalendar(state.calendar); // fills in anything newer than the saved file (customTypes)
   { // the final-exam days as the school runs them (src/examdays.js): replaces the first, hour-based ones, once
     const swapped = require('./examdays').upgradeExamDays(state.calendar);
@@ -298,17 +319,17 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   function upsertUser(claims) {
     const email = claims.email.toLowerCase();
     let user = Object.values(state.users).find((u) => u.sub === claims.sub);
-    if (user && user.archived) throw new AuthError('account archived after graduation', 'archived');
+    if (user && user.archived) throw new AuthError(`account archived (${user.archived.reason || 'graduated'})`, user.archived.reason === 'inactive' ? 'inactive' : user.archived.reason === 'left' ? 'left' : 'archived');
     const isNew = !user;
     const names = googleNames(claims);
     if (!user) {
       if (userCount() >= config.maxUsers) throw new AuthError('user limit reached', 'full');
       user = fillUserDefaults({
         id: randomId(), sub: claims.sub, email, name: nameFrom(names.givenName, names.familyName), created: Date.now(), lastLogin: 0,
-        classes: {}, friends: [], friendCode: uniqueFriendCode(), shareSchedule: true, verified: false, role: null,
-        // being suggested to classmates is something you turn on (Profile → Privacy); accounts from
-        // before this keep the setting they had
-        suggest: { show: true, viaFriends: true, viaClasses: false }
+        classes: {}, friends: [], friendCode: uniqueFriendCode(), verified: false, role: null,
+        // name search starts off: a new account turns it on (sign-up step or Profile → Privacy)
+        searchable: false,
+        suggest: { show: true, viaFriends: true }
       });
       state.users[user.id] = user;
     }
@@ -324,7 +345,6 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     for (const [h, s] of Object.entries(state.sessions)) if (s.userId === id) delete state.sessions[h];
     for (const u of Object.values(state.users)) {
       u.friends = u.friends.filter((f) => f !== id);
-      delete u.shareLevels[id];
       u.hiddenSuggestions = u.hiddenSuggestions.filter((f) => f !== id);
     }
     for (const f of features) f.forgetUser(id, gone);
@@ -332,8 +352,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   }
   const profile = (u) => ({
     id: u.id, name: u.name, admin: isAdmin(u), owner: isOwner(u), verified: u.verified === true, canPostEvents: canPostEvents(u),
-    friendCode: u.friendCode, shareSchedule: u.shareSchedule, searchable: u.searchable, role: u.role,
-    shareDefault: u.shareDefault, suggest: { ...u.suggest }, hiddenSuggestions: u.hiddenSuggestions.length,
+    friendCode: u.friendCode, searchable: u.searchable, role: u.role,
+    suggest: { ...u.suggest }, hiddenSuggestions: u.hiddenSuggestions.length,
     grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, pronouns: u.pronouns, interests: u.interests, avatar: u.avatar,
     mustAgree: !agreedNow(u), termsVersion: TERMS_VERSION, canShare: canShare(u), semesterPrompt: semesterPrompt(u), teacherPending: u.role === 'teacher' && u.teacherApproved === false,
     photo: photoUrl(u), pendingPhoto: isPlainObject(u.photo) && u.photo.pending ? `/photos/${u.photo.pending}.jpg` : null,
@@ -345,12 +365,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   const publicCard = (u) => ({ id: u.id, name: u.name, grade: u.grade, avatar: u.avatar, photo: photoUrl(u) });
   // Ids of people who are friends with `u` both ways.
   const confirmedFriends = (u) => u.friends.filter((id) => { const o = getUser(id); return o && !o.archived && o.friends.includes(u.id); });
-  // What friends see: the card plus the rest of the profile.
+  // What friends see: the card plus the rest of the profile. Never anyone's classes, rooms, lunch or
+  // where they are: a student's schedule is seen only by that student.
   const friendCard = (u) => ({ ...publicCard(u), bio: u.bio, pronouns: u.pronouns, interests: u.interests });
-  // What `owner` lets `viewer` (a friend) see. The Account page's master switch turns everything off.
-  const shareLevel = (owner, viewerId) => (!owner.shareSchedule ? 'none' : owner.shareLevels[viewerId] || owner.shareDefault);
-  // Lunch letter for each day letter, for friends who see only lunch.
-  const lunchesOf = (u) => Object.fromEntries(cal.LETTERS.map((l) => [l, bell.lunchFor(u.classes, l)]).filter(([, v]) => v));
 
   // ---------- validation ----------
   // Classes are keyed by color block: { yellow: { name, teacher, room }, green: { ..., lunch: 'A' } },
@@ -448,8 +465,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       app: 'mhs-hub', version: 2, exportedAt: new Date().toISOString(),
       users: Object.values(state.users).map((u) => ({
         id: u.id, sub: u.sub, email: u.email, name: u.name, created: u.created, lastLogin: u.lastLogin, lastSeen: u.lastSeen || u.lastLogin,
-        classes: u.classes, friends: u.friends, friendCode: u.friendCode, shareSchedule: u.shareSchedule, verified: u.verified === true,
-        givenName: u.givenName, familyName: u.familyName, searchable: u.searchable, shareLevels: u.shareLevels, shareDefault: u.shareDefault, suggest: u.suggest,
+        classes: u.classes, friends: u.friends, friendCode: u.friendCode, verified: u.verified === true,
+        givenName: u.givenName, familyName: u.familyName, searchable: u.searchable, suggest: u.suggest,
         grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, adminGranted: u.adminGranted,
         pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, hiddenSuggestions: u.hiddenSuggestions,
         calendarToken: u.calendarToken, agreed: u.agreed, photo: u.photo, archived: u.archived, role: u.role, teacherApproved: u.teacherApproved,
@@ -483,12 +500,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       friendIds[u.id] = Array.isArray(u.friends) ? u.friends : [];
       users[u.id] = fillUserDefaults({
         id: u.id, sub, email, name: cleanText(u.name, 40) || 'Student', created: num(u.created), lastLogin: num(u.lastLogin), lastSeen: Math.max(num(u.lastSeen), num(u.lastLogin)),
-        classes: cleanClasses(isPlainObject(u.classes) ? u.classes : {}), friends: [], friendCode: code, shareSchedule: u.shareSchedule !== false,
+        classes: cleanClasses(isPlainObject(u.classes) ? u.classes : {}), friends: [], friendCode: code,
         verified: u.verified === true, givenName: cleanText(u.givenName, 30), familyName: cleanText(u.familyName, 40),
         searchable: u.searchable !== false, grade: GRADES.includes(u.grade) ? u.grade : null, bio: cleanText(u.bio, 160),
         role: ROLES.includes(u.role) ? u.role : u.role === null ? null : 'student',
         ...(u.role === 'teacher' && u.teacherApproved === false ? { teacherApproved: false } : {}), // a backup from before approvals: approved
-        shareDefault: u.shareDefault, suggest: isPlainObject(u.suggest) ? Object.fromEntries(SUGGEST_KEYS.map((k) => [k, u.suggest[k] !== false])) : undefined,
+        suggest: isPlainObject(u.suggest) ? Object.fromEntries(SUGGEST_KEYS.map((k) => [k, u.suggest[k] !== false])) : undefined,
         profileLocked: u.profileLocked === true, adminGranted: u.adminGranted === true, avatar: avatars.clean(u.avatar),
         photo: isPlainObject(u.photo) ? u.photo : null // checked against the files by src/photos.js
       });
@@ -500,16 +517,13 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       } catch { /* keep the defaults */ }
       if (typeof u.calendarToken === 'string' && /^[0-9a-f]{48}$/.test(u.calendarToken)) users[u.id].calendarToken = u.calendarToken;
       if (isPlainObject(u.agreed) && typeof u.agreed.version === 'string' && u.agreed.version.length <= 20) users[u.id].agreed = { version: u.agreed.version, at: num(u.agreed.at) };
-      if (isPlainObject(u.archived)) users[u.id].archived = { at: num(u.archived.at), deleteAfter: num(u.archived.deleteAfter) };
+      if (isPlainObject(u.archived)) users[u.id].archived = { at: num(u.archived.at), deleteAfter: num(u.archived.deleteAfter), reason: ARCHIVE_REASONS.includes(u.archived.reason) ? u.archived.reason : 'graduated' };
       if (typeof u.classesSemester === 'string' && cal.parseDate(u.classesSemester) !== null) users[u.id].classesSemester = u.classesSemester;
       if (Array.isArray(u.schoolCalsOff)) users[u.id].schoolCalsOff = u.schoolCalsOff.filter((x) => typeof x === 'string' && /^[a-z0-9]{1,16}$/.test(x)).slice(0, 8);
       users[u.id].rawHidden = Array.isArray(u.hiddenSuggestions) ? u.hiddenSuggestions : [];
-      users[u.id].rawLevels = isPlainObject(u.shareLevels) ? u.shareLevels : {};
     }
     for (const u of Object.values(users)) {
       u.friends = [...new Set(friendIds[u.id].filter((f) => typeof f === 'string' && f !== u.id && hasOwn(users, f)))].slice(0, MAX_FRIENDS);
-      for (const f of u.friends) if (hasOwn(u.rawLevels, f) && SHARE_LEVELS.includes(u.rawLevels[f]) && u.rawLevels[f] !== u.shareDefault) u.shareLevels[f] = u.rawLevels[f];
-      delete u.rawLevels;
       u.hiddenSuggestions = [...new Set(u.rawHidden.filter((f) => typeof f === 'string' && f !== u.id && hasOwn(users, f)))].slice(0, MAX_HIDDEN_SUGGESTIONS);
       delete u.rawHidden;
       while (!u.friendCode) {
@@ -644,9 +658,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return { ok: true, version: APP_VERSION };
   });
 
-  route('GET', '/api/me', { auth: 'none' }, ({ user }) => ({
+  route('GET', '/api/me', { auth: 'none' }, ({ req, user }) => ({
     user: user ? profile(user) : null,
-    config: { signIn: !!google, testers: testerEmails().length > 0, allowedDomains: config.allowedDomains, eventPosting: config.eventPosting, tz: config.tz, assignments: tasks.enabled }
+    // adminUrl: the admin panel's own address (ADMIN_HOST), or '' when it's on this site
+    config: { siteUrl: config.publicUrl, adminUrl: config.adminUrl, adminHost: onAdminHost(req), signIn: !!google, testers: testerEmails().length > 0, allowedDomains: config.allowedDomains, eventPosting: config.eventPosting, tz: config.tz, assignments: tasks.enabled }
   }));
   route('PUT', '/api/me', { auth: 'user' }, ({ user, body }) => {
     const fields = cleanProfileFields(body);
@@ -661,19 +676,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       && bell.teacherKey(fields.name) !== bell.teacherKey(user.name)) {
       throw new HttpError(403, 'Students find your lesson plans by your last name, so an admin has to change it for you. You can still change the rest of your name.');
     }
-    for (const k of ['shareSchedule', 'searchable']) {
-      if (body[k] !== undefined && typeof body[k] !== 'boolean') throw bad('Invalid setting');
-    }
-    if (body.shareDefault !== undefined && !SHARE_LEVELS.includes(body.shareDefault)) throw bad('Invalid setting');
+    if (body.searchable !== undefined && typeof body.searchable !== 'boolean') throw bad('Invalid setting');
     if (body.suggest !== undefined && (!isPlainObject(body.suggest) || Object.entries(body.suggest).some(([k, v]) => !SUGGEST_KEYS.includes(k) || typeof v !== 'boolean'))) throw bad('Invalid setting');
     Object.assign(user, fields);
-    if (body.shareSchedule !== undefined) user.shareSchedule = body.shareSchedule;
     if (body.searchable !== undefined) user.searchable = body.searchable;
-    if (body.shareDefault !== undefined) {
-      user.shareDefault = body.shareDefault;
-      // a friend set to the new default just follows it from now on
-      for (const [id, level] of Object.entries(user.shareLevels)) if (level === user.shareDefault) delete user.shareLevels[id];
-    }
     if (body.suggest !== undefined) Object.assign(user.suggest, body.suggest);
     db.save();
     return profile(user);
@@ -691,15 +697,18 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   });
   route('POST', '/api/me/agree', { auth: 'user' }, ({ user, body }) => {
     if (body.version !== TERMS_VERSION) throw bad('Reload the page to see the latest Privacy & Terms');
+    if (body.searchable !== undefined && typeof body.searchable !== 'boolean') throw bad('Invalid setting');
     if (user.role === null) { // a new account says whether it's a student or a teacher
       if (!ROLES.includes(body.role)) throw bad('Pick student or teacher');
       user.role = body.role;
       if (user.role === 'teacher') {
-        user.searchable = false; user.suggest = { show: false, viaFriends: false, viaClasses: false };
+        user.searchable = false; user.suggest = { show: false, viaFriends: false };
         user.teacherApproved = false; // until an admin approves it (Admin → People): no lesson plans or advising yet
         log(`New teacher account waiting for approval: ${user.id}`);
       }
     }
+    // the sign-up step's "let people find me by name" switch (students only; off unless they turn it on)
+    if (body.searchable !== undefined && user.role === 'student' && !user.agreed) user.searchable = body.searchable;
     user.agreed = { version: TERMS_VERSION, at: Date.now() };
     db.save();
     return profile(user);
@@ -714,8 +723,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         created: user.created, lastLogin: user.lastLogin, lastSeen: user.lastSeen || user.lastLogin, agreed: user.agreed || null
       },
       classes: user.classes, friends, calendarLink: !!user.calendarToken,
-      // what each friend may see, by name; devices that get notifications (how many); Google connections (yes or no)
-      friendSharing: Object.entries(user.shareLevels || {}).map(([id, level]) => ({ friend: (getUser(id) || {}).name || null, level })).filter((x) => x.friend),
+      // devices that get notifications (how many); Google connections (yes or no)
       notificationDevices: Array.isArray(user.pushSubs) ? user.pushSubs.length : 0, notifications: user.notify || null,
       googleConnections: { tasks: !!(user.googleTasks && user.googleTasks.token), connectedApps: !!(user.integrations && user.integrations.google), keptCalendarId: (user.integrations && user.integrations.googleCalendar) || null }
     }, ...features.map((f) => (f.userData ? f.userData(user) : {})));
@@ -733,9 +741,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return { ok: true };
   });
   route('POST', '/api/logout', { auth: 'none' }, ({ req, res }) => {
-    const token = parseCookies(req.headers.cookie)[SID];
+    const token = parseCookies(req.headers.cookie)[sidOf(req)];
     if (token) { delete state.sessions[sha256hex(token)]; db.save(); }
-    clearCookie(res, SID);
+    clearCookie(res, sidOf(req));
     return { ok: true };
   });
 
@@ -779,16 +787,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     for (const id of user.friends) {
       const o = getUser(id);
       if (!o || o.archived) continue; // archived at graduation: hidden (they come back if restored)
-      if (o.friends.includes(user.id)) {
-        const level = shareLevel(o, user.id);
-        friends.push({
-          ...friendCard(o),
-          level, // what they share with you
-          myLevel: user.shareLevels[o.id] || user.shareDefault, // what you share with them (before your master switch)
-          classes: level === 'full' ? o.classes : null,
-          lunches: level === 'lunch' ? lunchesOf(o) : null
-        });
-      } else outgoing.push(publicCard(o));
+      if (o.friends.includes(user.id)) friends.push(friendCard(o));
+      else outgoing.push(publicCard(o));
     }
     for (const o of Object.values(state.users)) {
       if (!o.archived && o.friends.includes(user.id) && !user.friends.includes(o.id)) incoming.push(publicCard(o));
@@ -850,17 +850,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     }
     return { ok: true };
   });
-  // People you may know: friends of your friends, and people in your classes. Each person chooses
-  // (Profile → Privacy) whether they're suggested through mutual friends and through classes (new
-  // accounts start with classes off); classes count only when that person shares their schedule, and
-  // the reason never says which class. One shared class alone isn't enough (it would let anyone list
-  // a class by typing it in): it takes a mutual friend, or two or more classes in common.
-  const MIN_SHARED_CLASSES = 2;
+  // People you may know: friends of your friends only, for people who allow it (Profile → Privacy).
+  // Never through classes: a suggestion must not say anything about who is in which class.
   function suggestReason(user, o, myFriends = new Set(confirmedFriends(user))) {
-    if (o.id === user.id || o.archived || o.role === 'teacher') return null;
-    const mutual = o.suggest.viaFriends ? confirmedFriends(o).filter((id) => myFriends.has(id)).length : 0;
-    const shared = o.suggest.viaClasses && o.shareSchedule ? bell.BLOCK_KEYS.filter((k) => sameClass(user.classes[k], o.classes[k])).length : 0;
-    return mutual || shared >= MIN_SHARED_CLASSES ? { mutual, sharedClasses: shared } : null;
+    if (o.id === user.id || o.archived || o.role === 'teacher' || !o.suggest.viaFriends) return null;
+    const mutual = confirmedFriends(o).filter((id) => myFriends.has(id)).length;
+    return mutual ? { mutual } : null;
   }
   route('GET', '/api/friends/suggestions', { auth: 'user' }, ({ user }) => {
     if (!user.suggest.show) return { suggestions: [], off: true };
@@ -869,7 +864,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     for (const o of Object.values(state.users)) {
       if (user.friends.includes(o.id) || o.friends.includes(user.id) || user.hiddenSuggestions.includes(o.id)) continue;
       const why = suggestReason(user, o, myFriends);
-      if (why) out.push({ ...publicCard(o), ...why, score: why.mutual * 3 + why.sharedClasses * 2 });
+      if (why) out.push({ ...publicCard(o), ...why, score: why.mutual });
     }
     out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
     return { suggestions: out.slice(0, 8).map(({ score, ...s }) => s) };
@@ -889,21 +884,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return profile(user);
   });
 
-  // What one friend may see of your schedule.
-  route('PUT', '/api/friends/:id', { auth: 'user' }, ({ user, params, body }) => {
-    if (!user.friends.includes(params.id)) throw new HttpError(404, 'Not on your friend list');
-    if (!SHARE_LEVELS.includes(body.level)) throw bad('Invalid setting');
-    if (body.level === user.shareDefault) delete user.shareLevels[params.id];
-    else user.shareLevels[params.id] = body.level;
-    db.save();
-    return { ok: true, level: body.level };
-  });
   // Unfriend, decline a request, or cancel one you sent.
   route('DELETE', '/api/friends/:id', { auth: 'user' }, ({ user, params }) => {
     const other = getUser(params.id);
     user.friends = user.friends.filter((f) => f !== params.id);
-    if (hasOwn(user.shareLevels, params.id)) delete user.shareLevels[params.id];
-    if (other) { other.friends = other.friends.filter((f) => f !== user.id); delete other.shareLevels[user.id]; }
+    if (other) other.friends = other.friends.filter((f) => f !== user.id);
     db.save();
     return { ok: true };
   });
@@ -912,6 +897,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   route('GET', '/api/admin/status', { auth: 'admin' }, () => ({
     publicUrl: config.publicUrl,
     redirectUri: `${config.publicUrl}/auth/google/callback`,
+    adminUrl: config.adminUrl || null,
+    adminRedirectUri: config.adminUrl ? `${config.adminUrl}/auth/google/callback` : null,
     signIn: !!google,
     allowedDomains: config.allowedDomains,
     admins: config.adminEmails.size,
@@ -930,19 +917,21 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     today: today(),
     secureCookies: config.secure
   }));
-  route('GET', '/api/admin/users', { auth: 'admin' }, () => Object.values(state.users)
+  // Email addresses and full Google names only for the owners (ADMIN_EMAILS); other admins see the
+  // display name, like everyone else.
+  route('GET', '/api/admin/users', { auth: 'admin' }, ({ user: viewer }) => Object.values(state.users)
     .map((u) => ({
-      id: u.id, name: u.name, email: u.email, created: u.created, lastLogin: u.lastLogin, lastSeen: Math.max(u.lastSeen || 0, u.lastLogin || 0), admin: isAdmin(u),
+      id: u.id, name: u.name, ...(isOwner(viewer) ? { email: u.email, fullName: `${u.givenName} ${u.familyName}`.trim() } : {}), created: u.created, lastLogin: u.lastLogin, lastSeen: Math.max(u.lastSeen || 0, u.lastLogin || 0), admin: isAdmin(u),
       teacherPending: u.role === 'teacher' && u.teacherApproved === false,
-      verified: u.verified === true, friends: u.friends.length, fullName: `${u.givenName} ${u.familyName}`.trim(),
+      verified: u.verified === true, friends: u.friends.length,
       grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, searchable: u.searchable, role: u.role || 'student',
       owner: isOwner(u), pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, photo: photoUrl(u),
       pendingPhoto: isPlainObject(u.photo) && u.photo.pending ? `/photos/${u.photo.pending}.jpg` : null,
-      archived: u.archived ? { at: u.archived.at, deleteAfter: u.archived.deleteAfter } : null
+      archived: u.archived ? { at: u.archived.at, deleteAfter: u.archived.deleteAfter, reason: u.archived.reason || 'graduated' } : null
     }))
     .sort((a, b) => b.lastSeen - a.lastSeen));
   // Admins can verify people, edit or reset anyone's profile, and lock a profile against changes.
-  route('PUT', '/api/admin/users/:id', { auth: 'admin' }, ({ user, params, body }) => {
+  route('PUT', '/api/admin/users/:id', { auth: 'admin' }, ({ req, user, params, body }) => {
     const target = getUser(params.id);
     if (!target) throw new HttpError(404, 'No such user');
     // Owners (ADMIN_EMAILS) can only be changed by another owner, as with removing one.
@@ -956,10 +945,21 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       db.save();
       return { ok: true, teacherApproved: target.teacherApproved };
     }
-    if (body.archived !== undefined) { // only un-archiving: someone archived at graduation by mistake
+    if (body.archived !== undefined) { // only un-archiving: someone archived by mistake (or back at school)
       if (body.archived !== false) throw bad('Invalid setting');
       delete target.archived;
+      target.lastSeen = Date.now(); // a restored account starts a fresh year before it counts as inactive again
       log(`User ${target.id} un-archived by admin ${user.id}`);
+      db.save();
+      return { ok: true };
+    }
+    if (body.left !== undefined) { // an owner marks someone as having left the school: archived like a graduate
+      if (body.left !== true) throw bad('Invalid setting');
+      if (!isOwner(user)) { audit('refused (not an owner)', req, user, { target: 'mark as left the school' }); throw new HttpError(403, 'Only the site owners (ADMIN_EMAILS) can do that'); }
+      if (isAdmin(target)) throw bad('Admins and owners can\'t be marked as having left. Remove their admin access first.');
+      if (target.archived) throw bad('That account is already archived');
+      archive(target, Date.now(), 'left');
+      log(`User ${target.id} marked as having left the school by owner ${user.id}`);
       db.save();
       return { ok: true };
     }
@@ -969,11 +969,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       target.role = body.role;
       if (body.role === 'teacher') target.teacherApproved = true; else delete target.teacherApproved; // an admin made them one
       if (body.role === 'teacher') { // as if they'd signed up as one: no friends, not findable, class names only
-        Object.assign(target, { searchable: false, suggest: { show: false, viaFriends: false, viaClasses: false }, grade: null, shareLevels: {} });
-        for (const o of Object.values(state.users)) { o.friends = o.friends.filter((f) => f !== target.id); delete o.shareLevels[target.id]; }
+        Object.assign(target, { searchable: false, suggest: { show: false, viaFriends: false }, grade: null });
+        for (const o of Object.values(state.users)) o.friends = o.friends.filter((f) => f !== target.id);
         target.friends = [];
         for (const c of Object.values(target.classes)) { c.teacher = ''; c.room = ''; }
-      } else Object.assign(target, { searchable: true, suggest: { show: true, viaFriends: true, viaClasses: false } }); // like a new student: classes opt-in
+      } else Object.assign(target, { searchable: false, suggest: { show: true, viaFriends: true } }); // like a new student: name search off until they turn it on
       log(`User ${target.id} is now a ${body.role} (admin ${user.id})`);
       db.save();
       return { ok: true, role: target.role };
@@ -1054,18 +1054,26 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     audit('refused (not an owner)', req, user, { target: what });
     throw new HttpError(403, 'Only the site owners (ADMIN_EMAILS) can do that');
   }
-  route('GET', '/api/admin/backup', { auth: 'admin' }, ({ req, res, user, url }) => {
+  // The download is always locked with a passphrase the owner types (src/backupcrypt.js), so a copy
+  // sitting in a Downloads folder can't be read. It's a POST so the passphrase never goes in an address.
+  route('GET', '/api/admin/backup', { auth: 'admin' }, ({ req, user }) => {
     ownerOnly(req, user, 'GET /api/admin/backup');
-    const withLinks = url.searchParams.get('calendarLinks') === '1';
-    audit('backup downloaded', req, user, { detail: withLinks ? { calendarLinks: true } : null });
+    throw new HttpError(405, 'Backups are downloaded with a passphrase now: use the Backup tab on the Admin page');
+  });
+  route('POST', '/api/admin/backup', { auth: 'admin', audit: false }, ({ req, res, user, body }) => {
+    ownerOnly(req, user, 'POST /api/admin/backup');
+    const withLinks = body.calendarLinks === true;
     const data = exportData();
     if (!withLinks) for (const u of data.users) delete u.calendarToken;
-    const body = JSON.stringify(data);
+    let locked;
+    try { locked = encryptBackup(data, body.passphrase); } catch (e) { if (e instanceof BackupCryptError) throw bad(e.message); throw e; }
+    audit('backup downloaded', req, user, { detail: { encrypted: true, ...(withLinks ? { calendarLinks: true } : {}) } });
+    const body2 = JSON.stringify(locked);
     res.writeHead(200, {
-      'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store',
-      'Content-Disposition': `attachment; filename="mhs-today-backup-${new Date().toISOString().slice(0, 10)}.json"`
+      'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body2), 'Cache-Control': 'no-store',
+      'Content-Disposition': `attachment; filename="mhs-today-backup-${new Date().toISOString().slice(0, 10)}.locked.json"`
     });
-    res.end(body);
+    res.end(body2);
   });
   // The audit log (owners only): newest first, 100 at a time, with a search and filters (kind of
   // action, who did it, school-day dates); or the whole file.
@@ -1079,9 +1087,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     reports: (a) => /\/api\/(reports|feedback)/.test(a)
   };
   const schoolDate = (iso) => cal.schoolNow(config.tz, new Date(iso)).date;
-  route('GET', '/api/admin/audit', { auth: 'admin' }, ({ user, url }) => {
-    if (!isOwner(user)) throw new HttpError(403, 'Only owners can see the audit log');
+  route('GET', '/api/admin/audit', { auth: 'admin' }, ({ req, user, url }) => {
+    if (!isOwner(user)) { audit('refused (not an owner)', req, user, { target: 'GET /api/admin/audit' }); throw new HttpError(403, 'Only owners can see the audit log'); }
     const p = url.searchParams;
+    // every look at the log is itself recorded: who, when, and what they searched for or filtered by
+    const asked = Object.fromEntries(['q', 'kind', 'who', 'from', 'to', 'before'].filter((k) => p.get(k)).map((k) => [k, String(p.get(k)).slice(0, 100)]));
     const kind = hasOwn(AUDIT_KINDS, p.get('kind')) ? AUDIT_KINDS[p.get('kind')] : null;
     const who = (p.get('who') || '').trim().toLowerCase().slice(0, 100);
     const from = cal.parseDate(p.get('from')) !== null ? p.get('from') : null;
@@ -1089,18 +1099,27 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     const keep = (e) => (!kind || kind(String(e.action))) && (!to || schoolDate(e.at) <= to)
       && (!who || (e.actor && `${e.actor.name} ${e.actor.email}`.toLowerCase().includes(who)));
     const before = url.searchParams.has('before') ? Number(url.searchParams.get('before')) : null;
-    return auditLog.page({ before, limit: 100, q: (p.get('q') || '').slice(0, 100), keep, done: from ? (e) => schoolDate(e.at) < from : null });
+    const result = auditLog.page({ before, limit: 100, q: (p.get('q') || '').slice(0, 100), keep, done: from ? (e) => schoolDate(e.at) < from : null });
+    audit(Object.keys(asked).some((k) => k !== 'before') ? 'audit log searched' : 'audit log viewed', req, user, { detail: Object.keys(asked).length ? asked : null });
+    return result;
   });
   // People (not bots) who opened a page, per day: src/visits.js
   route('GET', '/api/admin/visits', { auth: 'admin' }, () => ({ days: visits.recent(30, cal.addDays) }));
   route('GET', '/api/admin/audit/download', { auth: 'admin' }, ({ req, res, user, url }) => {
-    if (!isOwner(user)) throw new HttpError(403, 'Only owners can download the audit log');
-    audit('audit log downloaded', req, user);
+    if (!isOwner(user)) { audit('refused (not an owner)', req, user, { target: 'GET /api/admin/audit/download' }); throw new HttpError(403, 'Only owners can download the audit log'); }
+    audit('audit log downloaded', req, user, { detail: { format: url.searchParams.get('format') === 'csv' ? 'csv' : 'jsonl' } });
     return auditLog.download(res, url.searchParams.get('format') === 'csv' ? 'csv' : 'jsonl');
   });
-  route('POST', '/api/admin/restore', { auth: 'admin', maxBody: 12 * MB, auditBody: false }, ({ req, user, body }) => {
+  // A locked backup comes with its passphrase ({ ...file, passphrase }); plain backups from before
+  // still restore as they are.
+  route('POST', '/api/admin/restore', { auth: 'admin', maxBody: 17 * MB, auditBody: false }, ({ req, user, body }) => {
     ownerOnly(req, user, 'POST /api/admin/restore');
-    const result = importData(body);
+    let data = body;
+    if (isEncryptedBackup(body)) {
+      try { data = decryptBackup(body, body.passphrase); } catch (e) { if (e instanceof BackupCryptError) throw bad(e.message); throw e; }
+      if (tooDeep(data)) throw bad('That is nested too deeply');
+    }
+    const result = importData(data);
     log(`Data restored from a backup file by admin ${user.id}: ${result.users} users, ${result.events} events`);
     return result;
   });
@@ -1201,10 +1220,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // ---------- Google sign-in ----------
   function authStart(req, res, url) {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed');
+    const google = googleFor(req);
     if (!google) return redirect(res, '/login.html?error=config');
     if (!limiter.hit(`auth:${clientIp(req)}`, 300, 60e3)) return redirect(res, '/login.html?error=busy');
     // ?connect=tasks: a signed-in person allowing access to their Google Tasks (same round trip).
-    const forTasks = url.searchParams.get('connect') === 'tasks';
+    const forTasks = url.searchParams.get('connect') === 'tasks' && !onAdminHost(req);
     const me = forTasks ? currentUser(req) : null;
     if (forTasks && !tasks.enabled) return redirect(res, '/classwork.html');
     if (forTasks && !me) return redirect(res, '/login.html?next=classwork.html');
@@ -1225,9 +1245,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   async function authCallback(req, res, url) {
     if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed');
+    const google = googleFor(req);
     if (!google) return redirect(res, '/login.html?error=config');
     const pending = unsign(parseCookies(req.headers.cookie)[PENDING]);
-    const forTasks = !!pending && pending.purpose === 'tasks';
+    const forTasks = !!pending && pending.purpose === 'tasks' && !onAdminHost(req);
     const fail = (code) => {
       clearCookie(res, PENDING);
       return redirect(res, forTasks ? `/classwork.html?tasks=${code}` : `/login.html?error=${code}`);
@@ -1248,11 +1269,18 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         audit('sign-in refused (domain)', req, null, { detail: { email: claims.email, domain: claims.hd || null } });
         return fail('domain');
       }
+      if (onAdminHost(req)) { // the admin panel's address: only existing admins, and no new accounts
+        const known = Object.values(state.users).find((u) => u.sub === claims.sub);
+        if (!known || known.archived || !isAdmin(known)) {
+          audit('admin sign-in refused (not an admin)', req, known || null, { detail: known ? null : { email: claims.email } });
+          return fail('notadmin');
+        }
+      }
       const { user, isNew } = upsertUser(claims);
       createSession(req, res, user);
       clearCookie(res, PENDING);
       log(`Signed in: user ${user.id}${isNew ? ' (new account)' : ''}`);
-      audit(isNew ? 'sign-in (new account)' : 'sign-in', req, user);
+      audit(isNew ? 'sign-in (new account)' : onAdminHost(req) ? 'sign-in (admin panel)' : 'sign-in', req, user);
       return redirect(res, pending.next);
     } catch (e) {
       if (!(e instanceof AuthError)) log('Sign-in error:', e && e.stack || e);
@@ -1351,6 +1379,21 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     throw new HttpError(404, 'Not found');
   }
 
+  // With ADMIN_HOST set, the admin panel lives only there and the admin host serves nothing else: these
+  // are the admin page, the pages and scripts it loads, its sign-in, and the API calls it makes.
+  const ADMIN_HOST_PATHS = [
+    /^\/$/, /^\/(admin|login|terms|404)(\.html)?$/, /^\/css\/[a-z0-9-]+\.css$/, /^\/(app-)?icon-\d+\.png$/, /^\/robots\.txt$/,
+    /^\/js\/(app|theme|avatars|bellSchedule|calendar|icimport|scheduleEdit)\.js$/, /^\/js\/pages\/(admin|login|terms)\.js$/,
+    /^\/auth\/google(\/callback)?$/, /^\/photos\//,
+    /^\/api\/admin\//, /^\/api\/(health|me|me\/agree|logout|calendar|links|tools|groups)$/, /^\/api\/groups\/[^/]+$/
+  ];
+  // ...and on the main site, nothing of the admin panel: its page, its script and its API answer 404.
+  const ADMIN_ONLY_PATHS = [/^\/admin(\.html)?$/, /^\/js\/pages\/admin\.js$/, /^\/api\/admin(\/|$)/];
+  function hostAllows(req, pathname) {
+    if (!config.adminHost) return true;
+    return onAdminHost(req) ? ADMIN_HOST_PATHS.some((re) => re.test(pathname)) : !ADMIN_ONLY_PATHS.some((re) => re.test(pathname));
+  }
+
   async function handle(req, res) {
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) res.setHeader(k, v);
     res.mhsEncoding = pickEncoding(req);
@@ -1358,6 +1401,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     let url;
     try { url = new URL(req.url, 'http://localhost'); } catch { return sendJson(res, 400, { error: 'Bad request' }); }
     try {
+      if (!hostAllows(req, url.pathname)) {
+        if (url.pathname.startsWith('/api/')) throw new HttpError(404, 'Not found');
+        return await serveStatic(req, res, new URL('/__nothing_here__', 'http://localhost')); // the 404 page
+      }
+      if (onAdminHost(req) && url.pathname === '/') return redirect(res, '/admin.html');
       if (url.pathname === '/auth/google') return authStart(req, res, url);
       if (url.pathname === '/auth/google/callback') return await authCallback(req, res, url);
       if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
@@ -1379,8 +1427,16 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   // ---------- lifecycle ----------
   // Graduation: on the day an admin set, seniors' accounts (grade 12, not admins) are archived (they
   // can't sign in and disappear from search and friends lists) and everyone else moves up a grade.
+  // The same happens to an account nobody has signed in to or used for INACTIVE_DAYS, and to someone
+  // an owner marks as having left the school. Admins and owners are never archived this way.
   // Archived accounts are deleted ARCHIVE_DAYS later, unless an admin restores one.
   const ARCHIVE_DAYS = 90;
+  const INACTIVE_DAYS = 365;
+  function archive(u, now, reason) {
+    u.archived = { at: now, deleteAfter: now + ARCHIVE_DAYS * 86400e3, reason };
+    for (const [h, s] of Object.entries(state.sessions)) if (s.userId === u.id) delete state.sessions[h];
+    auditLog.record(`archived (${reason === 'left' ? 'left the school' : reason})`, { target: { id: u.id, name: u.name } });
+  }
   function graduate(now) {
     if (!isPlainObject(state.school)) state.school = { graduation: null, graduated: null };
     const day = state.school.graduation;
@@ -1393,8 +1449,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       for (const u of Object.values(state.users)) {
         if (u.archived) continue;
         if (u.grade === 12 && !isAdmin(u)) {
-          u.archived = { at: now, deleteAfter: now + ARCHIVE_DAYS * 86400e3 };
-          for (const [h, s] of Object.entries(state.sessions)) if (s.userId === u.id) delete state.sessions[h];
+          archive(u, now, 'graduated');
           archived++;
         } else if (GRADES.includes(u.grade) && u.grade < 12) { u.grade += 1; movedUp++; }
       }
@@ -1402,9 +1457,18 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       log(`Graduation (${day}): ${archived} senior accounts archived, ${movedUp} students moved up a grade`);
       auditLog.record('graduation', { detail: { date: day, archived, movedUp } });
     }
+    // no sign-in for a year (an account with no dates at all, from an old backup, isn't guessed at)
+    let inactive = 0;
+    for (const u of Object.values(state.users)) {
+      const last = Math.max(num(u.lastLogin), num(u.lastSeen), num(u.created));
+      if (u.archived || isAdmin(u) || !last || now - last < INACTIVE_DAYS * 86400e3) continue;
+      archive(u, now, 'inactive');
+      inactive++;
+    }
+    if (inactive) log(`${inactive} accounts archived after a year without signing in`);
     for (const u of Object.values(state.users)) {
       if (u.archived && u.archived.deleteAfter < now) {
-        auditLog.record('archived account deleted', { target: { id: u.id, name: u.name, email: u.email } });
+        auditLog.record('archived account deleted', { target: { id: u.id, name: u.name, email: u.email }, detail: { reason: u.archived.reason || 'graduated' } });
         deleteUser(u.id);
       }
     }
@@ -1432,7 +1496,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
 
   // Audit entries about deleted accounts go once they're older than AUDIT_KEEP_DELETED_DAYS (once a day).
   // "About" an account: something it did, or an admin's action on that person.
-  const USER_TARGETED = /^(PUT|DELETE) \/api\/admin\/users\/:id(\/photo)?$|^archived account deleted$/;
+  const USER_TARGETED = /^(PUT|DELETE) \/api\/admin\/users\/:id(\/photo)?$|^archived account deleted$|^archived \(/;
   let auditPrunedOn = null;
   let auditPruning = null; // the tidy-up in progress, so close() can wait for it
   function pruneAudit() {

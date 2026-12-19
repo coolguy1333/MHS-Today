@@ -1,4 +1,4 @@
-// Dashboard: today's day letter and schedule, a live "what's happening now" card, events, friends.
+// Dashboard: today's day letter and schedule, a live "what's happening now" card, events.
 (function () {
   renderNav('dashboard');
   const { dayInfo, nextSchoolDay } = MHSCalendar;
@@ -71,7 +71,7 @@
     }
     if (v.schoolDay && !v.dayLetter) {
       notes.push(h('p', { class: 'notice' }, "The day letter hasn't been set yet, so classes can't be matched to today. ",
-        S.me && S.me.admin ? h('a', { href: 'admin.html' }, 'Set it on the Admin page.') : 'An admin needs to set it.'));
+        S.me && S.me.admin ? h('a', { href: adminHref() }, 'Set it on the Admin page.') : 'An admin needs to set it.'));
     }
     const prev = nextSchoolDay(m.cal, m.viewDate, -1);
     const next = nextSchoolDay(m.cal, m.viewDate, 1);
@@ -88,7 +88,7 @@
     );
   }
 
-  // Hour 4 also says which lunch you have and which friends share it.
+  // Hour 4 also says which lunch you have.
   function lunchLine(m) {
     const lunch = lunchFor(S.classes, m.view.dayLetter);
     if (!lunch) return S.me ? h('div', { class: 'small muted' }, 'Lunch not set. ', h('a', { href: 'schedule.html' }, 'Pick A, B or C')) : null;
@@ -113,23 +113,19 @@
     if (!MHSBell.isClassPeriod(p)) return p.info ? h('span', { class: 'muted small' }, p.info) : null; // not a class (a custom day's assembly…)
     if (p.hour === 'advisory') {
       if (!cls) return h('span', { class: 'muted' }, 'Advisory', S.me ? [' · ', h('a', { class: 'small', href: 'schedule.html#advisory' }, 'Add your advisory')] : null);
-      const buddies = S.friends.filter((f) => f.classes && sameClass(f.classes.advisory, cls)).map((f) => f.name);
       return [
         h('div', null, h('strong', null, cls.name), cls.room ? ` · Rm ${cls.room}` : null),
         cls.teacher ? h('div', { class: 'small muted' }, cls.teacher) : null,
-        buddies.length ? h('div', { class: 'with' }, `With ${listNames(buddies)}`) : null,
         planLine('advisory', m) // the advisory teacher's plan for it
       ];
     }
     const block = blockInfo(MHSBell.periodBlock(p, m.view.dayLetter)); // the hour's color for the day letter, or the color the period names (exam days)
     if (MHSBell.outOfSchool(cls)) return [h('div', null, colorDot(block.color), h('strong', null, 'Out of school')), h('div', { class: 'small muted' }, `${block.label} · ${cls.name}`)];
     if (cls) {
-      const buddies = S.friends.filter((f) => f.classes && sameClass(f.classes[block.key], cls)).map((f) => f.name);
-      // the class; then block and teacher; then which friends are in it
+      // the class; then block and teacher
       return [
         h('div', null, colorDot(block.color), h('strong', null, cls.name), cls.room ? ` · Rm ${cls.room}` : null),
         h('div', { class: 'small muted' }, [block.label, cls.teacher].filter(Boolean).join(' · ')),
-        buddies.length ? h('div', { class: 'with' }, `With ${listNames(buddies)}`) : null,
         planLine(block.key, m),
         dueLines(block.key, m),
         MHSBell.isLunchPeriod(m.view.scheduleType, p) ? lunchLine(m) : null
@@ -183,7 +179,7 @@
       { done: Object.keys(S.classes).length > 0, title: 'Add your classes', text: 'Paste your schedule from Infinite Campus, or type it in.', href: 'schedule.html', go: 'Add classes' },
       S.tasks && S.tasks.available !== false
         ? { done: !!S.tasks.connected, title: 'Connect Google Tasks', text: 'See your assignments and what is due here.', href: 'classwork.html', go: 'Connect' } : null,
-      { done: S.friends.length > 0, title: 'Add a friend', text: 'See where your friends are and who shares your lunch.', href: 'friends.html', go: 'Find friends' }
+      { done: S.friends.length > 0, title: 'Add a friend', text: 'Add friends with their code or by name, and invite them to study sessions and groups.', href: 'friends.html', go: 'Find friends' }
     ].filter(Boolean) : [];
     const left = steps.filter((s) => !s.done).length;
     card.hidden = hidden || !left;
@@ -299,6 +295,7 @@
 
   function renderEvents(m) {
     const box = clear($('events-preview'));
+    if (!S.me) { add(box, h('p', { class: 'muted' }, h('a', { href: 'login.html' }, 'Sign in'), ' with your school account to see events.')); return; }
     const upcoming = S.events.filter((e) => eventEnd(e) >= m.now.date).slice(0, 5); // the server sends them in date order; multi-day ones stay until they end
     if (!upcoming.length) { add(box, h('p', { class: 'muted' }, 'Nothing coming up.')); return; }
     for (const e of upcoming) {
@@ -359,17 +356,6 @@
     }));
   }
 
-  function renderFriends() {
-    const box = clear($('friends-preview'));
-    if (!S.me) { add(box, h('p', { class: 'muted small' }, h('a', { href: 'login.html' }, 'Sign in'), ' to see where your friends are.')); return; }
-    if (!S.friends.length) { add(box, h('p', { class: 'muted small' }, 'No friends yet. ', h('a', { href: 'friends.html' }, 'Add some'), '.')); return; }
-    const live = liveState(S.info);
-    for (const f of S.friends) {
-      const t = friendNowText(f, live);
-      add(box, h('div', { class: 'list-row' }, h('strong', null, f.name), h('span', { class: 'small' + (t.muted ? ' muted' : '') }, t.text)));
-    }
-  }
-
   // Due soon: your own to-do list (overdue and the next week; check things off right here),
   // classmates' tests and assignments for your classes, and your Google Tasks when they're on.
   function renderTasks(m) {
@@ -413,7 +399,6 @@
     renderWeeks(m);
     updateLive(m);
     renderEvents(m);
-    renderFriends();
     renderTasks(m);
     renderLunchMenu(m);
     renderSchoolCal(m);
@@ -425,12 +410,13 @@
     const m = model();
     if (m.now.date !== S.lastDate) { S.lastDate = m.now.date; renderAll(); return; } // a new day started
     updateLive(m);
-    if (S.me && S.friends.length) renderFriends();
   }
 
   async function load() {
     try {
-      const [info, me, events, notices] = await Promise.all([loadCalendar(true), getMe(), api('GET', '/api/events'), api('GET', '/api/notices')]);
+      // events are for signed-in people only (asking signed out would send the page to the sign-in screen)
+      const meP = getMe();
+      const [info, me, events, notices] = await Promise.all([loadCalendar(true), meP, meP.then((m) => (m.user && !isTeacher(m.user) ? api('GET', '/api/events') : null)), api('GET', '/api/notices')]);
       let classes = {}, friends = [], tasks = null, classItems = [], plans = [], todos = [];
       const now = schoolClock(info).date;
       const planRange = `/api/plans?from=${MHSCalendar.addDays(now, -3)}&to=${MHSCalendar.addDays(now, 21)}`; // teachers' lesson plans
@@ -456,7 +442,7 @@
       $('load-error').hidden = true;
       if (key === S.key) return; // nothing changed: leave the page (and keyboard focus) alone
       S.key = key;
-      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) ? [] : events, tasks, classItems, plans, todos, notices, invites, calLinked, reach });
+      Object.assign(S, { me: me.user, classes, friends, events: isTeacher(me.user) || !events ? [] : events, tasks, classItems, plans, todos, notices, invites, calLinked, reach });
       // a teacher who was waiting on this device and now isn't: say so, once
       if (isTeacher(me.user)) {
         try {

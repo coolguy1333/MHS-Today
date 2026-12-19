@@ -16,8 +16,18 @@ function loadConfig(env = process.env) {
   const tz = env.SCHOOL_TZ || 'America/Chicago';
   try { new Intl.DateTimeFormat('en-US', { timeZone: tz }); } catch { throw new Error(`SCHOOL_TZ is not a valid time zone: ${tz}`); }
 
+  // The admin panel's own address (ADMIN_HOST, a host name like admin.example.com): when set, the admin
+  // page and every /api/admin route work only there, with their own sign-in and session (src/app.js).
+  const adminHost = String(env.ADMIN_HOST || '').trim().toLowerCase().replace(/\/+$/, '');
+  if (adminHost && !/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:\d{1,5})?$/.test(adminHost)) {
+    throw new Error(`ADMIN_HOST must be a host name like admin.example.com (no https:// or path): ${env.ADMIN_HOST}`);
+  }
+  if (adminHost && adminHost === url.host.toLowerCase()) throw new Error('ADMIN_HOST must be a different host from PUBLIC_URL');
+
   return {
     port,
+    adminHost,
+    adminUrl: adminHost ? `${url.protocol}//${adminHost}` : '',
     host: env.HOST || '0.0.0.0',
     dataDir: env.DATA_DIR || path.join(__dirname, '..', 'data'),
     publicUrl,
@@ -62,6 +72,9 @@ function loadConfig(env = process.env) {
     schoolCalendars: env.SCHOOL_CALENDARS !== 'off',
     // Audit log entries about an account that has been deleted are removed this many days after they
     // happened (AUDIT_KEEP_DELETED_DAYS; default 365, 0 = keep them forever).
+    // The activity log's encryption key: a file outside DATA_DIR, readable only by the app (src/audit.js).
+    // Made on first start if it doesn't exist. Unset: the log is kept unencrypted (a warning is logged).
+    auditKeyFile: String(env.AUDIT_KEY_FILE || '').trim(),
     auditKeepDeletedDays: /^\d{1,5}$/.test(String(env.AUDIT_KEEP_DELETED_DAYS || '').trim()) ? Number(String(env.AUDIT_KEEP_DELETED_DAYS).trim()) : 365,
     sessionDays: 60,
     maxUsers: 5000,

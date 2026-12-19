@@ -58,7 +58,7 @@ test('admins: an admin can promote and demote people; owners and yourself are pr
   assert.ok(ctx.logs.some((l) => new RegExp(`User ${kimId} changed \\(admin\\) by admin ${leeId}`).test(l)));
 
   // kept in backups
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.users.find((u) => u.id === leeId).adminGranted, true);
 });
 
@@ -87,7 +87,7 @@ test('links: start with the MHS defaults, anyone can read them, admins replace t
   assert.equal(r.data[0].id, keep.id, 'existing ids are kept');
   assert.deepEqual([r.data[1].title, r.data[1].category, r.data[1].description.length], ['Prom tickets', 'Other', 160]);
   assert.equal((await anon.get('/api/links')).data.length, 2);
-  assert.equal((await boss.get('/api/admin/backup')).data.links.length, 2);
+  assert.equal((await boss.backup()).data.links.length, 2);
 });
 
 // ---------------------------------------------------------------- profiles
@@ -128,80 +128,59 @@ test('profiles: avatar, pronouns and interests; friends see them, others only se
 
 // ---------------------------------------------------------------- people you may know
 
-test('suggestions: friends of friends, and classmates who opted in and share 2+ classes, ranked; respects opt-outs and hidden schedules', async () => {
+test('suggestions: friends of friends only, ranked; never through classes; respects opt-outs', async () => {
   const ctx = await startApp({ mock });
   const ann = await as(ctx, 1, { given_name: 'Ann' });
   const ben = await as(ctx, 2, { given_name: 'Ben' });
   const cy = await as(ctx, 3, { given_name: 'Cy' });
   const dee = await as(ctx, 4, { given_name: 'Dee' }); // friends with Ben and Cy
   const eve = await as(ctx, 5, { given_name: 'Eve' }); // friends with Ben
-  const fay = await as(ctx, 6, { given_name: 'Fay' }); // in two of Ann's classes, suggested through classes
-  const gus = await as(ctx, 7, { given_name: 'Gus' }); // in two of Ann's classes but hides his schedule
+  const fay = await as(ctx, 6, { given_name: 'Fay' }); // in two of Ann's classes: never suggested for that
   const hal = await as(ctx, 8, { given_name: 'Hal' }); // friends with Ben but not suggested to friends of friends
   await as(ctx, 9, { given_name: 'Ivy' });             // no connection at all
-  const jo = await as(ctx, 10, { given_name: 'Jo' });  // only one class with Ann: not enough on its own
-  const kai = await as(ctx, 11, { given_name: 'Kai' }); // two classes with Ann but never turned class suggestions on
   await befriend(ann, ben); await befriend(ann, cy);
   await befriend(dee, ben); await befriend(dee, cy); await befriend(eve, ben); await befriend(hal, ben);
   await hal.put('/api/me', { suggest: { viaFriends: false } });
   const math = { yellow: { name: 'Algebra II', teacher: 'Smith' }, red: { name: 'English' } };
   await ann.put('/api/classes', math);
-  assert.equal((await fay.me()).suggest.viaClasses, false, 'new accounts start with class suggestions off');
-  for (const c of [fay, gus, jo]) await c.put('/api/me', { suggest: { viaClasses: true } });
-  await fay.put('/api/classes', { yellow: { name: 'algebra ii', teacher: '' }, red: { name: 'English' } });
-  await gus.put('/api/classes', math);
-  await gus.put('/api/me', { shareSchedule: false });
-  await jo.put('/api/classes', { yellow: math.yellow });
-  await kai.put('/api/classes', math);
+  await fay.put('/api/classes', math);
+  assert.equal((await fay.put('/api/me', { suggest: { viaClasses: true } })).status, 400, 'class suggestions are gone');
 
   const list = async () => (await ann.get('/api/friends/suggestions')).data.suggestions;
   let s = await list();
-  assert.deepEqual(s.map((x) => x.name), ['Dee T.', 'Fay T.', 'Eve T.']);
-  assert.deepEqual(s.map((x) => [x.mutual, x.sharedClasses]), [[2, 0], [0, 2], [1, 0]]);
-  // one shared class does count once there's a mutual friend too
-  await befriend(jo, cy);
-  s = await list();
-  const joNow = s.find((x) => x.name === 'Jo T.');
-  assert.deepEqual([joNow.mutual, joNow.sharedClasses], [1, 1]);
-  assert.deepEqual(Object.keys(s[0]).sort(), ['avatar', 'grade', 'id', 'mutual', 'name', 'photo', 'sharedClasses']);
-  assert.ok(!JSON.stringify(s).includes('Algebra'), 'never says which class');
+  assert.deepEqual(s.map((x) => x.name), ['Dee T.', 'Eve T.']);
+  assert.deepEqual(s.map((x) => x.mutual), [2, 1]);
+  assert.deepEqual(Object.keys(s[0]).sort(), ['avatar', 'grade', 'id', 'mutual', 'name', 'photo']);
+  assert.ok(!JSON.stringify(s).includes('Algebra'), 'never says anything about classes');
 
   // a pending request removes them from suggestions; hiding works and is per person
-  assert.deepEqual(s.map((x) => x.name), ['Dee T.', 'Jo T.', 'Fay T.', 'Eve T.']);
-  await ann.post('/api/friends/request', { id: s[3].id });
-  assert.equal((await ann.post(`/api/friends/suggestions/${s[2].id}/hide`)).status, 200);
+  await ann.post('/api/friends/request', { id: s[1].id });
+  assert.equal((await ann.post(`/api/friends/suggestions/${s[0].id}/hide`)).status, 200);
   assert.equal((await ann.post('/api/friends/suggestions/0123456789abcdef/hide')).status, 404);
-  s = await list();
-  assert.deepEqual(s.map((x) => x.name), ['Dee T.', 'Jo T.']);
+  assert.deepEqual(await list(), []);
   assert.ok((await cy.get('/api/friends/suggestions')).data.suggestions.some((x) => x.name === 'Ben T.'), "Cy's list is separate");
 });
 
-test('suggestion settings: turn them off, choose how you are suggested, and un-hide people', async () => {
+test('suggestion settings: turn them off, choose whether you are suggested, and un-hide people', async () => {
   const ctx = await startApp({ mock });
   const ann = await as(ctx, 1, { given_name: 'Ann' });
   const ben = await as(ctx, 2, { given_name: 'Ben' });
-  const cy = await as(ctx, 3, { given_name: 'Cy' }); // friends with Ben, in Ann's class
+  const cy = await as(ctx, 3, { given_name: 'Cy' }); // friends with Ben
   await befriend(ann, ben); await befriend(cy, ben);
-  const math = { yellow: { name: 'Algebra II' }, red: { name: 'English' } };
-  await ann.put('/api/classes', math); await cy.put('/api/classes', math);
-  const list = async () => (await ann.get('/api/friends/suggestions')).data.suggestions.map((x) => [x.name, x.mutual, x.sharedClasses]);
+  const list = async () => (await ann.get('/api/friends/suggestions')).data.suggestions.map((x) => [x.name, x.mutual]);
 
-  assert.deepEqual((await ann.me()).suggest, { show: true, viaFriends: true, viaClasses: false }, 'class suggestions are opt-in');
-  assert.deepEqual(await list(), [['Cy T.', 1, 0]], 'through the friend; Cy has not turned classes on');
-  await cy.put('/api/me', { suggest: { viaClasses: true } });
-  assert.deepEqual(await list(), [['Cy T.', 1, 2]]);
-  for (const bad of [{ suggest: true }, { suggest: { show: 'no' } }, { suggest: { other: true } }]) assert.equal((await ann.put('/api/me', bad)).status, 400);
+  assert.deepEqual((await ann.me()).suggest, { show: true, viaFriends: true });
+  assert.deepEqual(await list(), [['Cy T.', 1]]);
+  for (const bad of [{ suggest: true }, { suggest: { show: 'no' } }, { suggest: { other: true } }, { suggest: { viaClasses: true } }]) assert.equal((await ann.put('/api/me', bad)).status, 400);
   await cy.put('/api/me', { suggest: { viaFriends: false } });
-  assert.deepEqual(await list(), [['Cy T.', 0, 2]], 'only through the classes now');
-  await cy.put('/api/me', { suggest: { viaClasses: false } });
   assert.deepEqual(await list(), []);
   const cyId = (await cy.me()).id;
   assert.equal((await ann.post('/api/friends/request', { id: cyId })).status, 200, 'still findable by name search');
+  await ann.del(`/api/friends/${cyId}`);
 
   // not searchable but suggested: the Add friend button still works
-  await ann.del(`/api/friends/${cyId}`);
-  await cy.put('/api/me', { searchable: false, suggest: { viaClasses: true } });
-  assert.deepEqual(await list(), [['Cy T.', 0, 2]]);
+  await cy.put('/api/me', { searchable: false, suggest: { viaFriends: true } });
+  assert.deepEqual(await list(), [['Cy T.', 1]]);
   assert.equal((await ann.post('/api/friends/request', { id: cyId })).status, 200);
   await ann.del(`/api/friends/${cyId}`);
 

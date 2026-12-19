@@ -81,7 +81,7 @@ test('plan templates: kept through backup and restore', async () => {
   const ctx = await startApp({ mock });
   const { t, boss } = await setup(ctx);
   await t.post('/api/plans/templates', { name: 'Keep me', kind: 'day', parts: { text: 'x', links: [{ url: 'https://example.com/a' }] } });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.planTemplates.length, 1);
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
   assert.equal((await t.get('/api/plans/templates')).data[0].name, 'Keep me');

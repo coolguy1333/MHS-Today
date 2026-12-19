@@ -170,3 +170,57 @@ test('semester end dates: saved with the same checks, in order, and used before 
   assert.equal(s.semesters.semester2, cal.addDays(fri, 3));
   assert.equal(s.semesters.semester1End, cal.addDays(fri, -1), 'worked out: the school day before semester 2');
 });
+
+test('inactive accounts: a year without signing in archives them like graduates, deleted 90 days later; admins never', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const helper = await as(ctx, 2, { given_name: 'Hana' });
+  await boss.put(`/api/admin/users/${(await helper.me()).id}`, { admin: true });
+  const gone = await as(ctx, 3, { given_name: 'Gone' });
+  const here = await as(ctx, 4, { given_name: 'Here' });
+  const goneId = (await gone.me()).id, hereId = (await here.me()).id, helperId = (await helper.me()).id;
+  const year = 366 * 86400e3;
+  for (const id of [goneId, helperId]) Object.assign(ctx.app.state.users[id], { lastLogin: Date.now() - year, lastSeen: Date.now() - year, created: Date.now() - 2 * year });
+  ctx.app.state.users[hereId].lastLogin = Date.now() - 364 * 86400e3; // signed in within the year
+  ctx.app.runMaintenance();
+  const u = ctx.app.state.users;
+  assert.equal(u[goneId].archived.reason, 'inactive');
+  assert.ok(Math.abs(u[goneId].archived.deleteAfter - Date.now() - 90 * 86400e3) < 60e3);
+  assert.equal(u[helperId].archived, undefined, 'admins are never archived this way');
+  assert.equal(u[hereId].archived, undefined);
+  assert.equal(await gone.me(), null, 'signed out');
+  assert.equal((await gone.signIn(mock, user(3, { given_name: 'Gone' }))).headers.get('location'), '/login.html?error=inactive');
+  const row = (await boss.get('/api/admin/users')).data.find((x) => x.id === goneId);
+  assert.equal(row.archived.reason, 'inactive');
+  // an admin can restore it; it then gets a fresh year
+  await boss.put(`/api/admin/users/${goneId}`, { archived: false });
+  ctx.app.runMaintenance();
+  assert.equal(u[goneId].archived, undefined);
+  // 90 days after archiving, it's deleted for good
+  u[goneId].lastSeen = u[goneId].lastLogin = Date.now() - year;
+  ctx.app.runMaintenance();
+  u[goneId].archived.deleteAfter = Date.now() - 1;
+  ctx.app.runMaintenance();
+  assert.equal(u[goneId], undefined);
+});
+
+test('left the school: only owners can mark it; archived like a graduate and deleted 90 days later', async () => {
+  const ctx = await startApp({ mock });
+  const boss = await owner(ctx);
+  const helper = await as(ctx, 2, { given_name: 'Hana' });
+  const helperId = (await helper.me()).id;
+  await boss.put(`/api/admin/users/${helperId}`, { admin: true });
+  const kid = await as(ctx, 3, { given_name: 'Kim' });
+  const kidId = (await kid.me()).id;
+  assert.equal((await helper.put(`/api/admin/users/${kidId}`, { left: true })).status, 403, 'admins who are not owners cannot');
+  assert.equal((await boss.put(`/api/admin/users/${kidId}`, { left: 'yes' })).status, 400);
+  assert.equal((await boss.put(`/api/admin/users/${helperId}`, { left: true })).status, 400, 'not an admin or owner');
+  assert.equal((await boss.put(`/api/admin/users/${kidId}`, { left: true })).status, 200);
+  assert.equal(ctx.app.state.users[kidId].archived.reason, 'left');
+  assert.equal(await kid.me(), null);
+  assert.equal((await kid.signIn(mock, user(3, { given_name: 'Kim' }))).headers.get('location'), '/login.html?error=left');
+  assert.equal((await boss.put(`/api/admin/users/${kidId}`, { left: true })).status, 400, 'already archived');
+  ctx.app.state.users[kidId].archived.deleteAfter = Date.now() - 1;
+  ctx.app.runMaintenance();
+  assert.equal(ctx.app.state.users[kidId], undefined);
+});

@@ -16,7 +16,7 @@ const REASONS = ['mean', 'inappropriate', 'spam', 'private', 'other'];
 const KEEP_RESOLVED_DAYS = 365;
 
 module.exports = function reports(app) {
-  const { route, state, db, log, HttpError, bad, getUser, isAdmin, cleanText, randomId, limiter, publicCard, isPlainObject } = app;
+  const { route, state, db, log, HttpError, bad, getUser, isAdmin, isOwner, cleanText, randomId, limiter, publicCard, isPlainObject } = app;
   if (!Array.isArray(state.reports)) state.reports = [];
   const kinds = {};
   const keyOf = (kind, id) => `${kind}:${id}`;
@@ -58,18 +58,19 @@ module.exports = function reports(app) {
   function hasKind(k) { return typeof k === 'string' && Object.prototype.hasOwnProperty.call(kinds, k); }
 
   // ---- admins: the review queue
-  const view = (r) => {
+  // (the author's email address only for the owners: ADMIN_EMAILS)
+  const view = (r, viewer) => {
     const a = r.author ? getUser(r.author) : null;
     return {
       id: r.id, kind: r.kind, summary: r.summary, link: r.link, hidden: r.hidden, created: r.created, resolved: r.resolved,
-      author: a ? { ...publicCard(a), email: a.email } : null,
+      author: a ? { ...publicCard(a), ...(isOwner(viewer) ? { email: a.email } : {}) } : null,
       reports: r.reports.map((x) => { const u = getUser(x.by); return { reason: x.reason, note: x.note, at: x.at, by: u ? u.name : 'Former student' }; })
     };
   };
-  route('GET', '/api/admin/reports', { auth: 'admin' }, () => {
+  route('GET', '/api/admin/reports', { auth: 'admin' }, ({ user }) => {
     const open = state.reports.filter((r) => !r.resolved).sort((a, b) => b.reports.length - a.reports.length || a.created - b.created);
     const done = state.reports.filter((r) => r.resolved).sort((a, b) => b.resolved.at - a.resolved.at).slice(0, 30);
-    return { open: open.map(view), done: done.map(view) };
+    return { open: open.map((r) => view(r, user)), done: done.map((r) => view(r, user)) };
   });
   function resolve(id, user, action) {
     const r = state.reports.find((x) => x.id === id && !x.resolved);

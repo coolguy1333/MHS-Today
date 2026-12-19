@@ -49,7 +49,7 @@
     const [groups, friends] = await Promise.all([api('GET', '/api/groups'), api('GET', '/api/friends')]);
     led = groups.filter((g) => g.myRole === 'leader' || g.myRole === 'advisor');
     const options = [
-      me.canPostEvents || led.some((g) => g.approved) ? ['public', 'Everyone'] : null,
+      me.canPostEvents || led.some((g) => g.approved) ? ['public', 'Everyone at school'] : null,
       led.length ? ['group', 'Members of a group I lead'] : null,
       ['private', 'Only friends I invite']
     ].filter(Boolean);

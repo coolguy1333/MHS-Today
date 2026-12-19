@@ -66,7 +66,7 @@ const step = (m) => console.log('•', m);
   step('anonymous dashboard: ' + (await text(anon.page, '#day-head')).replace(/\n+/g, ' | '));
   assert.match(await text(anon.page, '#day-head'), /Thursday, October 1/);
   assert.match(await text(anon.page, '#day-head'), /Day \?|day letter/i);
-  assert.match(await text(anon.page, '#friends-preview'), /Sign in/);
+  assert.equal(await anon.page.locator('#friends-preview').count(), 0, 'no friends card on Today');
   // signed out, Today is the only page: the nav has just Today and Sign in, the rest ask you to sign in
   await anon.page.waitForSelector('.nav-auth a[href="login.html"]');
   assert.deepEqual(await anon.page.locator('.nav-wide a').allInnerTexts(), ['Today']);
@@ -340,14 +340,15 @@ const step = (m) => console.log('•', m);
   await bp.selectOption('#blocks [data-block="green"][data-field="lunch"]', 'B');
   await bp.click('#save-btn'); await bp.waitForFunction(() => document.querySelector('#save-state').innerText === '');
   await bp.goto(base + '/index.html'); await bp.waitForSelector('#schedule-body tr.current');
-  assert.match(await text(bp, '#friends-preview'), /Ann L\.[\s\S]*Chemistry · Rm 305/);
+  assert.equal(await bp.locator('#friends-preview').count(), 0, 'no "friends right now" card');
   assert.match(await text(bp, '#schedule-body'), /Algebra/i);
-  assert.match(await text(bp, '#schedule-body tr[data-hour="2"]'), /With Ann L\./);
-  assert.doesNotMatch(await text(bp, '#schedule-body tr[data-hour="3"]'), /With/);
+  assert.doesNotMatch(await text(bp, 'main'), /Ann L\.|Chemistry|Rm 305/, 'nothing of a friend\'s schedule on Today');
   assert.match(await text(bp, '#schedule-body tr[data-hour="4"]'), /Art[\s\S]*B Lunch 11:31 AM – 11:56 AM/);
-  assert.doesNotMatch(await text(bp, '#schedule-body tr[data-hour="4"]'), /Lunch with/, 'no lunch-buddy list on Today');
+  assert.doesNotMatch(await text(bp, '#schedule-body'), /With |Lunch with/, 'no shared-class or lunch-buddy hints');
+  await bp.goto(base + '/friends.html'); await bp.waitForSelector('#friends :text("Ann L.")');
+  assert.doesNotMatch(await text(bp, '#friends'), /Chemistry|Rm 305|Lunch|Hour/, 'the friend list has no schedule');
   await bp.screenshot({ path: path.join(SHOTS, 'dashboard-ben-mobile.png'), fullPage: true });
-  step('friends: accepted; friend shown in current class; shared-class and shared-lunch hints on matching hours only');
+  step('friends: accepted; a friend\'s classes, room and lunch are shown nowhere');
 
   // ---------------------------------------------------------------- events + XSS
   // posting is for admins and verified people by default: Ann can't until the admin verifies her
@@ -407,14 +408,14 @@ const step = (m) => console.log('•', m);
   await sp.click('#profile-tabs a:has-text("Privacy")');
   await sp.waitForSelector('#sec-privacy:not([hidden])');
   assert.equal(await sp.locator('#sec-profile').isHidden(), true, 'one section at a time');
-  await sp.uncheck('#share');
-  await sp.waitForSelector('.toast:has-text("hidden from all friends")');
-  await bp.goto(base + '/friends.html');
-  await bp.waitForFunction(() => /Schedule hidden/.test(document.querySelector('#friends').innerText));
-  assert.match(await text(bp, '#friends'), /Annie/);
+  assert.equal(await sp.locator('#share, #share-default, #suggest-classes').count(), 0, 'no schedule-sharing controls');
+  assert.equal(await sp.locator('#searchable').isChecked(), false, 'name search starts off for a new student');
+  await sp.check('#searchable');
+  await sp.waitForSelector('.toast:has-text("People can find you by name")');
+  await bp.goto(base + '/friends.html'); await bp.waitForSelector('#friends :text("Annie")');
   await sp.click('#profile-tabs a:has-text("My classes")'); await sp.waitForURL(/schedule\.html/);
   assert.equal(await sp.locator('#profile-tabs a.active').innerText(), 'My classes');
-  step('profile: sections (My classes is part of it); rename shows in the nav; privacy switch hides the schedule from friends');
+  step('profile: sections (My classes is part of it); rename shows in the nav; no schedule sharing, name search starts off and can be turned on');
 
   // ---------------------------------------------------------------- calendar links: one calendar OR the parts, never both
   await sp.goto(base + '/account.html#alerts'); await sp.waitForSelector('#cal-body button');
@@ -485,16 +486,18 @@ const step = (m) => console.log('•', m);
   // ---------------------------------------------------------------- backup + restore through the UI
   await ap.goto(base + '/admin.html#backup'); await ap.waitForSelector('#users .person-card', { state: 'attached' });
   assert.equal(await ap.locator('#users .person-card').count(), 3);
-  const [download] = await Promise.all([ap.waitForEvent('download'), ap.click('#backup-link')]);
-  const backupPath = path.join(SHOTS, 'backup.json');
+  const PASS = 'a long backup passphrase';
+  await ap.fill('#backup-pass', PASS); await ap.fill('#backup-pass2', PASS);
+  const [download] = await Promise.all([ap.waitForEvent('download'), ap.click('#backup-btn')]);
+  const backupPath = path.join(SHOTS, 'backup.locked.json');
   await download.saveAs(backupPath);
-  const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+  const locked = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+  assert.equal(locked.encrypted, true, 'the download is locked with the passphrase');
+  assert.ok(!fs.readFileSync(backupPath, 'utf8').includes('@school.test'), 'nothing readable in the file');
+  const backup = require('../src/backupcrypt').decryptBackup(locked, PASS);
   assert.equal(backup.users.length, 3);
   assert.equal(await ap.locator('#backup-tab').isVisible(), true, 'owners see the Backup tab');
   assert.ok(backup.users.every((u) => !('calendarToken' in u)), 'private calendar links left out by default');
-  await ap.check('#backup-links');
-  assert.equal(await ap.getAttribute('#backup-link', 'href'), '/api/admin/backup?calendarLinks=1');
-  await ap.uncheck('#backup-links');
   // a student leaves; the admin then restores the backup and gets them back
   const carl = await newUser('carl', { sub: 's3', email: 'carl@school.test', given_name: 'Carl', family_name: 'Fox' });
   await signIn(carl);
@@ -506,6 +509,7 @@ const step = (m) => console.log('•', m);
   await ap.setInputFiles('#restore-file', backupPath);
   assert.equal(await ap.locator('#restore-btn').isDisabled(), true);
   await ap.fill('#restore-confirm', 'RESTORE');
+  await ap.fill('#restore-pass', PASS);
   await ap.click('#restore-btn');
   await ap.waitForSelector('.toast:has-text("Restored 3 people and 0 events")');
   await ap.waitForLoadState('load'); await ap.waitForSelector('#users .person-card', { state: 'attached' });   // the page reloads itself after a restore

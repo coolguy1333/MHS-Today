@@ -168,7 +168,7 @@ test('school calendars: an admin swaps them by calendar ID; never another addres
   }
   assert.deepEqual((await kim.get(`/api/school-calendars/day?date=${day}`)).data.events.map((e) => e.title), ['First', 'Band trip']);
   // the list is in the backup and comes back with a restore; reset goes back to the built-in four
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.schoolCalendars.length, 2);
   assert.equal((await boss.put('/api/admin/school-calendars', { reset: true })).data.calendars.length, 4);
   assert.equal(ctx.app.state.school.calendars, undefined);

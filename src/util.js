@@ -56,8 +56,8 @@ function parseCookies(header) {
   }
   return out;
 }
-function serializeCookie(name, value, { maxAge, secure } = {}) {
-  let s = `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=Lax`;
+function serializeCookie(name, value, { maxAge, secure, sameSite = 'Lax' } = {}) {
+  let s = `${name}=${encodeURIComponent(value)}; Path=/; HttpOnly; SameSite=${sameSite === 'Strict' ? 'Strict' : 'Lax'}`;
   if (maxAge !== undefined) s += `; Max-Age=${Math.floor(maxAge)}`;
   if (secure) s += '; Secure';
   return s;
