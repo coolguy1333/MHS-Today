@@ -1,5 +1,13 @@
 # Changelog
 
+## [3.0.2](https://github.com/mhstoday/MHS-Today/compare/v3.0.1...v3.0.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* make the admin address a site of its own ([739c870](https://github.com/mhstoday/MHS-Today/commit/739c870b8cfe471b2bb3d0f4195422f05bfd9a61))
+* make the admin address a site of its own ([920c6b6](https://github.com/mhstoday/MHS-Today/commit/920c6b6f39d41a60bbded073c34b148bcb5aa6ea))
+
 ## [3.0.1](https://github.com/mhstoday/MHS-Today/compare/v3.0.0...v3.0.1) (2026-12-19)
 
 
