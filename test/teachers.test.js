@@ -69,7 +69,7 @@ test('teachers: classes without rooms or teachers; none of the student parts; ne
   assert.deepEqual((await pal.get('/api/friends')).data.friends, [], 'a student made a teacher leaves friends lists');
   assert.deepEqual((await kid.get('/api/classes')).data.red, { name: 'Art', teacher: '', room: '' });
   await boss.put(`/api/admin/users/${kidId}`, { role: 'student' });
-  assert.equal((await kid.me()).searchable, true, 'back to a student: findable again');
+  assert.equal((await kid.me()).searchable, false, 'back to a student: name search off until they turn it on, like a new student');
   await boss.put(`/api/admin/users/${kidId}`, { role: 'teacher' });
   assert.equal((await boss.get('/api/admin/users')).data.find((u) => u.id === kidId).role, 'teacher');
 });
@@ -285,7 +285,7 @@ test('new teacher accounts wait for an admin: no lesson plans or advising until 
   assert.equal((await lee.me()).teacherPending, false);
   await boss.put(`/api/admin/users/${leeId}`, { role: 'student' });
   assert.equal(ctx.app.state.users[leeId].teacherApproved, undefined);
-  assert.equal((await lee.me()).suggest.viaClasses, false, 'back to student: class suggestions are opt-in again');
+  assert.deepEqual((await lee.me()).suggest, { show: true, viaFriends: true }, 'back to student: suggestions like a new student');
   // a teacher saved before approvals existed (no flag) counts as approved, on start and in a restore
   const waiting = await as(ctx, 8, { given_name: 'New' }, { role: 'teacher' });
   const backup = (await boss.get('/api/admin/backup')).data;

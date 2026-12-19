@@ -141,8 +141,8 @@ test('restore: a backup rebuilds an empty server exactly, and sign-in finds the 
   assert.equal(annAfter.verified, true, 'verification survived');
   assert.deepEqual((await ann.get('/api/classes')).data, { green: { name: 'Math', teacher: 'Smith', room: '1', lunch: 'B' } });
   const friendsAfter = (await ann.get('/api/friends')).data;
-  assert.deepEqual(friendsAfter.friends.map((f) => [f.id, f.name, f.classes]), friendsBefore.friends.map((f) => [f.id, f.name, f.classes]));
-  assert.equal(friendsAfter.friends[0].classes, null, 'privacy setting survived');
+  assert.deepEqual(friendsAfter.friends.map((f) => [f.id, f.name]), friendsBefore.friends.map((f) => [f.id, f.name]));
+  assert.equal('classes' in friendsAfter.friends[0], false, 'friends never see classes');
   const events = (await ann.get('/api/events')).data;
   assert.deepEqual(events.map((e) => [e.title, e.time, e.description, e.mine]), [['Game night', '19:00', 'Bring snacks', true]]);
   assert.equal((await ctx_calendar(two)).anchorLetter, 'D');
@@ -231,7 +231,7 @@ test('restore: everything in the file is sanitised like fresh input', async () =
   assert.equal(u1.created, 0); assert.equal(u1.lastLogin, 0);
   assert.deepEqual(u1.classes, {}, 'unknown keys are dropped');
   assert.deepEqual(u1.friends, [id(2)]);
-  assert.equal(u1.shareSchedule, true);
+  assert.equal('shareSchedule' in u1, false, 'the removed schedule sharing is never restored');
   assert.equal(u1.admin, undefined);
   assert.match(u1.friendCode, /^[A-HJKMNP-Z2-9]{10}$/); assert.notEqual(u1.friendCode, 'lowercase-bad');
   assert.equal(u2.name, 'Student'); assert.deepEqual(u2.friends, []); assert.deepEqual(u2.classes, {});

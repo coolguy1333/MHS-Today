@@ -32,9 +32,12 @@ const MB = 1024 * 1024;
 const MAX_FRIENDS = 150;
 const MAX_SESSIONS_PER_USER = 10;
 const SEEN_EVERY = 5 * 60e3; // how often "last seen" is updated
-// What a friend may see of your schedule: everything, only which lunch you have, or nothing.
-const SHARE_LEVELS = ['full', 'lunch', 'none'];
-const SUGGEST_KEYS = ['show', 'viaFriends', 'viaClasses'];
+// People you may know: whether you see suggestions, and whether you're suggested to friends of your
+// friends. (Friends no longer see each other's schedules or lunches, and nobody is suggested through
+// their classes: where a student is during the day is theirs alone.)
+const SUGGEST_KEYS = ['show', 'viaFriends'];
+// Fields from the removed schedule sharing, deleted from every account once (and never written again).
+const REMOVED_USER_FIELDS = ['shareLevels', 'shareDefault', 'shareSchedule'];
 const ROLES = ['student', 'teacher'];
 // Teachers use Today (their own classes) and the groups they advise; the rest is for students.
 const STUDENT_ONLY = /^\/api\/(friends|study|classwork|tasks|todos|tools\/suggestions|me\/friend-code)(\/|$)/;
@@ -267,8 +270,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (typeof u.givenName !== 'string') u.givenName = '';
     if (typeof u.familyName !== 'string') u.familyName = '';
     if (typeof u.searchable !== 'boolean') u.searchable = true;
-    if (!isPlainObject(u.shareLevels)) u.shareLevels = {};
-    if (!SHARE_LEVELS.includes(u.shareDefault)) u.shareDefault = 'full';
+    for (const k of REMOVED_USER_FIELDS) delete u[k];
     // 'student' or 'teacher', picked at sign-up (null until then); accounts from before roles are students
     if (!(ROLES.includes(u.role) || u.role === null)) u.role = 'student';
     // a teacher sign-up waits for an admin to approve it; teachers from before this are approved
@@ -276,7 +278,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (u.role !== 'teacher') delete u.teacherApproved;
     // People you may know: whether you see suggestions, and how others may be shown you
     // (before these settings, only people in name search were suggested)
-    if (!isPlainObject(u.suggest)) u.suggest = { show: true, viaFriends: u.searchable, viaClasses: u.searchable };
+    if (!isPlainObject(u.suggest)) u.suggest = { show: true, viaFriends: u.searchable };
+    for (const k of Object.keys(u.suggest)) if (!SUGGEST_KEYS.includes(k)) delete u.suggest[k]; // (viaClasses: removed)
     for (const k of SUGGEST_KEYS) if (typeof u.suggest[k] !== 'boolean') u.suggest[k] = true;
     if (!GRADES.includes(u.grade)) u.grade = null;
     if (typeof u.bio !== 'string') u.bio = '';
@@ -288,7 +291,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     if (!Array.isArray(u.hiddenSuggestions)) u.hiddenSuggestions = [];
     return u;
   }
-  for (const u of Object.values(state.users)) fillUserDefaults(u);
+  { // the removed schedule sharing: its stored settings go from every account, once
+    const had = Object.values(state.users).filter((u) => REMOVED_USER_FIELDS.some((k) => hasOwn(u, k)) || (isPlainObject(u.suggest) && hasOwn(u.suggest, 'viaClasses'))).length;
+    for (const u of Object.values(state.users)) fillUserDefaults(u);
+    if (had) { db.save(); log(`Friend schedule sharing removed: its settings were deleted from ${had} accounts`); }
+  }
   state.calendar = cal.cleanCalendar(state.calendar); // fills in anything newer than the saved file (customTypes)
   { // the final-exam days as the school runs them (src/examdays.js): replaces the first, hour-based ones, once
     const swapped = require('./examdays').upgradeExamDays(state.calendar);
@@ -305,10 +312,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       if (userCount() >= config.maxUsers) throw new AuthError('user limit reached', 'full');
       user = fillUserDefaults({
         id: randomId(), sub: claims.sub, email, name: nameFrom(names.givenName, names.familyName), created: Date.now(), lastLogin: 0,
-        classes: {}, friends: [], friendCode: uniqueFriendCode(), shareSchedule: true, verified: false, role: null,
-        // being suggested to classmates is something you turn on (Profile → Privacy); accounts from
-        // before this keep the setting they had
-        suggest: { show: true, viaFriends: true, viaClasses: false }
+        classes: {}, friends: [], friendCode: uniqueFriendCode(), verified: false, role: null,
+        // name search starts off: a new account turns it on (sign-up step or Profile → Privacy)
+        searchable: false,
+        suggest: { show: true, viaFriends: true }
       });
       state.users[user.id] = user;
     }
@@ -324,7 +331,6 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     for (const [h, s] of Object.entries(state.sessions)) if (s.userId === id) delete state.sessions[h];
     for (const u of Object.values(state.users)) {
       u.friends = u.friends.filter((f) => f !== id);
-      delete u.shareLevels[id];
       u.hiddenSuggestions = u.hiddenSuggestions.filter((f) => f !== id);
     }
     for (const f of features) f.forgetUser(id, gone);
@@ -332,8 +338,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   }
   const profile = (u) => ({
     id: u.id, name: u.name, admin: isAdmin(u), owner: isOwner(u), verified: u.verified === true, canPostEvents: canPostEvents(u),
-    friendCode: u.friendCode, shareSchedule: u.shareSchedule, searchable: u.searchable, role: u.role,
-    shareDefault: u.shareDefault, suggest: { ...u.suggest }, hiddenSuggestions: u.hiddenSuggestions.length,
+    friendCode: u.friendCode, searchable: u.searchable, role: u.role,
+    suggest: { ...u.suggest }, hiddenSuggestions: u.hiddenSuggestions.length,
     grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, pronouns: u.pronouns, interests: u.interests, avatar: u.avatar,
     mustAgree: !agreedNow(u), termsVersion: TERMS_VERSION, canShare: canShare(u), semesterPrompt: semesterPrompt(u), teacherPending: u.role === 'teacher' && u.teacherApproved === false,
     photo: photoUrl(u), pendingPhoto: isPlainObject(u.photo) && u.photo.pending ? `/photos/${u.photo.pending}.jpg` : null,
@@ -345,12 +351,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   const publicCard = (u) => ({ id: u.id, name: u.name, grade: u.grade, avatar: u.avatar, photo: photoUrl(u) });
   // Ids of people who are friends with `u` both ways.
   const confirmedFriends = (u) => u.friends.filter((id) => { const o = getUser(id); return o && !o.archived && o.friends.includes(u.id); });
-  // What friends see: the card plus the rest of the profile.
+  // What friends see: the card plus the rest of the profile. Never anyone's classes, rooms, lunch or
+  // where they are: a student's schedule is seen only by that student.
   const friendCard = (u) => ({ ...publicCard(u), bio: u.bio, pronouns: u.pronouns, interests: u.interests });
-  // What `owner` lets `viewer` (a friend) see. The Account page's master switch turns everything off.
-  const shareLevel = (owner, viewerId) => (!owner.shareSchedule ? 'none' : owner.shareLevels[viewerId] || owner.shareDefault);
-  // Lunch letter for each day letter, for friends who see only lunch.
-  const lunchesOf = (u) => Object.fromEntries(cal.LETTERS.map((l) => [l, bell.lunchFor(u.classes, l)]).filter(([, v]) => v));
 
   // ---------- validation ----------
   // Classes are keyed by color block: { yellow: { name, teacher, room }, green: { ..., lunch: 'A' } },
@@ -448,8 +451,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       app: 'mhs-hub', version: 2, exportedAt: new Date().toISOString(),
       users: Object.values(state.users).map((u) => ({
         id: u.id, sub: u.sub, email: u.email, name: u.name, created: u.created, lastLogin: u.lastLogin, lastSeen: u.lastSeen || u.lastLogin,
-        classes: u.classes, friends: u.friends, friendCode: u.friendCode, shareSchedule: u.shareSchedule, verified: u.verified === true,
-        givenName: u.givenName, familyName: u.familyName, searchable: u.searchable, shareLevels: u.shareLevels, shareDefault: u.shareDefault, suggest: u.suggest,
+        classes: u.classes, friends: u.friends, friendCode: u.friendCode, verified: u.verified === true,
+        givenName: u.givenName, familyName: u.familyName, searchable: u.searchable, suggest: u.suggest,
         grade: u.grade, bio: u.bio, profileLocked: u.profileLocked, adminGranted: u.adminGranted,
         pronouns: u.pronouns, interests: u.interests, avatar: u.avatar, hiddenSuggestions: u.hiddenSuggestions,
         calendarToken: u.calendarToken, agreed: u.agreed, photo: u.photo, archived: u.archived, role: u.role, teacherApproved: u.teacherApproved,
@@ -483,12 +486,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       friendIds[u.id] = Array.isArray(u.friends) ? u.friends : [];
       users[u.id] = fillUserDefaults({
         id: u.id, sub, email, name: cleanText(u.name, 40) || 'Student', created: num(u.created), lastLogin: num(u.lastLogin), lastSeen: Math.max(num(u.lastSeen), num(u.lastLogin)),
-        classes: cleanClasses(isPlainObject(u.classes) ? u.classes : {}), friends: [], friendCode: code, shareSchedule: u.shareSchedule !== false,
+        classes: cleanClasses(isPlainObject(u.classes) ? u.classes : {}), friends: [], friendCode: code,
         verified: u.verified === true, givenName: cleanText(u.givenName, 30), familyName: cleanText(u.familyName, 40),
         searchable: u.searchable !== false, grade: GRADES.includes(u.grade) ? u.grade : null, bio: cleanText(u.bio, 160),
         role: ROLES.includes(u.role) ? u.role : u.role === null ? null : 'student',
         ...(u.role === 'teacher' && u.teacherApproved === false ? { teacherApproved: false } : {}), // a backup from before approvals: approved
-        shareDefault: u.shareDefault, suggest: isPlainObject(u.suggest) ? Object.fromEntries(SUGGEST_KEYS.map((k) => [k, u.suggest[k] !== false])) : undefined,
+        suggest: isPlainObject(u.suggest) ? Object.fromEntries(SUGGEST_KEYS.map((k) => [k, u.suggest[k] !== false])) : undefined,
         profileLocked: u.profileLocked === true, adminGranted: u.adminGranted === true, avatar: avatars.clean(u.avatar),
         photo: isPlainObject(u.photo) ? u.photo : null // checked against the files by src/photos.js
       });
@@ -504,12 +507,9 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       if (typeof u.classesSemester === 'string' && cal.parseDate(u.classesSemester) !== null) users[u.id].classesSemester = u.classesSemester;
       if (Array.isArray(u.schoolCalsOff)) users[u.id].schoolCalsOff = u.schoolCalsOff.filter((x) => typeof x === 'string' && /^[a-z0-9]{1,16}$/.test(x)).slice(0, 8);
       users[u.id].rawHidden = Array.isArray(u.hiddenSuggestions) ? u.hiddenSuggestions : [];
-      users[u.id].rawLevels = isPlainObject(u.shareLevels) ? u.shareLevels : {};
     }
     for (const u of Object.values(users)) {
       u.friends = [...new Set(friendIds[u.id].filter((f) => typeof f === 'string' && f !== u.id && hasOwn(users, f)))].slice(0, MAX_FRIENDS);
-      for (const f of u.friends) if (hasOwn(u.rawLevels, f) && SHARE_LEVELS.includes(u.rawLevels[f]) && u.rawLevels[f] !== u.shareDefault) u.shareLevels[f] = u.rawLevels[f];
-      delete u.rawLevels;
       u.hiddenSuggestions = [...new Set(u.rawHidden.filter((f) => typeof f === 'string' && f !== u.id && hasOwn(users, f)))].slice(0, MAX_HIDDEN_SUGGESTIONS);
       delete u.rawHidden;
       while (!u.friendCode) {
@@ -661,19 +661,10 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       && bell.teacherKey(fields.name) !== bell.teacherKey(user.name)) {
       throw new HttpError(403, 'Students find your lesson plans by your last name, so an admin has to change it for you. You can still change the rest of your name.');
     }
-    for (const k of ['shareSchedule', 'searchable']) {
-      if (body[k] !== undefined && typeof body[k] !== 'boolean') throw bad('Invalid setting');
-    }
-    if (body.shareDefault !== undefined && !SHARE_LEVELS.includes(body.shareDefault)) throw bad('Invalid setting');
+    if (body.searchable !== undefined && typeof body.searchable !== 'boolean') throw bad('Invalid setting');
     if (body.suggest !== undefined && (!isPlainObject(body.suggest) || Object.entries(body.suggest).some(([k, v]) => !SUGGEST_KEYS.includes(k) || typeof v !== 'boolean'))) throw bad('Invalid setting');
     Object.assign(user, fields);
-    if (body.shareSchedule !== undefined) user.shareSchedule = body.shareSchedule;
     if (body.searchable !== undefined) user.searchable = body.searchable;
-    if (body.shareDefault !== undefined) {
-      user.shareDefault = body.shareDefault;
-      // a friend set to the new default just follows it from now on
-      for (const [id, level] of Object.entries(user.shareLevels)) if (level === user.shareDefault) delete user.shareLevels[id];
-    }
     if (body.suggest !== undefined) Object.assign(user.suggest, body.suggest);
     db.save();
     return profile(user);
@@ -691,15 +682,18 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
   });
   route('POST', '/api/me/agree', { auth: 'user' }, ({ user, body }) => {
     if (body.version !== TERMS_VERSION) throw bad('Reload the page to see the latest Privacy & Terms');
+    if (body.searchable !== undefined && typeof body.searchable !== 'boolean') throw bad('Invalid setting');
     if (user.role === null) { // a new account says whether it's a student or a teacher
       if (!ROLES.includes(body.role)) throw bad('Pick student or teacher');
       user.role = body.role;
       if (user.role === 'teacher') {
-        user.searchable = false; user.suggest = { show: false, viaFriends: false, viaClasses: false };
+        user.searchable = false; user.suggest = { show: false, viaFriends: false };
         user.teacherApproved = false; // until an admin approves it (Admin → People): no lesson plans or advising yet
         log(`New teacher account waiting for approval: ${user.id}`);
       }
     }
+    // the sign-up step's "let people find me by name" switch (students only; off unless they turn it on)
+    if (body.searchable !== undefined && user.role === 'student' && !user.agreed) user.searchable = body.searchable;
     user.agreed = { version: TERMS_VERSION, at: Date.now() };
     db.save();
     return profile(user);
@@ -714,8 +708,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
         created: user.created, lastLogin: user.lastLogin, lastSeen: user.lastSeen || user.lastLogin, agreed: user.agreed || null
       },
       classes: user.classes, friends, calendarLink: !!user.calendarToken,
-      // what each friend may see, by name; devices that get notifications (how many); Google connections (yes or no)
-      friendSharing: Object.entries(user.shareLevels || {}).map(([id, level]) => ({ friend: (getUser(id) || {}).name || null, level })).filter((x) => x.friend),
+      // devices that get notifications (how many); Google connections (yes or no)
       notificationDevices: Array.isArray(user.pushSubs) ? user.pushSubs.length : 0, notifications: user.notify || null,
       googleConnections: { tasks: !!(user.googleTasks && user.googleTasks.token), connectedApps: !!(user.integrations && user.integrations.google), keptCalendarId: (user.integrations && user.integrations.googleCalendar) || null }
     }, ...features.map((f) => (f.userData ? f.userData(user) : {})));
@@ -779,16 +772,8 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     for (const id of user.friends) {
       const o = getUser(id);
       if (!o || o.archived) continue; // archived at graduation: hidden (they come back if restored)
-      if (o.friends.includes(user.id)) {
-        const level = shareLevel(o, user.id);
-        friends.push({
-          ...friendCard(o),
-          level, // what they share with you
-          myLevel: user.shareLevels[o.id] || user.shareDefault, // what you share with them (before your master switch)
-          classes: level === 'full' ? o.classes : null,
-          lunches: level === 'lunch' ? lunchesOf(o) : null
-        });
-      } else outgoing.push(publicCard(o));
+      if (o.friends.includes(user.id)) friends.push(friendCard(o));
+      else outgoing.push(publicCard(o));
     }
     for (const o of Object.values(state.users)) {
       if (!o.archived && o.friends.includes(user.id) && !user.friends.includes(o.id)) incoming.push(publicCard(o));
@@ -850,17 +835,12 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     }
     return { ok: true };
   });
-  // People you may know: friends of your friends, and people in your classes. Each person chooses
-  // (Profile → Privacy) whether they're suggested through mutual friends and through classes (new
-  // accounts start with classes off); classes count only when that person shares their schedule, and
-  // the reason never says which class. One shared class alone isn't enough (it would let anyone list
-  // a class by typing it in): it takes a mutual friend, or two or more classes in common.
-  const MIN_SHARED_CLASSES = 2;
+  // People you may know: friends of your friends only, for people who allow it (Profile → Privacy).
+  // Never through classes: a suggestion must not say anything about who is in which class.
   function suggestReason(user, o, myFriends = new Set(confirmedFriends(user))) {
-    if (o.id === user.id || o.archived || o.role === 'teacher') return null;
-    const mutual = o.suggest.viaFriends ? confirmedFriends(o).filter((id) => myFriends.has(id)).length : 0;
-    const shared = o.suggest.viaClasses && o.shareSchedule ? bell.BLOCK_KEYS.filter((k) => sameClass(user.classes[k], o.classes[k])).length : 0;
-    return mutual || shared >= MIN_SHARED_CLASSES ? { mutual, sharedClasses: shared } : null;
+    if (o.id === user.id || o.archived || o.role === 'teacher' || !o.suggest.viaFriends) return null;
+    const mutual = confirmedFriends(o).filter((id) => myFriends.has(id)).length;
+    return mutual ? { mutual } : null;
   }
   route('GET', '/api/friends/suggestions', { auth: 'user' }, ({ user }) => {
     if (!user.suggest.show) return { suggestions: [], off: true };
@@ -869,7 +849,7 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     for (const o of Object.values(state.users)) {
       if (user.friends.includes(o.id) || o.friends.includes(user.id) || user.hiddenSuggestions.includes(o.id)) continue;
       const why = suggestReason(user, o, myFriends);
-      if (why) out.push({ ...publicCard(o), ...why, score: why.mutual * 3 + why.sharedClasses * 2 });
+      if (why) out.push({ ...publicCard(o), ...why, score: why.mutual });
     }
     out.sort((a, b) => b.score - a.score || a.name.localeCompare(b.name));
     return { suggestions: out.slice(0, 8).map(({ score, ...s }) => s) };
@@ -889,21 +869,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     return profile(user);
   });
 
-  // What one friend may see of your schedule.
-  route('PUT', '/api/friends/:id', { auth: 'user' }, ({ user, params, body }) => {
-    if (!user.friends.includes(params.id)) throw new HttpError(404, 'Not on your friend list');
-    if (!SHARE_LEVELS.includes(body.level)) throw bad('Invalid setting');
-    if (body.level === user.shareDefault) delete user.shareLevels[params.id];
-    else user.shareLevels[params.id] = body.level;
-    db.save();
-    return { ok: true, level: body.level };
-  });
   // Unfriend, decline a request, or cancel one you sent.
   route('DELETE', '/api/friends/:id', { auth: 'user' }, ({ user, params }) => {
     const other = getUser(params.id);
     user.friends = user.friends.filter((f) => f !== params.id);
-    if (hasOwn(user.shareLevels, params.id)) delete user.shareLevels[params.id];
-    if (other) { other.friends = other.friends.filter((f) => f !== user.id); delete other.shareLevels[user.id]; }
+    if (other) other.friends = other.friends.filter((f) => f !== user.id);
     db.save();
     return { ok: true };
   });
@@ -969,11 +939,11 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
       target.role = body.role;
       if (body.role === 'teacher') target.teacherApproved = true; else delete target.teacherApproved; // an admin made them one
       if (body.role === 'teacher') { // as if they'd signed up as one: no friends, not findable, class names only
-        Object.assign(target, { searchable: false, suggest: { show: false, viaFriends: false, viaClasses: false }, grade: null, shareLevels: {} });
-        for (const o of Object.values(state.users)) { o.friends = o.friends.filter((f) => f !== target.id); delete o.shareLevels[target.id]; }
+        Object.assign(target, { searchable: false, suggest: { show: false, viaFriends: false }, grade: null });
+        for (const o of Object.values(state.users)) o.friends = o.friends.filter((f) => f !== target.id);
         target.friends = [];
         for (const c of Object.values(target.classes)) { c.teacher = ''; c.room = ''; }
-      } else Object.assign(target, { searchable: true, suggest: { show: true, viaFriends: true, viaClasses: false } }); // like a new student: classes opt-in
+      } else Object.assign(target, { searchable: false, suggest: { show: true, viaFriends: true } }); // like a new student: name search off until they turn it on
       log(`User ${target.id} is now a ${body.role} (admin ${user.id})`);
       db.save();
       return { ok: true, role: target.role };

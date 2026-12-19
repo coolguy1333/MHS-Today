@@ -84,78 +84,84 @@ test('search: throttled per person', async () => {
   assert.ok(limited >= 5);
 });
 
-// ---------------------------------------------------------------- sharing levels
+// ---------------------------------------------------------------- no schedule sharing
 
-test('levels: each person picks per friend: classes + lunch, lunch only, or nothing', async () => {
+test('friends never see each other\'s schedule, classes or lunch, whatever old settings said', async () => {
   const ctx = await startApp({ mock });
   const a = await as(ctx, 1, { given_name: 'Ann' });
   const b = await as(ctx, 2, { given_name: 'Ben' });
-  await a.put('/api/classes', { yellow: { name: 'Math' }, green: { name: 'Bio', lunch: 'A' }, orange: { name: 'Gym', lunch: 'C' } });
+  await a.put('/api/classes', { yellow: { name: 'Math', room: '101' }, green: { name: 'Bio', lunch: 'A' } });
   await befriend(a, b);
-  const annId = (await a.me()).id, benId = (await b.me()).id;
-  const annSeenByBen = async () => (await b.get('/api/friends')).data.friends[0];
-
-  let f = await annSeenByBen();
-  assert.equal(f.level, 'full'); assert.equal(f.classes.yellow.name, 'Math'); assert.equal(f.lunches, null);
-  assert.equal((await a.get('/api/friends')).data.friends[0].myLevel, 'full');
-
-  assert.equal((await a.put(`/api/friends/${benId}`, { level: 'lunch' })).status, 200);
-  f = await annSeenByBen();
-  assert.equal(f.level, 'lunch'); assert.equal(f.classes, null);
-  assert.deepEqual(f.lunches, { A: 'A', B: 'C', C: 'C', D: 'C' });
-  assert.ok(!JSON.stringify(f).includes('Math'));
-  assert.equal((await a.get('/api/friends')).data.friends[0].myLevel, 'lunch');
-
-  await a.put(`/api/friends/${benId}`, { level: 'none' });
-  f = await annSeenByBen();
-  assert.equal(f.level, 'none'); assert.equal(f.classes, null); assert.equal(f.lunches, null);
-  assert.equal((await a.get('/api/friends')).data.friends[0].level, 'full', "Ann's choice doesn't change what Ben shares");
-
-  // the Account master switch overrides every level
-  await a.put(`/api/friends/${benId}`, { level: 'full' });
-  await a.put('/api/me', { shareSchedule: false });
-  assert.equal((await annSeenByBen()).level, 'none');
-  await a.put('/api/me', { shareSchedule: true });
-  assert.equal((await annSeenByBen()).level, 'full');
-
-  for (const level of ['all', '', null, undefined]) assert.equal((await a.put(`/api/friends/${benId}`, { level })).status, 400, String(level));
-  assert.equal((await a.put('/api/friends/0123456789abcdef', { level: 'none' })).status, 404);
-
-  // unfriending forgets the level, so a new friendship starts fresh
-  await a.put(`/api/friends/${benId}`, { level: 'none' });
-  await b.del(`/api/friends/${annId}`);
-  await befriend(a, b);
-  assert.equal((await annSeenByBen()).level, 'full');
+  const f = (await b.get('/api/friends')).data.friends[0];
+  assert.equal(f.name, 'Ann T.');
+  for (const k of ['classes', 'lunches', 'level', 'myLevel']) assert.equal(k in f, false, k);
+  const text = JSON.stringify((await b.get('/api/friends')).data);
+  for (const leak of ['Math', '101', 'Bio']) assert.equal(text.includes(leak), false, leak);
+  // the per-friend and default settings are gone
+  assert.equal((await a.put(`/api/friends/${(await b.me()).id}`, { level: 'full' })).status, 405);
+  const me = await a.me();
+  for (const k of ['shareSchedule', 'shareDefault']) assert.equal(k in me, false, k);
+  assert.equal('viaClasses' in me.suggest, false);
+  // nothing anyone can call returns another student's schedule: only your own classes come back
+  assert.deepEqual((await b.get('/api/classes')).data, {});
 });
 
-test('levels: a default for every friend you haven\'t picked something else for', async () => {
-  const ctx = await startApp({ mock });
-  const a = await as(ctx, 1, { given_name: 'Ann' });
-  const b = await as(ctx, 2, { given_name: 'Ben' });
-  const c = await as(ctx, 3, { given_name: 'Cy' });
-  await befriend(a, b); await befriend(a, c);
-  const benId = (await b.me()).id, cyId = (await c.me()).id;
-  const seen = async (who) => (await who.get('/api/friends')).data.friends[0].level;
-  const mine = async () => Object.fromEntries((await a.get('/api/friends')).data.friends.map((f) => [f.name, f.myLevel]));
+test('the old sharing settings are deleted from saved accounts on start, and never come back from a backup', async () => {
+  const one = await startApp({ mock });
+  const a = await as(one, 1, { given_name: 'Ann' });
+  const b = await as(one, 2, { given_name: 'Ben' });
+  await befriend(a, b);
+  const annId = (await a.me()).id, benId = (await b.me()).id;
+  // a data file from before: settings for the removed feature
+  await one.app.close();
+  const file = require('node:path').join(one.dataDir, 'db.json');
+  const fs = require('node:fs');
+  const data = JSON.parse(fs.readFileSync(file, 'utf8'));
+  Object.assign(data.users[annId], { shareSchedule: true, shareDefault: 'lunch', shareLevels: { [benId]: 'full' }, suggest: { show: true, viaFriends: true, viaClasses: true } });
+  fs.writeFileSync(file, JSON.stringify(data));
+  const { createApp } = require('../src/app');
+  const logs = [];
+  const again = createApp(one.config, { log: (...x) => logs.push(x.join(' ')) });
+  try {
+    const ann = again.state.users[annId];
+    for (const k of ['shareSchedule', 'shareDefault', 'shareLevels']) assert.equal(k in ann, false, k);
+    assert.deepEqual(ann.suggest, { show: true, viaFriends: true });
+    assert.ok(logs.some((l) => /settings were deleted from 1 accounts/.test(l)));
+    await again.flush();
+    const saved = fs.readFileSync(file, 'utf8');
+    for (const k of ['shareLevels', 'shareDefault', 'shareSchedule', 'viaClasses']) assert.equal(saved.includes(k), false, k);
+  } finally { await again.close(); }
 
-  assert.equal((await a.me()).shareDefault, 'full');
-  assert.equal((await a.put('/api/me', { shareDefault: 'some' })).status, 400);
-  await a.put(`/api/friends/${cyId}`, { level: 'none' });
-  assert.equal((await a.put('/api/me', { shareDefault: 'lunch' })).data.shareDefault, 'lunch');
-  assert.deepEqual([await seen(b), await seen(c)], ['lunch', 'none'], 'a friend you picked for keeps it');
-  assert.deepEqual(await mine(), { 'Ben T.': 'lunch', 'Cy T.': 'none' });
-  // new friends get the default too
-  const d = await as(ctx, 4, { given_name: 'Dee' });
-  await befriend(a, d);
-  assert.equal(await seen(d), 'lunch');
-  // picking the default for someone makes them follow it again
-  await a.put(`/api/friends/${benId}`, { level: 'full' });
-  await a.put(`/api/friends/${benId}`, { level: 'lunch' });
-  await a.put('/api/me', { shareDefault: 'none' });
-  assert.deepEqual([await seen(b), await seen(d)], ['none', 'none']);
-  // and it travels with backups
-  const backup = (await (await admin(ctx)).get('/api/admin/backup')).data;
-  assert.equal(backup.users.find((u) => u.name === 'Ann T.').shareDefault, 'none');
+  // a backup file that still has them: restored without them, and new backups never have them
+  const two = await startApp({ mock });
+  const boss = await admin(two);
+  const backup = {
+    app: 'mhs-hub', version: 2, events: [], calendar: {}, links: [],
+    users: [{ id: '0123456789abcdef', sub: 's1', email: 'x@school.test', name: 'X', friends: [], shareSchedule: true, shareDefault: 'full', shareLevels: { a: 'full' }, suggest: { show: true, viaFriends: true, viaClasses: true } }]
+  };
+  assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
+  const x = two.app.state.users['0123456789abcdef'];
+  for (const k of ['shareSchedule', 'shareDefault', 'shareLevels']) assert.equal(k in x, false, k);
+  const out = JSON.stringify((await boss.get('/api/admin/backup')).data);
+  for (const k of ['shareLevels', 'shareDefault', 'shareSchedule', 'viaClasses']) assert.equal(out.includes(k), false, k);
+});
+
+test('name search starts off for new students unless they turn it on at sign-up', async () => {
+  const ctx = await startApp({ mock });
+  const quiet = ctx.client();
+  await quiet.signIn(mock, user(5, { given_name: 'Quinn' }), null, { searchable: false });
+  assert.equal((await quiet.me()).searchable, false);
+  const open = ctx.client();
+  await open.signIn(mock, user(6, { given_name: 'Opal' }));
+  assert.equal((await open.me()).searchable, true);
+  const other = await as(ctx, 7);
+  assert.deepEqual(await search(other, 'quinn'), []);
+  assert.deepEqual(await search(other, 'opal'), ['Opal T.']);
+  // only at the first agreement: agreeing again later doesn't change it
+  ctx.app.state.users[(await quiet.me()).id].agreed.version = 'old';
+  assert.equal((await quiet.post('/api/me/agree', { version: (await quiet.me()).termsVersion, searchable: true })).status, 200);
+  assert.equal((await quiet.me()).searchable, false);
+  assert.equal((await quiet.post('/api/me/agree', { version: (await quiet.me()).termsVersion, searchable: 'yes' })).status, 400);
 });
 
 // ---------------------------------------------------------------- profiles
@@ -205,28 +211,25 @@ test('admin: edits, resets and locks profiles; students cannot', async () => {
   // locked: the student can't change name/grade/bio, but privacy switches still work
   assert.equal((await kid.me()).profileLocked, true);
   for (const b of [{ name: 'x' }, { grade: 9 }, { bio: 'x' }]) assert.equal((await kid.put('/api/me', b)).status, 403, JSON.stringify(b));
-  assert.equal((await kid.put('/api/me', { searchable: false, shareSchedule: false })).status, 200);
+  assert.equal((await kid.put('/api/me', { searchable: false })).status, 200);
   assert.equal((await boss.put(`/api/admin/users/${id}`, { profileLocked: false })).status, 200);
   assert.equal((await kid.put('/api/me', { bio: 'ok now' })).data.bio, 'ok now');
 });
 
-test('backup keeps profiles, search choice and sharing levels', async () => {
+test('backup keeps profiles and the search choice', async () => {
   const one = await startApp({ mock });
   const boss = await admin(one);
   const a = await as(one, 1, { given_name: 'Ann', family_name: 'Lee' });
   const b = await as(one, 2, { given_name: 'Ben' });
   await befriend(a, b);
   await a.put('/api/me', { grade: 9, bio: 'hi', searchable: false });
-  await a.put(`/api/friends/${(await b.me()).id}`, { level: 'lunch' });
   await boss.put(`/api/admin/users/${(await a.me()).id}`, { profileLocked: true });
   const backup = (await boss.get('/api/admin/backup')).data;
-  backup.users.find((u) => u.givenName === 'Ann').shareLevels.bogus = 'none';
 
   const two = await startApp({ mock });
   const boss2 = await admin(two);
   assert.equal((await boss2.post('/api/admin/restore', backup)).status, 200);
   const ann = Object.values(two.app.state.users).find((u) => u.givenName === 'Ann');
   assert.deepEqual([ann.familyName, ann.grade, ann.bio, ann.searchable, ann.profileLocked], ['Lee', 9, 'hi', false, true]);
-  assert.deepEqual(Object.values(ann.shareLevels), ['lunch']);
-  assert.ok(!('bogus' in ann.shareLevels));
+  assert.equal('shareLevels' in ann, false);
 });

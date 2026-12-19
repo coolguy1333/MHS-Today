@@ -267,7 +267,7 @@ test('classes: one per color block, validated, trimmed, blank name clears, lunch
   assert.deepEqual((await (await as(ctx, 2)).get('/api/classes')).data, {}); // and they're private per person
 });
 
-test('profile: display name and sharing toggle are validated', async () => {
+test('profile: display name and the search switch are validated', async () => {
   const ctx = await startApp({ mock });
   const c = await as(ctx, 1);
   assert.equal((await c.put('/api/me', { name: '  Sam   the  Man ' })).data.name, 'Sam the Man');
@@ -275,9 +275,13 @@ test('profile: display name and sharing toggle are validated', async () => {
   assert.equal((await c.put('/api/me', { name: 123 })).status, 400);
   assert.equal((await c.put('/api/me', { name: 'x'.repeat(100) })).data.name.length, 40);
   assert.equal((await c.put('/api/me', { name: 'Evil‮name​' })).data.name, 'Evil name');   // bidi override / zero-width stripped
-  assert.equal((await c.put('/api/me', { shareSchedule: 'no' })).status, 400);
-  assert.equal((await c.put('/api/me', { shareSchedule: false })).data.shareSchedule, false);
-  assert.equal((await c.me()).shareSchedule, false);
+  assert.equal((await c.put('/api/me', { searchable: 'no' })).status, 400);
+  assert.equal((await c.put('/api/me', { searchable: false })).data.searchable, false);
+  assert.equal((await c.me()).searchable, false);
+  // the removed schedule sharing can't be set any more
+  await c.put('/api/me', { shareSchedule: true, shareDefault: 'full' });
+  assert.equal('shareSchedule' in (await c.me()), false);
+  assert.equal('shareDefault' in (await c.me()), false);
   // things the user must not be able to set
   await c.put('/api/me', { admin: true, email: 'admin@school.test', id: 'x', friendCode: 'AAAAAAAAAA' });
   const me = await c.me();
@@ -389,7 +393,7 @@ test('events: admins can delete anyone\'s, the board has a size cap', async () =
 
 // ---------------------------------------------------------------- friends
 
-test('friends: request by code, confirm, see schedules, unfriend', async () => {
+test('friends: request by code, confirm, never see schedules, unfriend', async () => {
   const ctx = await startApp({ mock });
   const a = await as(ctx, 1, { given_name: 'Ann' });
   const b = await as(ctx, 2, { given_name: 'Ben' });
@@ -421,17 +425,17 @@ test('friends: request by code, confirm, see schedules, unfriend', async () => {
   fa = (await a.get('/api/friends')).data;
   fb = (await b.get('/api/friends')).data;
   assert.equal(fa.friends[0].name, 'Ben T.');
-  assert.equal(fa.friends[0].classes.red.name, 'Art');
-  assert.equal(fb.friends[0].classes.yellow.name, 'Math');
+  // friends see each other's profile, never their classes, rooms or lunch
+  for (const f of [fa.friends[0], fb.friends[0]]) {
+    for (const k of ['classes', 'lunches', 'level', 'myLevel']) assert.equal(k in f, false, k);
+  }
+  assert.equal(JSON.stringify(fa).includes('Art'), false);
   assert.equal(fa.outgoing.length + fa.incoming.length + fb.outgoing.length + fb.incoming.length, 0);
   assert.equal(JSON.stringify(fa).includes('friendCode'), false);
   assert.equal(JSON.stringify(fa).includes('@school.test'), false, 'friends never see email addresses');
 
-  // privacy switch hides the schedule but not the friendship
-  await b.put('/api/me', { shareSchedule: false });
-  fa = (await a.get('/api/friends')).data;
-  assert.equal(fa.friends[0].name, 'Ben T.'); assert.equal(fa.friends[0].classes, null);
-  await b.put('/api/me', { shareSchedule: true });
+  // the old per-friend setting is gone
+  assert.equal((await a.put(`/api/friends/${fa.friends[0].id}`, { level: 'full' })).status, 405);
 
   // unfriend from either side removes both directions
   assert.equal((await a.del(`/api/friends/${fa.friends[0].id}`)).status, 200); // Ann removes Ben

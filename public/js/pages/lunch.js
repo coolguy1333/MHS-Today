@@ -1,4 +1,4 @@
-// Lunch: the day's menu from the district's menu service, your lunch time, and who shares it.
+// Lunch: the day's menu from the district's menu service and your lunch time.
 (async function () {
   renderNav('lunch');
   await requireLogin();
@@ -6,7 +6,7 @@
   $('share-page').addEventListener('click', () => openShare('lunch'));
   const { dayInfo, nextSchoolDay } = MHSCalendar;
   const { formatTime, lunchFor, lunchTimes } = MHSBell;
-  const S = { info: null, me: null, classes: {}, friends: [], viewDate: null };
+  const S = { info: null, me: null, classes: {}, viewDate: null };
 
   function model() {
     const cal = S.info.calendar;
@@ -35,15 +35,12 @@
   function renderMine(m) {
     const box = $('my-lunch');
     const v = m.view;
-    if (!S.me) { fill(box, h('p', { class: 'muted' }, h('a', { href: 'login.html?next=lunch.html' }, 'Sign in'), ' to see your lunch time and who you eat with.')); return; }
+    if (!S.me) { fill(box, h('p', { class: 'muted' }, h('a', { href: 'login.html?next=lunch.html' }, 'Sign in'), ' to see your lunch time.')); return; }
     if (!v.schoolDay || !v.dayLetter) { fill(box, h('p', { class: 'muted' }, v.schoolDay ? "The day letter isn't set, so your lunch can't be worked out." : 'No school this day.')); return; }
     const lunch = lunchFor(S.classes, v.dayLetter);
     if (!lunch) { fill(box, h('p', { class: 'muted' }, 'Pick your A, B or C lunch on ', h('a', { href: 'schedule.html' }, 'My classes'), ' to see it here.')); return; }
     const t = lunchTimes(v.scheduleType, lunch);
-    const buddies = S.friends.filter((f) => friendLunch(f, v.dayLetter) === lunch).map((f) => f.name);
-    fill(box,
-      h('div', { class: 'status-big' }, `${lunch} Lunch · ${formatTime(t.start)} – ${formatTime(t.end)}`),
-      h('p', { class: 'muted' }, buddies.length ? `With ${buddies.join(', ')}` : 'None of your friends share this lunch.'));
+    fill(box, h('div', { class: 'status-big' }, `${lunch} Lunch · ${formatTime(t.start)} – ${formatTime(t.end)}`));
   }
 
   function renderMenu(data) {
@@ -89,8 +86,7 @@
     const [info, me] = await Promise.all([loadCalendar(), getMe()]);
     S.info = info; S.me = me.user;
     if (S.me) {
-      const [c, f] = await Promise.all([api('GET', '/api/classes'), api('GET', '/api/friends')]);
-      S.classes = c; S.friends = f.friends;
+      S.classes = await api('GET', '/api/classes');
     }
   } catch (e) {
     fill($('lunch-head'), h('p', { class: 'notice error' }, e.message));
