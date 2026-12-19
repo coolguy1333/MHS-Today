@@ -21,7 +21,7 @@ test('every admin endpoint refuses ordinary students', async () => {
   const ctx = await startApp({ mock });
   const kid = await as(ctx, 1);
   for (const [m, p, b] of [['GET', '/api/admin/status'], ['GET', '/api/admin/users'], ['DELETE', '/api/admin/users/0123456789abcdef'],
-    ['PUT', '/api/admin/calendar', {}], ['GET', '/api/admin/backup'], ['POST', '/api/admin/restore', {}]]) {
+    ['PUT', '/api/admin/calendar', {}], ['GET', '/api/admin/backup'], ['POST', '/api/admin/backup', {}], ['POST', '/api/admin/restore', {}]]) {
     assert.equal((await kid.call(m, p, b)).status, 403, `${m} ${p}`);
   }
 });
@@ -103,9 +103,9 @@ async function populate(ctx) {
 test('backup: downloadable file with everything needed and nothing sensitive', async () => {
   const ctx = await startApp({ mock });
   const { boss } = await populate(ctx);
-  const r = await boss.get('/api/admin/backup');
+  const r = await boss.backup();
   assert.equal(r.status, 200);
-  assert.match(r.headers.get('content-disposition'), /^attachment; filename="mhs-today-backup-\d{4}-\d{2}-\d{2}\.json"$/);
+  assert.match(r.headers.get('content-disposition'), /^attachment; filename="mhs-today-backup-\d{4}-\d{2}-\d{2}\.locked\.json"$/);
   assert.equal(r.headers.get('cache-control'), 'no-store');
   assert.equal(r.data.app, 'mhs-hub'); assert.equal(r.data.version, 2);
   assert.equal(r.data.users.length, 3); assert.equal(r.data.events.length, 1);
@@ -119,7 +119,7 @@ test('backup: downloadable file with everything needed and nothing sensitive', a
 test('restore: a backup rebuilds an empty server exactly, and sign-in finds the old account', async () => {
   const one = await startApp({ mock });
   const { boss, a } = await populate(one);
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   const annBefore = await a.me();
   const friendsBefore = (await a.get('/api/friends')).data;
 
@@ -156,7 +156,7 @@ const ctx_calendar = async (ctx) => (await ctx.client().get('/api/calendar')).da
 test('restore: keeps the current admin signed in when they are in the backup', async () => {
   const ctx = await startApp({ mock });
   const { boss } = await populate(ctx);
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
   assert.ok(await boss.me());
 });
@@ -164,7 +164,7 @@ test('restore: keeps the current admin signed in when they are in the backup', a
 test('restore: takes a safety copy of the current data first', async () => {
   const ctx = await startApp({ mock });
   const { boss } = await populate(ctx);
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   await as(ctx, 5, { given_name: 'Newcomer' });
   assert.equal(Object.keys(ctx.app.state.users).length, 4);
   await boss.post('/api/admin/restore', backup);
@@ -179,7 +179,7 @@ test('restore: takes a safety copy of the current data first', async () => {
 test('restore: refuses files that are not backups, and changes nothing', async () => {
   const ctx = await startApp({ mock });
   const { boss, a } = await populate(ctx);
-  const good = (await boss.get('/api/admin/backup')).data;
+  const good = (await boss.backup()).data;
   const before = JSON.stringify(ctx.app.state.users);
   const bads = [
     {}, { app: 'other', version: 2, users: [] }, { ...good, version: 1 }, { ...good, version: 3 }, { ...good, users: 'nope' },
@@ -248,8 +248,8 @@ test('restore: size limit and admin-only', async () => {
   const boss = await admin(ctx);
   const kid = await as(ctx, 1);
   assert.equal((await kid.post('/api/admin/restore', { app: 'mhs-hub', version: 2, users: [] })).status, 403);
-  // up to 12 MB is accepted for restores; anything bigger is refused quickly
-  const huge = JSON.stringify({ app: 'mhs-hub', version: 2, users: [], pad: 'x'.repeat(13 * 1024 * 1024) });
+  // up to 17 MB is accepted for restores (a locked backup is a third bigger); anything bigger is refused quickly
+  const huge = JSON.stringify({ app: 'mhs-hub', version: 2, users: [], pad: 'x'.repeat(18 * 1024 * 1024) });
   let status;
   try { status = (await boss.post('/api/admin/restore', huge)).status; } catch { status = 'closed'; }
   assert.ok(status === 413 || status === 'closed', String(status));
@@ -274,7 +274,7 @@ test('last seen: any use of the site counts, not only signing in; kept across re
   const seen = u.lastSeen;
   await kid.get('/api/classes');
   assert.equal(u.lastSeen, seen, 'noted at most every few minutes');
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.users.find((x) => x.id === id).lastSeen, seen);
 });
 
@@ -303,4 +303,37 @@ test('admins who are not owners never get email addresses or full Google names; 
   assert.ok(owner.includes('user3@school.test') && owner.includes('Kim Tran'), 'owners still see them');
   assert.ok(JSON.stringify((await boss.get('/api/admin/reports')).data).includes('user3@school.test'));
   assert.ok(JSON.stringify((await boss.get('/api/admin/feedback')).data).includes('user3@school.test'));
+});
+
+test('backup download: always locked with the owner\'s passphrase; restore needs it; old plain backups still restore', async () => {
+  const { BACKUP_PASSPHRASE } = require('./helpers');
+  const ctx = await startApp({ mock });
+  const boss = await admin(ctx);
+  await as(ctx, 1, { given_name: 'Ann', email: 'ann@school.test' });
+  assert.equal((await boss.get('/api/admin/backup')).status, 405, 'no unlocked download any more');
+  for (const passphrase of [undefined, '', 'short', 5, 'x'.repeat(201)]) assert.equal((await boss.post('/api/admin/backup', { passphrase })).status, 400, String(passphrase));
+  const res = await boss.backup();
+  assert.equal(res.status, 200);
+  const text = JSON.stringify(res.locked);
+  for (const leak of ['ann@school.test', 'Ann', 'mhs-hub', BACKUP_PASSPHRASE]) assert.equal(text.includes(leak), false, leak);
+  assert.deepEqual(Object.keys(res.locked).sort(), ['app', 'cipher', 'data', 'encrypted', 'iv', 'kdf', 'tag', 'version']);
+  assert.notEqual((await boss.backup()).locked.data, res.locked.data, 'a new salt and nonce every time');
+  // the passphrase never reaches the activity log
+  assert.equal(fs.readFileSync(path.join(ctx.dataDir, 'audit.log'), 'utf8').includes(BACKUP_PASSPHRASE), false);
+
+  // restore: the right passphrase, or nothing changes
+  const two = await startApp({ mock });
+  const boss2 = await admin(two);
+  assert.equal((await boss2.post('/api/admin/restore', res.locked)).status, 400, 'no passphrase');
+  assert.equal((await boss2.post('/api/admin/restore', { ...res.locked, passphrase: 'not the passphrase' })).status, 400);
+  const tampered = { ...res.locked, data: Buffer.from(Buffer.from(res.locked.data, 'base64').map((b, i) => (i === 3 ? b ^ 1 : b))).toString('base64') };
+  assert.equal((await boss2.post('/api/admin/restore', { ...tampered, passphrase: BACKUP_PASSPHRASE })).status, 400, 'a changed file is refused');
+  assert.equal((await boss2.post('/api/admin/restore', { ...res.locked, kdf: { ...res.locked.kdf, N: 2 ** 30 }, passphrase: BACKUP_PASSPHRASE })).status, 400, 'settings a file could use to stall the server');
+  assert.equal(Object.values(two.app.state.users).some((u) => u.email === 'ann@school.test'), false);
+  const ok = await boss2.post('/api/admin/restore', { ...res.locked, passphrase: BACKUP_PASSPHRASE });
+  assert.equal(ok.status, 200);
+  assert.equal(Object.values(two.app.state.users).some((u) => u.email === 'ann@school.test'), true);
+  // a plain backup file from before still restores
+  const again = await admin(two);
+  assert.equal((await again.post('/api/admin/restore', res.data)).status, 200);
 });

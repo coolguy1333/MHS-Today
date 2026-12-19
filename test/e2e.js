@@ -485,16 +485,18 @@ const step = (m) => console.log('•', m);
   // ---------------------------------------------------------------- backup + restore through the UI
   await ap.goto(base + '/admin.html#backup'); await ap.waitForSelector('#users .person-card', { state: 'attached' });
   assert.equal(await ap.locator('#users .person-card').count(), 3);
-  const [download] = await Promise.all([ap.waitForEvent('download'), ap.click('#backup-link')]);
-  const backupPath = path.join(SHOTS, 'backup.json');
+  const PASS = 'a long backup passphrase';
+  await ap.fill('#backup-pass', PASS); await ap.fill('#backup-pass2', PASS);
+  const [download] = await Promise.all([ap.waitForEvent('download'), ap.click('#backup-btn')]);
+  const backupPath = path.join(SHOTS, 'backup.locked.json');
   await download.saveAs(backupPath);
-  const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+  const locked = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+  assert.equal(locked.encrypted, true, 'the download is locked with the passphrase');
+  assert.ok(!fs.readFileSync(backupPath, 'utf8').includes('@school.test'), 'nothing readable in the file');
+  const backup = require('../src/backupcrypt').decryptBackup(locked, PASS);
   assert.equal(backup.users.length, 3);
   assert.equal(await ap.locator('#backup-tab').isVisible(), true, 'owners see the Backup tab');
   assert.ok(backup.users.every((u) => !('calendarToken' in u)), 'private calendar links left out by default');
-  await ap.check('#backup-links');
-  assert.equal(await ap.getAttribute('#backup-link', 'href'), '/api/admin/backup?calendarLinks=1');
-  await ap.uncheck('#backup-links');
   // a student leaves; the admin then restores the backup and gets them back
   const carl = await newUser('carl', { sub: 's3', email: 'carl@school.test', given_name: 'Carl', family_name: 'Fox' });
   await signIn(carl);
@@ -506,6 +508,7 @@ const step = (m) => console.log('•', m);
   await ap.setInputFiles('#restore-file', backupPath);
   assert.equal(await ap.locator('#restore-btn').isDisabled(), true);
   await ap.fill('#restore-confirm', 'RESTORE');
+  await ap.fill('#restore-pass', PASS);
   await ap.click('#restore-btn');
   await ap.waitForSelector('.toast:has-text("Restored 3 people and 0 events")');
   await ap.waitForLoadState('load'); await ap.waitForSelector('#users .person-card', { state: 'attached' });   // the page reloads itself after a restore

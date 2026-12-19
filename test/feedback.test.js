@@ -35,7 +35,7 @@ test('terms: nothing can be changed until you agree; agreeing is remembered and 
   assert.deepEqual([agreed.mustAgree, agreed.role], [false, 'student']);
   assert.equal((await kid.put('/api/classes', { yellow: { name: 'Math' } })).status, 200);
   // a restore keeps who agreed
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.users.find((u) => u.email === 'user1@school.test').agreed.version, me.termsVersion);
   await boss.post('/api/admin/restore', backup);
   me = (await kid.get('/api/me')).data.user;
@@ -79,7 +79,7 @@ test('feedback: sent by students, answered by admins in the app, kept private', 
   assert.equal(exp.data.account.mustAgree, false);
 
   // backups keep feedback; deleting your account removes yours
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.feedback.length, 2);
   await lee.del('/api/me');
   assert.equal((await boss.get('/api/admin/feedback')).data.length, 1);

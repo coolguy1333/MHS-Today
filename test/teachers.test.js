@@ -125,7 +125,7 @@ test('advisors: leaders invite a teacher, who sees only that group and accepts o
   assert.deepEqual((await t2.get('/api/groups')).data, []);
   // a backup keeps roles and invitations
   await lead.post(`/api/groups/${chess}/advisor-invites`, { id: t2id });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   await boss.post('/api/admin/restore', backup);
   assert.equal((await t2.me()).role, 'teacher');
   assert.deepEqual((await t2.get('/api/groups')).data.map((x) => x.myRole), ['invited']);
@@ -288,7 +288,7 @@ test('new teacher accounts wait for an admin: no lesson plans or advising until 
   assert.deepEqual((await lee.me()).suggest, { show: true, viaFriends: true }, 'back to student: suggestions like a new student');
   // a teacher saved before approvals existed (no flag) counts as approved, on start and in a restore
   const waiting = await as(ctx, 8, { given_name: 'New' }, { role: 'teacher' });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   const old = backup.users.find((u) => u.id === me.id);
   delete old.teacherApproved;
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);

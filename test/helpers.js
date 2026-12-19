@@ -130,8 +130,15 @@ class Client {
     return this.raw('GET', cb.pathname + cb.search);
   }
   async me() { return (await this.get('/api/me')).data.user; }
+  // The owner's backup download (locked with a passphrase, src/backupcrypt.js), opened again: { status, data }.
+  async backup({ calendarLinks = false } = {}) {
+    const res = await this.post('/api/admin/backup', { passphrase: BACKUP_PASSPHRASE, calendarLinks });
+    if (res.status !== 200) return res;
+    return { ...res, locked: res.data, data: require('../src/backupcrypt').decryptBackup(res.data, BACKUP_PASSPHRASE) };
+  }
 }
 
 const user = (n, extra = {}) => ({ sub: `sub-${n}`, email: `user${n}@school.test`, given_name: `User${n}`, family_name: 'Test', ...extra });
 
-module.exports = { startApp, closeAll, Client, user, freePort };
+const BACKUP_PASSPHRASE = 'correct horse battery staple';
+module.exports = { BACKUP_PASSPHRASE, startApp, closeAll, Client, user, freePort };

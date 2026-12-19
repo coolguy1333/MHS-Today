@@ -12,6 +12,7 @@ const avatars = require('../public/js/avatars.js');
 const { openDb } = require('./db');
 const { openSecretBox } = require('./secretbox');
 const { openAudit } = require('./audit');
+const { encryptBackup, decryptBackup, isEncryptedBackup, BackupCryptError } = require('./backupcrypt');
 const { openVisits } = require('./visits');
 const { createGoogle, AuthError, newPkce } = require('./google');
 const { createMenu } = require('./menu');
@@ -1039,18 +1040,26 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     audit('refused (not an owner)', req, user, { target: what });
     throw new HttpError(403, 'Only the site owners (ADMIN_EMAILS) can do that');
   }
-  route('GET', '/api/admin/backup', { auth: 'admin' }, ({ req, res, user, url }) => {
+  // The download is always locked with a passphrase the owner types (src/backupcrypt.js), so a copy
+  // sitting in a Downloads folder can't be read. It's a POST so the passphrase never goes in an address.
+  route('GET', '/api/admin/backup', { auth: 'admin' }, ({ req, user }) => {
     ownerOnly(req, user, 'GET /api/admin/backup');
-    const withLinks = url.searchParams.get('calendarLinks') === '1';
-    audit('backup downloaded', req, user, { detail: withLinks ? { calendarLinks: true } : null });
+    throw new HttpError(405, 'Backups are downloaded with a passphrase now: use the Backup tab on the Admin page');
+  });
+  route('POST', '/api/admin/backup', { auth: 'admin', audit: false }, ({ req, res, user, body }) => {
+    ownerOnly(req, user, 'POST /api/admin/backup');
+    const withLinks = body.calendarLinks === true;
     const data = exportData();
     if (!withLinks) for (const u of data.users) delete u.calendarToken;
-    const body = JSON.stringify(data);
+    let locked;
+    try { locked = encryptBackup(data, body.passphrase); } catch (e) { if (e instanceof BackupCryptError) throw bad(e.message); throw e; }
+    audit('backup downloaded', req, user, { detail: { encrypted: true, ...(withLinks ? { calendarLinks: true } : {}) } });
+    const body2 = JSON.stringify(locked);
     res.writeHead(200, {
-      'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store',
-      'Content-Disposition': `attachment; filename="mhs-today-backup-${new Date().toISOString().slice(0, 10)}.json"`
+      'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body2), 'Cache-Control': 'no-store',
+      'Content-Disposition': `attachment; filename="mhs-today-backup-${new Date().toISOString().slice(0, 10)}.locked.json"`
     });
-    res.end(body);
+    res.end(body2);
   });
   // The audit log (owners only): newest first, 100 at a time, with a search and filters (kind of
   // action, who did it, school-day dates); or the whole file.
@@ -1083,9 +1092,16 @@ function createApp(config, { log = (...a) => console.log(new Date().toISOString(
     audit('audit log downloaded', req, user);
     return auditLog.download(res, url.searchParams.get('format') === 'csv' ? 'csv' : 'jsonl');
   });
-  route('POST', '/api/admin/restore', { auth: 'admin', maxBody: 12 * MB, auditBody: false }, ({ req, user, body }) => {
+  // A locked backup comes with its passphrase ({ ...file, passphrase }); plain backups from before
+  // still restore as they are.
+  route('POST', '/api/admin/restore', { auth: 'admin', maxBody: 17 * MB, auditBody: false }, ({ req, user, body }) => {
     ownerOnly(req, user, 'POST /api/admin/restore');
-    const result = importData(body);
+    let data = body;
+    if (isEncryptedBackup(body)) {
+      try { data = decryptBackup(body, body.passphrase); } catch (e) { if (e instanceof BackupCryptError) throw bad(e.message); throw e; }
+      if (tooDeep(data)) throw bad('That is nested too deeply');
+    }
+    const result = importData(data);
     log(`Data restored from a backup file by admin ${user.id}: ${result.users} users, ${result.events} events`);
     return result;
   });

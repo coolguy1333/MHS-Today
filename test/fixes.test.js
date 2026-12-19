@@ -99,7 +99,7 @@ test('to-do list: at most 500 per person, finished ones included (and 200 still 
   assert.equal((await ann.put(`/api/todos/${(1200).toString(16).padStart(16, '0')}`, { done: false })).status, 400);
   // a restore keeps at most 500 per person
   const boss = await owner(ctx);
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   for (let i = 0; i < 600; i++) backup.todos.push({ id: (5000 + i).toString(16).padStart(16, '0'), by: id, title: `R${i}`, done: now, created: now });
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
   assert.equal(ctx.app.state.todos.filter((t) => t.by === id).length, 500);
@@ -117,19 +117,19 @@ test('backups: owners only; private calendar links left out unless asked for; a 
 
   // admins who aren't owners can't download or restore (and the attempt is recorded)
   assert.equal((await helper.get('/api/admin/users')).status, 200, 'still an admin');
-  assert.equal((await helper.get('/api/admin/backup')).status, 403);
+  assert.equal((await helper.backup()).status, 403);
   assert.equal((await helper.post('/api/admin/restore', { app: 'mhs-hub', version: 2, users: [] })).status, 403);
-  assert.equal((await ann.get('/api/admin/backup')).status, 403);
+  assert.equal((await ann.backup()).status, 403);
   const log = (await boss.get('/api/admin/audit?q=not an owner')).data.entries;
-  assert.deepEqual(log.map((e) => e.target).sort(), ['GET /api/admin/backup', 'POST /api/admin/restore']);
+  assert.deepEqual(log.map((e) => e.target).sort(), ['POST /api/admin/backup', 'POST /api/admin/restore']);
 
   // no calendar links by default; with the box ticked, they're in
-  const plain = (await boss.get('/api/admin/backup')).data;
+  const plain = (await boss.backup()).data;
   assert.ok(plain.users.every((u) => !('calendarToken' in u)));
   assert.ok(!JSON.stringify(plain).includes(token));
-  const withLinks = (await boss.get('/api/admin/backup?calendarLinks=1')).data;
+  const withLinks = (await boss.backup({ calendarLinks: true })).data;
   assert.equal(withLinks.users.find((u) => u.id === annId).calendarToken, token);
-  assert.deepEqual((await boss.get('/api/admin/audit?q=backup downloaded')).data.entries.map((e) => e.detail), [{ calendarLinks: true }, null]);
+  assert.deepEqual((await boss.get('/api/admin/audit?q=backup downloaded')).data.entries.map((e) => e.detail), [{ encrypted: true, calendarLinks: true }, { encrypted: true }]);
 
   // a restore from a file without links keeps everyone's working link
   assert.equal((await boss.post('/api/admin/restore', plain)).status, 200);

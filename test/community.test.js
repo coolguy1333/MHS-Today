@@ -58,7 +58,7 @@ test('admins: an admin can promote and demote people; owners and yourself are pr
   assert.ok(ctx.logs.some((l) => new RegExp(`User ${kimId} changed \\(admin\\) by admin ${leeId}`).test(l)));
 
   // kept in backups
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.users.find((u) => u.id === leeId).adminGranted, true);
 });
 
@@ -87,7 +87,7 @@ test('links: start with the MHS defaults, anyone can read them, admins replace t
   assert.equal(r.data[0].id, keep.id, 'existing ids are kept');
   assert.deepEqual([r.data[1].title, r.data[1].category, r.data[1].description.length], ['Prom tickets', 'Other', 160]);
   assert.equal((await anon.get('/api/links')).data.length, 2);
-  assert.equal((await boss.get('/api/admin/backup')).data.links.length, 2);
+  assert.equal((await boss.backup()).data.links.length, 2);
 });
 
 // ---------------------------------------------------------------- profiles

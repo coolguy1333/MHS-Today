@@ -1089,7 +1089,21 @@
 
   // ======================================================================= Backup (owners)
   if (me.owner) $('backup-tab').hidden = false;
-  $('backup-links').addEventListener('change', (e) => { $('backup-link').href = e.target.checked ? '/api/admin/backup?calendarLinks=1' : '/api/admin/backup'; });
+  $('backup-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    busy($('backup-btn'), async () => {
+      const passphrase = $('backup-pass').value;
+      if (passphrase.length < 10) throw new Error('Pick a passphrase of at least 10 characters.');
+      if (passphrase !== $('backup-pass2').value) throw new Error('The two passphrases are different.');
+      const locked = await api('POST', '/api/admin/backup', { passphrase, calendarLinks: $('backup-links').checked });
+      const a = h('a', { href: URL.createObjectURL(new Blob([JSON.stringify(locked)], { type: 'application/json' })), download: `mhs-today-backup-${new Date().toISOString().slice(0, 10)}.locked.json` });
+      document.body.append(a);
+      a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      $('backup-form').reset();
+      toast('Locked backup downloaded. Keep the passphrase somewhere safe.');
+    });
+  });
   const fileInput = $('restore-file');
   const confirmInput = $('restore-confirm');
   const syncRestore = () => { $('restore-btn').disabled = !(fileInput.files.length && confirmInput.value.trim().toUpperCase() === 'RESTORE'); };
@@ -1102,6 +1116,10 @@
       if (file.size > 12 * 1024 * 1024) throw new Error('That file is too big (12 MB is the limit).');
       let data;
       try { data = JSON.parse(await file.text()); } catch (err) { throw new Error('That file is not a valid backup.'); }
+      if (data && data.encrypted === true) {
+        if (!$('restore-pass').value) throw new Error('This backup is locked: type its passphrase.');
+        data.passphrase = $('restore-pass').value;
+      }
       const r = await api('POST', '/api/admin/restore', data);
       toast(`Restored ${r.users} people and ${r.events} events${r.droppedEvents ? ` (${r.droppedEvents} invalid events skipped)` : ''}`);
       setTimeout(() => location.reload(), 1500);

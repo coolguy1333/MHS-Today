@@ -337,7 +337,7 @@ test('push: subscribe, choose kinds, test message, group announcements, gone dev
   svc.status = 410;
   await ann.post('/api/push/test');
   assert.equal((await ann.get('/api/push')).data.devices, 0);
-  assert.ok(!JSON.stringify((await boss.get('/api/admin/backup')).data).includes('privateKey'), 'push keys are not in backups');
+  assert.ok(!JSON.stringify((await boss.backup()).data).includes('privateKey'), 'push keys are not in backups');
 });
 
 test('push: the evening reminder lists your own to-do list with classmates\' tests, each thing once', async () => {

@@ -142,7 +142,7 @@ test('the old sharing settings are deleted from saved accounts on start, and nev
   assert.equal((await boss.post('/api/admin/restore', backup)).status, 200);
   const x = two.app.state.users['0123456789abcdef'];
   for (const k of ['shareSchedule', 'shareDefault', 'shareLevels']) assert.equal(k in x, false, k);
-  const out = JSON.stringify((await boss.get('/api/admin/backup')).data);
+  const out = JSON.stringify((await boss.backup()).data);
   for (const k of ['shareLevels', 'shareDefault', 'shareSchedule', 'viaClasses']) assert.equal(out.includes(k), false, k);
 });
 
@@ -224,7 +224,7 @@ test('backup keeps profiles and the search choice', async () => {
   await befriend(a, b);
   await a.put('/api/me', { grade: 9, bio: 'hi', searchable: false });
   await boss.put(`/api/admin/users/${(await a.me()).id}`, { profileLocked: true });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
 
   const two = await startApp({ mock });
   const boss2 = await admin(two);

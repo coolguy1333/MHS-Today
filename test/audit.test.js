@@ -81,10 +81,10 @@ test('audit: sign-ins, changes and refused admin attempts are recorded; owners r
   assert.deepEqual((await boss.get('/api/admin/audit?q=robots')).data.entries.map((e) => e.action), ['PUT /api/me']);
 
   // a restore is recorded without the (huge) file
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   await boss.post('/api/admin/restore', backup);
   const recent = (await boss.get('/api/admin/audit')).data.entries;
-  assert.deepEqual(recent.slice(0, 2).map((e) => [e.action, e.detail]), [['POST /api/admin/restore', null], ['backup downloaded', null]]);
+  assert.deepEqual(recent.slice(0, 2).map((e) => [e.action, e.detail]), [['POST /api/admin/restore', null], ['backup downloaded', { encrypted: true }]]);
 
   // downloads: the whole log, oldest first, as a spreadsheet or JSON lines
   const csv = await boss.get('/api/admin/audit/download?format=csv');

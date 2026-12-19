@@ -71,7 +71,7 @@ test('class events: posted to your own class, seen by the same class and teacher
   assert.equal((await boss.del(`/api/classwork/${quiz.id}`)).status, 200, 'admins can delete anything');
 
   // backups keep them
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.deepEqual(backup.classEvents.map((i) => i.title), ['Chapter 3 test']);
 });
 

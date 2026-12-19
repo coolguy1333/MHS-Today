@@ -270,11 +270,16 @@
       <section class="tab-panel" role="tabpanel" id="tab-backup" aria-label="Backup" hidden>
         <div class="card">
           <h2>Backup and restore</h2>
-          <p class="small muted">Everything lives in one file on the server (<code>/data/db.json</code>). WebManager backs up <code>/data</code> before each restart or update, and the site keeps a daily copy in <code>/data/backups</code>. For a copy you control, download one here. (The audit log is in <code>/data/audit.log</code> and is not part of this download.)</p>
-          <label class="check small"><input type="checkbox" id="backup-links" /> <span>Include everyone's private calendar links (anyone with the file could then read those calendars; leave this off unless you are moving the site to a new server)</span></label>
-          <p><a class="btn" id="backup-link" href="/api/admin/backup" download>Download backup</a></p>
+          <p class="small muted">Everything lives in one file on the server (<code>db.json</code> in its data folder), and the site keeps a daily copy next to it. The server's own backups are encrypted. For a copy you control, download one here: it's locked with a passphrase you choose, so the file can't be read without it. Keep the passphrase somewhere safe; without it the file can't be restored. (The activity log is not part of this download.)</p>
+          <form id="backup-form" class="stack">
+            <label><span>Passphrase for this file (at least 10 characters)</span><input type="password" id="backup-pass" autocomplete="new-password" minlength="10" maxlength="200" required /></label>
+            <label><span>Type it again</span><input type="password" id="backup-pass2" autocomplete="new-password" minlength="10" maxlength="200" required /></label>
+            <label class="check small"><input type="checkbox" id="backup-links" /> <span>Include everyone's private calendar links (anyone who can open the file could then read those calendars; leave this off unless you are moving the site to a new server)</span></label>
+            <button class="btn" type="submit" id="backup-btn">Download locked backup</button>
+          </form>
           <form id="restore-form" class="stack">
             <label><span>Restore from a backup file (replaces everything; a safety copy of the current data is saved first)</span><input type="file" id="restore-file" accept="application/json,.json" required /></label>
+            <label><span>The file's passphrase (only for locked backups)</span><input type="password" id="restore-pass" autocomplete="off" maxlength="200" /></label>
             <label><span>Type <strong>RESTORE</strong> to confirm</span><input type="text" id="restore-confirm" autocomplete="off" /></label>
             <button class="btn danger" type="submit" id="restore-btn" disabled>Restore backup</button>
           </form>

@@ -278,7 +278,7 @@ test('lessons: courses, lessons and lesson numbers survive backup and restore', 
   const [r1] = days('red', 1), [b1] = days('blue', 1);
   await t.put('/api/plans', { block: 'red', date: r1, text: 'Shared' });
   await t.put('/api/plans', { block: 'blue', date: b1, text: 'Blue own', own: true });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
   assert.equal(backup.planCourses.length, 1);
   assert.equal(backup.planCourses[0].start, start);
   assert.equal(backup.planLessons.length, 1);

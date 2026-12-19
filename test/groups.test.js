@@ -237,7 +237,7 @@ test('backup keeps study sessions, groups, event details and tools', async () =>
   await ann.post('/api/events', { title: 'Practice', date: soon(), visibility: 'group', groupId: gid, signup: { limit: 5 } });
   await ann.post('/api/events', { title: 'Party', date: soon(), visibility: 'private', invitees: [(await ben.me()).id] });
   await ben.post('/api/tools/suggestions', { name: 'GPA calculator', url: 'https://gpa.example.test' });
-  const backup = (await boss.get('/api/admin/backup')).data;
+  const backup = (await boss.backup()).data;
 
   const two = await startApp({ mock });
   const boss2 = await owner(two);
