@@ -4,6 +4,13 @@
   "private": true,
   "description": "Schedule, events and friends for Mukwonago High School students",
   "license": "PolyForm-Noncommercial-1.0.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mhstoday/MHS-Today.git"
+  },
+  "bugs": {
+    "url": "https://github.com/mhstoday/MHS-Today/issues"
+  },
   "engines": {
     "node": ">=22"
   },

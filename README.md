@@ -59,7 +59,7 @@ Profile → Notifications & calendar (or Calendar → Add to Google Calendar) gi
 
 Anyone with a link can see what's in it (calendar apps can't sign in). **Make new links** replaces all four (the old ones stop working); **Turn off** removes them. Google checks a subscribed calendar every few hours, Apple more often.
 
-It is a small Node app with no dependencies (`server.js`, `src/`, pages in `public/`). All data is one file, `db.json`. It runs on [WebManager](#set-it-up-on-webmanager) or [on its own Linux server](./DOCS.md#hosting-on-your-own-server).
+The code lives at [github.com/mhstoday/MHS-Today](https://github.com/mhstoday/MHS-Today). It is a small Node app with no dependencies (`server.js`, `src/`, pages in `public/`). All data is one file, `db.json`. It runs on [WebManager](#set-it-up-on-webmanager) or [on its own Linux server](./DOCS.md#hosting-on-your-own-server).
 
 ## Set it up on WebManager
 
